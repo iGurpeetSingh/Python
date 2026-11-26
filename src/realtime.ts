@@ -12,7 +12,7 @@ export const pubsubClient = createClient({
       if (!response.ok) throw new Error('Ably authentication failed (' + response.status + ').');
       callback(null, await response.text());
     } catch (error) {
-      callback(error instanceof Error ? error : new Error('Ably authentication failed.'), null);
+      callback(error instanceof Error ? error.message : 'Ably authentication failed.', null);
     }
   },
 });

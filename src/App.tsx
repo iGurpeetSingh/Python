@@ -70,7 +70,7 @@ export default function App() {
         if (healthResponse.ok && !cancelled) setHealth(await healthResponse.json());
 
         room = await chatClient.rooms.get(ROOM, {
-          presence: { enableEvents: true, syncPresenceOnEntry: true },
+          presence: { enableEvents: true },
           typing: { heartbeatThrottleMs: 1500 },
         });
         if (cancelled) return;
@@ -201,24 +201,20 @@ export default function App() {
         </div>
         {settings && <div className="profile-edit"><label htmlFor="display-name">Display name</label><input id="display-name" value={profile} onChange={(event) => setProfile(event.target.value)} onBlur={() => void updateName(profile)} maxLength={32}/><small>Shown to other members in this room.</small></div>}
       </aside>
-
       <main className="main-area">
         <section className="chat-list">
           <header className="list-header">
             <div><h2>Live rooms <span>1</span></h2><small>Real-time conversations</small></div>
             <div className="header-actions"><span className="connection-pill"><i className={connection === 'Connected' ? 'online-dot' : 'connection-dot'}/>{connection}</span></div>
           </header>
-          <div className="chat-list-scroll">
-            <div className="chat-item selected"><span className="avatar group-avatar">#</span><span className="chat-meta"><b>Nixora Global Room</b><small>Shared room · all participants</small></span><span className="chat-time">{members.length} online</span></div>
-          </div>
+          <div className="chat-list-scroll"><div className="chat-item selected"><span className="avatar group-avatar">#</span><span className="chat-meta"><b>Nixora Global Room</b><small>Shared room · all participants</small></span><span className="chat-time">{members.length} online</span></div></div>
           <div className="room-help"><b>Connect another device</b><p>Open the same Nixora website on your other laptop or phone. It joins this room automatically.</p><code>nixora:general</code></div>
         </section>
-
         <section className="conversation">
           <header className="conversation-header">
             <span className="avatar group-avatar">#</span>
             <div className="conversation-title"><b>Nixora Global Room</b><small><i className="online-dot"/> {members.length} online · {typing.length ? typing.join(', ') + ' typing…' : 'Live chat active'}</small></div>
-            <div className="conversation-tools"><span className="agent-toggle agent-on"><span/>Ably Live</span><span className="agent-toggle"><span className="ai-dot"/>Groq {health.groqConfigured ? 'Ready' : 'Not set'}</span></div>
+            <div className="conversation-tools"><span className="agent-toggle agent-on"><span/>Ably Live</span><span className="agent-toggle"><span className="ai-dot"/>Groq {health.groqConfigured ? 'Key saved' : 'Not set'}</span></div>
           </header>
           <div className="message-area" ref={listRef}>
             <div className="date-divider"><span>Nixora Global Room</span></div>

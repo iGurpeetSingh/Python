@@ -106,7 +106,7 @@ export default async function handler(req: any, res: any) {
   try {
     const room = await chat.rooms.get(ROOM);
     for (const group of groups) {
-      const decoded = Message.fromEncodedArray(group.messages) as any[];
+      const decoded = await Message.fromEncodedArray(group.messages) as any[];
       for (const incoming of decoded) {
         const text = incoming?.data?.text;
         const serial = String(incoming?.serial || '');
