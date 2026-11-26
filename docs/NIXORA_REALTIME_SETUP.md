@@ -9,7 +9,7 @@
 - Personal AI chat uses room name `nixora:agent:<user-id>`.
 - Ably Chat provides live messages, message history, presence and typing indicators.
 - Upstash Redis stores accounts, username index, chat membership and AI configuration.
-- A signed Ably `channel.message` webhook invokes Groq and publishes an answer as the Nixora AI client.
+- Personal AI messages are answered by an authenticated server route that invokes Groq and publishes a reply as the Nixora AI client. A signed Ably `channel.message` webhook handles only offline DM replies.
 
 ## Preview environment variables
 
@@ -26,13 +26,13 @@ Create an Ably Webhook integration rule with:
 
 - URL: `https://python-git-nixora-rebuild-gaurisingh7878s-projects.vercel.app/api/ably-webhook`
 - Event type: `channel.message`
-- Channel filter: `^nixora:(dm|agent):`
+- Channel filter: `^nixora:dm:`
 - Request mode: Batch
 - Encoding: JSON
 - Enveloped: enabled
 - Request signing: enabled, using the same Root API key as `ABLY_API_KEY`
 
-The webhook handler strips Ably Chat's `::$chat` suffix before opening the room. For DM rooms, it checks the recipient's presence and the stored AI setting before replying. The personal AI room replies to messages sent by its owner.
+The webhook handler strips Ably Chat's `::$chat` suffix before opening the room. It handles only DM rooms, checks the recipient's presence and the stored AI setting before replying. Personal AI replies use the authenticated `/api/agent/reply` endpoint and do not depend on an Ably webhook.
 
 ## Two-device test
 
