@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { getOrCreateSession } from './_lib/session';
+import { getOrCreateSession } from './_lib/session.js';
 
 function b64(value: unknown) {
   return Buffer.from(JSON.stringify(value)).toString('base64url');

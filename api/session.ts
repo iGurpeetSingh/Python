@@ -1,4 +1,4 @@
-import { getOrCreateSession } from './_lib/session';
+import { getOrCreateSession } from './_lib/session.js';
 
 export default function handler(req: any, res: any) {
   if (req.method !== 'GET') {
