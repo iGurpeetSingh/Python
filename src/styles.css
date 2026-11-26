@@ -21,3 +21,43 @@
 .status-banner button{margin-left:auto;display:grid;place-items:center;border:0;background:transparent;color:inherit}
 .send-btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:800px){.room-help{margin-top:16px}.empty-live{margin-top:10vh}.profile-edit{margin-bottom:10px}}
+
+/* Nixora multi-account login and private conversations */
+.auth-screen{min-height:100dvh;display:grid;place-items:center;background:radial-gradient(circle at 15% 15%,#eee8ff,transparent 35%),#f8f8fb;padding:24px}
+.auth-card{width:min(430px,100%);background:#fff;border:1px solid #ecebf1;border-radius:18px;padding:32px;box-shadow:0 20px 70px #25203912;display:flex;flex-direction:column;gap:14px}
+.auth-brand{display:flex;align-items:center;gap:10px;font:800 21px 'Plus Jakarta Sans';margin-bottom:8px}
+.auth-card h1{font:800 25px 'Plus Jakarta Sans';margin:8px 0 0;color:#262432}
+.auth-card>p{font-size:12px;color:#898694;margin:0 0 8px}
+.auth-card label{display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:700;color:#555260}
+.auth-card label input{height:43px;border:1px solid #e8e6ee;border-radius:9px;padding:0 12px;font-size:12px;outline-color:#9c86df;background:#fff}
+.auth-submit{width:100%;height:43px;margin-top:5px}
+.auth-switch{border:0;background:transparent;color:#745ec4;font-size:11px;padding:7px}
+.auth-note{font-size:10px;color:#aaa5b2;text-align:center;line-height:1.5}
+.auth-error{padding:10px;border-radius:8px;background:#fff0f0;color:#b84e4e;font-size:11px;line-height:1.5}
+.account-shell .sidebar{width:225px}
+.account-chat-item{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;border-radius:9px;padding:9px 8px;text-align:left;color:#514e5c}
+.account-chat-item.active{background:#f0edfa}
+.account-chat-item>span:nth-child(2){display:flex;flex-direction:column;gap:4px;flex:1}
+.account-chat-item b{font-size:11px}
+.account-chat-item small{font-size:9px;color:#9995a3}
+.agent-status{font-size:9px;color:#319466;background:#effaf3;border-radius:20px;padding:4px 7px}
+.logout-link{border:0;background:transparent;width:100%;cursor:pointer}
+.account-chat-list .search-wrap{margin-bottom:8px}
+.user-results{border:1px solid #e9e6ef;border-radius:10px;background:#fff;box-shadow:0 8px 25px #20172a12;max-height:190px;overflow:auto;margin-bottom:8px}
+.user-result{display:flex;align-items:center;gap:9px;width:100%;border:0;background:#fff;padding:9px;text-align:left}
+.user-result:hover{background:#f7f5fb}
+.user-result>span:nth-child(2){display:flex;flex-direction:column;gap:3px;flex:1}
+.user-result b{font-size:11px}
+.user-result small{font-size:10px;color:#999}
+.user-result>svg{color:#7862c8}
+.account-chat-list .chat-item{border:0;cursor:pointer;text-align:left}
+.account-chat-list .chat-item:hover{background:#f5f3fa}
+.account-chat-list .chat-item.selected{background:#eaf9f0}
+.account-chat-list .empty-state{padding:35px 12px}
+.account-chat-list .empty-state p{text-align:center;line-height:1.6}
+.account-shell .conversation-title small{font-size:10px}
+.account-shell .message-row{max-width:78%}
+.account-shell .composer-inner{padding-left:12px}
+.account-shell .send-btn:disabled{opacity:.4}
+@media(max-width:800px){.account-shell .sidebar{width:225px}.account-shell .chat-list{width:300px}.account-shell .conversation{display:flex}.account-shell .chat-list{display:flex}}
+@media(max-width:600px){.account-shell .chat-list{display:none}.account-shell .conversation{display:flex;width:100%}.auth-card{padding:25px 20px}}

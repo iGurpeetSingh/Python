@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bot, CheckCheck, MessageCircle, Paperclip, Send, Settings, Smile, Users, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
-import { chatClient } from './realtime';
+import { chatClient, pubsubClient } from './realtime';
 
 type Identity = { clientId: string; displayName: string };
 type UiMessage = { id: string; sender: string; text: string; time: string; kind: 'incoming' | 'outgoing' | 'bot' };
