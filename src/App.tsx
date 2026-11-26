@@ -1,75 +1,140 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bot, CheckCheck, MessageCircle, Paperclip, Send, Settings, Smile, Users, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Bot, CheckCheck, ChevronDown, LogOut, MessageCircle, Plus, Search, Send, ShieldCheck, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
-type Identity = { clientId: string; displayName: string };
-type UiMessage = { id: string; sender: string; text: string; time: string; kind: 'incoming' | 'outgoing' | 'bot' };
-type Member = { clientId: string; name: string };
-const ROOM = 'nixora:general';
+type User = { id: string; username: string; displayName: string };
+type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; agentEnabled: boolean };
+type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai' };
+const AI_ID = 'nixora-ai-agent';
 
-function mapMessage(message: any, ownId: string): UiMessage {
-  const bot = message.clientId === 'nixora-ai-agent';
-  const label = typeof message.metadata?.senderName === 'string' ? message.metadata.senderName : '';
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const response = await fetch(url, { ...init, headers, credentials: 'include', cache: 'no-store' });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Request failed. Please try again.');
+  return data as T;
+}
+
+function toMessage(item: any, clientId: string, otherName: string): Message {
+  const isAI = item.clientId === AI_ID || item.metadata?.agent === true;
   return {
-    id: String(message.serial || message.id),
-    sender: bot ? 'Nixora AI' : label || String(message.clientId || 'Guest').slice(0, 22),
-    text: String(message.text || ''),
-    time: message.timestamp ? new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-    kind: bot ? 'bot' : message.clientId === ownId ? 'outgoing' : 'incoming',
+    id: String(item.serial || item.id || ''),
+    sender: isAI ? 'Nixora AI' : item.clientId === clientId ? 'You' : otherName,
+    text: String(item.text || ''),
+    time: item.timestamp ? new Date(Number(item.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+    type: isAI ? 'ai' : item.clientId === clientId ? 'mine' : 'other',
   };
 }
 
 export default function App() {
-  const [identity, setIdentity] = useState<Identity | null>(null);
-  const [profile, setProfile] = useState(() => localStorage.getItem('nixora.displayName') || '');
-  const [connection, setConnection] = useState('Connecting');
-  const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [typing, setTyping] = useState<string[]>([]);
+  const [user, setUser] = useState<User | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
-  const [error, setError] = useState('');
-  const [health, setHealth] = useState({ ablyConfigured: false, groqConfigured: false });
+  const [connection, setConnection] = useState('Connecting');
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [typing, setTyping] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [foundUser, setFoundUser] = useState<User | null>(null);
+  const [searchError, setSearchError] = useState('');
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
-  const [settings, setSettings] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const [groqReady, setGroqReady] = useState(false);
+  const [accountMenu, setAccountMenu] = useState(false);
   const roomRef = useRef<any>(null);
+  const chatSignature = useRef('');
 
-  async function refreshPresence(room: any) {
-    try {
-      const active = await room.presence.get();
-      const unique = new Map<string, Member>();
-      active.forEach((member: any) => {
-        unique.set(member.clientId, {
-          clientId: member.clientId,
-          name: typeof member.data?.nickname === 'string' ? member.data.nickname : member.clientId,
-        });
-      });
-      setMembers(Array.from(unique.values()));
-    } catch { /* reconnect can briefly interrupt presence reads */ }
-  }
+  const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
+  const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
 
   useEffect(() => {
     let cancelled = false;
+    api<{ authenticated: boolean; user?: User }>('/api/session')
+      .then((result) => { if (!cancelled && result.authenticated && result.user) setUser(result.user); })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) setCheckingSession(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const { chats: latest } = await api<{ chats: Chat[] }>('/api/chats');
+        if (cancelled) return;
+        const signature = latest.map((chat) => chat.id).sort().join('|');
+        if (chatSignature.current && signature !== chatSignature.current) {
+          // A second participant may have created a conversation; refresh scoped Ably permissions.
+          await (pubsubClient as any).auth.authorize();
+        }
+        chatSignature.current = signature;
+        setChats(latest);
+        setSelectedId((current) => current && latest.some((chat) => chat.id === current) ? current : (latest[0]?.id || ''));
+      } catch (error) {
+        if (!cancelled) setNotice(error instanceof Error ? error.message : 'Could not load conversations.');
+      }
+    };
+    const health = async () => {
+      try {
+        const result = await api<any>('/api/health');
+        if (!cancelled) {
+          setStorageReady(Boolean(result.accountStorageConnected));
+          setGroqReady(Boolean(result.groqConfigured));
+        }
+      } catch { /* health status remains unchanged */ }
+    };
+    void refresh();
+    void health();
+    const refreshTimer = window.setInterval(() => { void refresh(); }, 8000);
+    const healthTimer = window.setInterval(() => { void health(); }, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.clearInterval(healthTimer);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user || !selectedId) return;
+    let cancelled = false;
+    let room: any;
     let messageSub: any;
     let presenceSub: any;
     let typingSub: any;
     let statusSub: any;
-    let room: any;
+    setMessages([]);
+    setOnlineCount(0);
+    setTyping([]);
+    setConnection('Connecting');
+
+    const roomName = selectedId.startsWith('agent:')
+      ? 'nixora:agent:' + user.id
+      : 'nixora:dm:' + selectedId;
+    const otherName = selectedChat?.title || 'Contact';
+
+    const loadPresence = async () => {
+      try {
+        const list = await room.presence.get();
+        if (!cancelled) setOnlineCount(list.length);
+      } catch { /* a reconnect may briefly interrupt presence */ }
+    };
 
     const connect = async () => {
       try {
-        const sessionResponse = await fetch('/api/session', { credentials: 'include', cache: 'no-store' });
-        if (!sessionResponse.ok) throw new Error('Guest session could not start.');
-        const session = await sessionResponse.json() as Identity;
-        if (cancelled) return;
-        setIdentity(session);
-        setProfile((current) => current || session.displayName);
-
-        const healthResponse = await fetch('/api/health', { cache: 'no-store' });
-        if (healthResponse.ok && !cancelled) setHealth(await healthResponse.json());
-
-        room = await chatClient.rooms.get(ROOM, {
+        room = await chatClient.rooms.get(roomName, {
           presence: { enableEvents: true },
           typing: { heartbeatThrottleMs: 1500 },
         });
@@ -77,52 +142,48 @@ export default function App() {
         roomRef.current = room;
 
         messageSub = room.messages.subscribe((event: any) => {
-          if (event.type !== ChatMessageEventType.Created) return;
-          const message = mapMessage(event.message, session.clientId);
-          setMessages((old) => old.some((item) => item.id === message.id) ? old : [...old, message]);
+          if (event.type && event.type !== ChatMessageEventType.Created) return;
+          if (!event.message) return;
+          const item = toMessage(event.message, clientId, otherName);
+          if (!item.id) return;
+          setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
         });
-        presenceSub = room.presence.subscribe(() => void refreshPresence(room));
+        presenceSub = room.presence.subscribe(() => { void loadPresence(); });
         typingSub = room.typing.subscribe((event: any) => {
-          const ids = Array.from(event.currentlyTyping as Set<string>);
-          setTyping(ids.filter((id) => id !== session.clientId).map((id) => id.slice(0, 18)));
+          const current = event.currentlyTyping instanceof Set ? Array.from(event.currentlyTyping) as string[] : [];
+          if (!cancelled) setTyping(current.filter((id) => id !== clientId).map((id) => id.slice(0, 18)));
         });
-        statusSub = room.onStatusChange((change: any) => setConnection(String(change.current)));
+        statusSub = room.onStatusChange((status: any) => {
+          if (!cancelled) setConnection(String(status.current));
+        });
 
         await room.attach();
         if (cancelled) return;
-
         const history = await messageSub.historyBeforeSubscribe({ limit: 50 });
         if (!cancelled) {
-          const previous = history.items
-            .slice()
-            .sort((a: any, b: any) => Number(a.timestamp) - Number(b.timestamp))
-            .map((message: any) => mapMessage(message, session.clientId));
-          setMessages((old) => {
-            const combined = [...previous, ...old];
-            return combined.filter((item, index) => combined.findIndex((candidate) => candidate.id === item.id) === index);
+          const previous = history.items.slice().reverse().map((item: any) => toMessage(item, clientId, otherName));
+          setMessages((current) => {
+            const merged = [...previous, ...current];
+            return merged.filter((message, index) => merged.findIndex((candidate) => candidate.id === message.id) === index);
           });
         }
-
-        await room.presence.enter({
-          nickname: localStorage.getItem('nixora.displayName') || session.displayName,
-          status: 'online',
-        });
-        await refreshPresence(room);
+        await room.presence.enter({ nickname: user.displayName, username: user.username, status: 'online' });
+        await loadPresence();
         if (!cancelled) setConnection('Connected');
-      } catch (cause) {
+      } catch (error) {
         if (!cancelled) {
           setConnection('Disconnected');
-          setError(cause instanceof Error ? cause.message : 'Unable to connect.');
+          setNotice(error instanceof Error ? error.message : 'Could not connect to this chat.');
         }
       }
     };
-
     void connect();
+
     return () => {
       cancelled = true;
-      messageSub?.unsubscribe();
-      presenceSub?.unsubscribe();
-      typingSub?.unsubscribe();
+      messageSub?.unsubscribe?.();
+      presenceSub?.unsubscribe?.();
+      typingSub?.unsubscribe?.();
       statusSub?.off?.();
       if (room) {
         void room.presence.leave().catch(() => undefined);
@@ -130,119 +191,216 @@ export default function App() {
       }
       roomRef.current = null;
     };
-  }, []);
+  }, [user?.id, selectedId]);
 
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, typing.length]);
-
-  const updateName = async (value: string) => {
-    const name = value.trim().slice(0, 32);
-    if (!name) return;
-    setProfile(name);
-    localStorage.setItem('nixora.displayName', name);
+  const submitAuth = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError('');
     try {
-      await roomRef.current?.presence.update({ nickname: name, status: 'online' });
-      await refreshPresence(roomRef.current);
-    } catch {
-      setError('Name saved; online status will refresh after reconnecting.');
+      const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const result = await api<{ user: User }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ username, password, displayName }),
+      });
+      setUser(result.user);
+      setUsername(result.user.username);
+      setDisplayName(result.user.displayName);
+      setPassword('');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Could not authenticate.');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
-  const send = async () => {
+  const searchUser = async (event: FormEvent) => {
+    event.preventDefault();
+    setSearchBusy(true);
+    setFoundUser(null);
+    setSearchError('');
+    try {
+      const result = await api<{ users: User[] }>('/api/users/search?q=' + encodeURIComponent(search.trim().replace(/^@/, '')));
+      if (!result.users.length) setSearchError('इस exact username से कोई यूज़र नहीं मिला।');
+      else setFoundUser(result.users[0]);
+    } catch (error) {
+      setSearchError(error instanceof Error ? error.message : 'Search failed.');
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const createPrivateChat = async () => {
+    if (!foundUser) return;
+    setSearchBusy(true);
+    setSearchError('');
+    try {
+      const result = await api<{ chat: Chat }>('/api/chats', {
+        method: 'POST',
+        body: JSON.stringify({ username: foundUser.username }),
+      });
+      await (pubsubClient as any).auth.authorize();
+      setChats((current) => current.some((chat) => chat.id === result.chat.id) ? current : [result.chat, ...current]);
+      setSelectedId(result.chat.id);
+      setSearch('');
+      setFoundUser(null);
+      setNotice('अब @' + foundUser.username + ' के साथ निजी चैट शुरू कर सकते हैं।');
+    } catch (error) {
+      setSearchError(error instanceof Error ? error.message : 'Private chat could not be created.');
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const toggleAI = async () => {
+    if (!selectedChat || selectedChat.kind !== 'dm') return;
+    const enabled = !selectedChat.agentEnabled;
+    try {
+      await api('/api/chats/agent', {
+        method: 'PATCH',
+        body: JSON.stringify({ chatId: selectedChat.id, enabled }),
+      });
+      setChats((current) => current.map((chat) => chat.id === selectedChat.id ? { ...chat, agentEnabled: enabled } : chat));
+      setNotice(enabled ? 'इस निजी चैट में AI auto-reply चालू है।' : 'इस निजी चैट में AI auto-reply बंद है।');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'AI setting could not be changed.');
+    }
+  };
+
+  const sendMessage = async () => {
     const text = draft.trim();
     const room = roomRef.current;
     if (!text || !room || sending || connection !== 'Connected') return;
     setSending(true);
-    setError('');
     setDraft('');
+    setNotice('');
     try {
       await room.typing.stop();
-      await room.messages.send({
-        text,
-        metadata: { senderName: profile || identity?.displayName || 'Guest' },
-      });
-    } catch (cause) {
+      await room.messages.send({ text: text.slice(0, 4000), metadata: { senderName: user?.displayName || 'User' } });
+    } catch (error) {
       setDraft(text);
-      setError(cause instanceof Error ? cause.message : 'Message could not be sent.');
+      setNotice(error instanceof Error ? error.message : 'Message could not be sent.');
     } finally {
       setSending(false);
     }
   };
 
-  const changeDraft = (value: string) => {
+  const updateDraft = (value: string) => {
     setDraft(value);
-    if (!roomRef.current) return;
-    if (value.trim()) void roomRef.current.typing.keystroke().catch(() => undefined);
-    else void roomRef.current.typing.stop().catch(() => undefined);
+    const room = roomRef.current;
+    if (!room) return;
+    if (value.trim()) void room.typing.keystroke().catch(() => undefined);
+    else void room.typing.stop().catch(() => undefined);
   };
 
+  const logout = async () => {
+    try {
+      await api('/api/auth/logout', { method: 'POST', body: '{}' });
+    } finally {
+      window.location.reload();
+    }
+  };
+
+  if (checkingSession) {
+    return <div className="nx-loading"><div className="nx-logo">N</div><b>Nixora</b><span>सुरक्षित कनेक्शन जाँचा जा रहा है…</span></div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="nx-auth-page">
+        <div className="nx-auth-glow" />
+        <form className="nx-auth-card" onSubmit={submitAuth}>
+          <div className="nx-brand"><span className="nx-logo">N</span><span><b>Nixora</b><small>PRIVATE MESSAGING SPACE</small></span></div>
+          <h1>{mode === 'register' ? 'अपना अकाउंट बनाएँ' : 'अपने अकाउंट में लॉग इन करें'}</h1>
+          <p className="nx-muted">हर व्यक्ति अपना अलग अकाउंट बनाएगा। निजी चैट केवल बातचीत के सदस्यों को दिखाई देगी।</p>
+          {mode === 'register' && <label>आपका नाम<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="जैसे Gurpeet" maxLength={32} required /></label>}
+          <label>Username<input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} placeholder="जैसे guri_01" minLength={3} maxLength={20} autoComplete="username" required /></label>
+          <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="कम से कम 8 अक्षर" minLength={8} maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required /></label>
+          {authError && <div className="nx-error"><X size={15}/>{authError}</div>}
+          <button className="nx-primary" disabled={authBusy}>{authBusy ? 'कृपया रुकें…' : mode === 'register' ? 'Create account' : 'Login'}</button>
+          <div className="nx-auth-switch">{mode === 'register' ? 'पहले से अकाउंट है?' : 'नया अकाउंट बनाना है?'} <button type="button" onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setAuthError(''); }}>{mode === 'register' ? 'Login करें' : 'Register करें'}</button></div>
+          <div className="nx-security"><ShieldCheck size={15}/> Password सुरक्षित तरीके से hash होता है।</div>
+        </form>
+      </div>
+    );
+  }
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">N</span><b>Nixora</b><button className="theme-btn" onClick={() => document.body.classList.toggle('light-mode')}>◐</button></div>
-        <div className="side-label">WORKSPACE</div>
-        <div className="nav-item nav-active"><MessageCircle size={18}/> Live Chat <span className="nav-count">1</span></div>
-        <div className="side-section">
-          <div className="side-label">ROOM</div>
-          <div className="app-link"><span className="bot-icon">#</span> Nixora Global</div>
-          <div className="app-link"><Users size={16}/> {members.length} online now</div>
+    <div className="nixora-app">
+      <aside className="nx-sidebar">
+        <div className="nx-brand"><span className="nx-logo">N</span><span><b>Nixora</b><small>PRIVATE MESSAGING</small></span></div>
+        <div className="nx-sidebar-label">WORKSPACE</div>
+        <div className="nx-sidebar-note"><ShieldCheck size={15}/> आपका निजी अकाउंट</div>
+        <div className="nx-sidebar-label nx-chats-label">MESSAGES <span>{chats.length}</span></div>
+        <div className="nx-chat-list">
+          {chats.map((chat) => (
+            <button key={chat.id} className={'nx-chat-item ' + (selectedId === chat.id ? 'active' : '')} onClick={() => setSelectedId(chat.id)}>
+              <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : chat.title.slice(0, 1).toUpperCase()}</span>
+              <span className="nx-chat-info"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI' : '@' + chat.username}</small></span>
+              {chat.kind === 'dm' && chat.agentEnabled && <span className="nx-mini-ai" title="AI auto-reply on"><Zap size={12}/></span>}
+            </button>
+          ))}
+          {chats.length === 0 && <div className="nx-empty-list">आपकी चैट यहाँ दिखाई देंगी।</div>}
         </div>
-        <div className="side-section">
-          <div className="side-label">SERVICES</div>
-          <div className="app-link"><span className={connection === 'Connected' ? 'online-dot' : 'connection-dot'}/>{connection}</div>
-          <div className="app-link"><span className="bot-icon pink"><Bot size={15}/></span> Groq AI {health.groqConfigured ? 'configured' : 'missing key'}</div>
+        <div className="nx-new-chat">
+          <div className="nx-sidebar-label">NEW PRIVATE CHAT</div>
+          <form onSubmit={searchUser}>
+            <div className="nx-search-input"><Search size={16}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Username खोजें" /></div>
+            <button className="nx-secondary" disabled={searchBusy || search.trim().length < 2}><UserPlus size={15}/>{searchBusy ? 'Searching…' : 'Search user'}</button>
+          </form>
+          {searchError && <small className="nx-search-error">{searchError}</small>}
+          {foundUser && <div className="nx-result"><span className="nx-chat-avatar">{foundUser.displayName.slice(0, 1).toUpperCase()}</span><span><b>{foundUser.displayName}</b><small>@{foundUser.username}</small></span><button onClick={() => void createPrivateChat()} disabled={searchBusy}><Plus size={16}/></button></div>}
         </div>
-        <div className="promo"><span className="promo-zap"><Zap/></span><b>Live messaging enabled</b><small>Messages sync across devices through Ably.</small></div>
-        <div className="profile">
-          <span className="avatar profile-avatar">{(profile || identity?.displayName || 'G').slice(0, 2).toUpperCase()}</span>
-          <span><b>{profile || identity?.displayName || 'Connecting…'}</b><small>Guest · this browser</small></span>
-          <button className="profile-settings" onClick={() => setSettings(!settings)}><Settings size={17}/></button>
+        <div className="nx-sidebar-bottom">
+          <button className="nx-account" onClick={() => setAccountMenu(!accountMenu)}>
+            <span className="nx-user-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
+          </button>
+          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
         </div>
-        {settings && <div className="profile-edit"><label htmlFor="display-name">Display name</label><input id="display-name" value={profile} onChange={(event) => setProfile(event.target.value)} onBlur={() => void updateName(profile)} maxLength={32}/><small>Shown to other members in this room.</small></div>}
       </aside>
-      <main className="main-area">
-        <section className="chat-list">
-          <header className="list-header">
-            <div><h2>Live rooms <span>1</span></h2><small>Real-time conversations</small></div>
-            <div className="header-actions"><span className="connection-pill"><i className={connection === 'Connected' ? 'online-dot' : 'connection-dot'}/>{connection}</span></div>
-          </header>
-          <div className="chat-list-scroll"><div className="chat-item selected"><span className="avatar group-avatar">#</span><span className="chat-meta"><b>Nixora Global Room</b><small>Shared room · all participants</small></span><span className="chat-time">{members.length} online</span></div></div>
-          <div className="room-help"><b>Connect another device</b><p>Open the same Nixora website on your other laptop or phone. It joins this room automatically.</p><code>nixora:general</code></div>
-        </section>
-        <section className="conversation">
-          <header className="conversation-header">
-            <span className="avatar group-avatar">#</span>
-            <div className="conversation-title"><b>Nixora Global Room</b><small><i className="online-dot"/> {members.length} online · {typing.length ? typing.join(', ') + ' typing…' : 'Live chat active'}</small></div>
-            <div className="conversation-tools"><span className="agent-toggle agent-on"><span/>Ably Live</span><span className="agent-toggle"><span className="ai-dot"/>Groq {health.groqConfigured ? 'Key saved' : 'Not set'}</span></div>
-          </header>
-          <div className="message-area" ref={listRef}>
-            <div className="date-divider"><span>Nixora Global Room</span></div>
-            {messages.length === 0 && <div className="empty-live"><span className="bot-icon">#</span><b>Your live room is ready</b><p>Open Nixora on another device and send a message. It will appear here instantly.</p></div>}
-            {messages.map((item) => (
-              <div key={item.id} className={'message-row ' + (item.kind === 'outgoing' ? 'mine' : '')}>
-                <div className={'message-avatar ' + (item.kind === 'bot' ? 'bot-avatar' : '')}>{item.kind === 'bot' ? '✳' : item.sender.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</div>
-                <div className="message-content">
-                  <div className="message-byline">{item.sender} <span>· {item.time}</span></div>
-                  <div className="bubble">{item.text}</div>
-                  {item.kind === 'bot' && <small className="auto-tag"><Zap size={11}/> AI reply by Groq</small>}
-                  {item.kind === 'outgoing' && <span className="read-receipt"><CheckCheck size={14}/></span>}
+
+      <main className="nx-main">
+        <header className="nx-topbar">
+          <div><span className="nx-mobile-logo">N</span><div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div></div>
+          <div className="nx-top-status"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} />{connection}</div>
+        </header>
+        <section className="nx-conversation">
+          {selectedChat ? (
+            <>
+              <div className="nx-conversation-head">
+                <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : selectedChat.title.slice(0, 1).toUpperCase()}</span>
+                <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
+                <div className="nx-head-actions">
+                  {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
+                  <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
                 </div>
               </div>
-            ))}
-            {typing.length > 0 && <div className="typing-line"><span className="bot-icon">✳</span><b>{typing.join(', ')} typing</b><i/><i/><i/></div>}
-          </div>
-          {error && <div className="status-banner" role="status">{error}<button onClick={() => setError('')}><X size={14}/></button></div>}
-          <div className="composer">
-            <div className="composer-inner">
-              <button className="compose-icon" onClick={() => setError('File sharing will be added after live text chat is verified.')} title="Attach file"><Paperclip size={19}/></button>
-              <div className="compose-input"><input placeholder={connection === 'Connected' ? 'Message everyone in Nixora Global Room…' : 'Connecting to live room…'} value={draft} onChange={(event) => changeDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} disabled={connection !== 'Connected' || sending}/></div>
-              <button className="compose-icon" onClick={() => changeDraft(draft + ' 🙂')} title="Add emoji"><Smile size={19}/></button>
-              <button className="send-btn" onClick={() => void send()} disabled={connection !== 'Connected' || sending || !draft.trim()}><Send size={17}/></button>
-            </div>
-            <div className="composer-hint">Enter to send <span>Live via Ably · AI auto-reply starts after webhook setup</span></div>
-          </div>
+              <div className="nx-room-notice"><span className="nx-dot online" /> {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply: दूसरा व्यक्ति offline होने पर</span>}</div>
+              <div className="nx-message-scroll">
+                {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
+                {messages.map((message) => (
+                  <div key={message.id} className={'nx-message-row ' + (message.type === 'mine' ? 'mine' : '')}>
+                    {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : selectedChat.title.slice(0, 1).toUpperCase()}</span>}
+                    <div className="nx-message-body">
+                      <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
+                      <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>
+                      {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {notice && <div className="nx-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+              <div className="nx-composer">
+                <div className="nx-compose-box">
+                  <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
+                  <button className="nx-send" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={17}/></button>
+                </div>
+                <div className="nx-compose-foot"><span>Enter दबाएँ भेजने के लिए</span><span>Live chat · Ably</span></div>
+              </div>
+            </>
+          ) : <div className="nx-no-chat"><MessageCircle size={38}/><b>अपनी चैट चुनें</b><p>नई निजी चैट शुरू करने के लिए username खोजें।</p></div>}
         </section>
+        <footer className="nx-footer"><span><i className={'nx-dot ' + (storageReady ? 'online' : '')}/> Database {storageReady ? 'Connected' : 'Checking'}</span><span><i className={'nx-dot ' + (groqReady ? 'online purple' : '')}/> Groq AI {groqReady ? 'Ready' : 'Not configured'}</span><span>Messages stored by Ably Chat</span></footer>
       </main>
     </div>
   );
