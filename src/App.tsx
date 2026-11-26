@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bot, CheckCheck, ChevronDown, LogOut, MessageCircle, Plus, Search, Send, ShieldCheck, UserPlus, X, Zap } from 'lucide-react';
+import { Bot, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
@@ -59,11 +59,21 @@ export default function App() {
   const [storageReady, setStorageReady] = useState(false);
   const [groqReady, setGroqReady] = useState(false);
   const [accountMenu, setAccountMenu] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
 
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [drawerOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -248,6 +258,7 @@ export default function App() {
       await (pubsubClient as any).auth.authorize();
       setChats((current) => current.some((chat) => chat.id === result.chat.id) ? current : [result.chat, ...current]);
       setSelectedId(result.chat.id);
+      setDrawerOpen(false);
       setSearch('');
       setFoundUser(null);
       setNotice('अब @' + foundUser.username + ' के साथ निजी चैट शुरू कर सकते हैं।');
@@ -346,14 +357,19 @@ export default function App() {
 
   return (
     <div className="nixora-app">
-      <aside className="nx-sidebar">
-        <div className="nx-brand"><span className="nx-logo">N</span><span><b>Nixora</b><small>PRIVATE MESSAGING</small></span></div>
+      {drawerOpen && <button className="nx-drawer-backdrop" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)} />}
+      <aside className={'nx-sidebar' + (drawerOpen ? ' nx-sidebar-open' : '')} id="nx-mobile-navigation" aria-label="Main navigation">
+        <div className="nx-brand">
+          <span className="nx-logo">N</span>
+          <span><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
+          <button className="nx-drawer-close" type="button" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)}><X size={19}/></button>
+        </div>
         <div className="nx-sidebar-label">WORKSPACE</div>
         <div className="nx-sidebar-note"><ShieldCheck size={15}/> आपका निजी अकाउंट</div>
         <div className="nx-sidebar-label nx-chats-label">MESSAGES <span>{chats.length}</span></div>
         <div className="nx-chat-list">
           {chats.map((chat) => (
-            <button key={chat.id} className={'nx-chat-item ' + (selectedId === chat.id ? 'active' : '')} onClick={() => setSelectedId(chat.id)}>
+            <button key={chat.id} className={'nx-chat-item ' + (selectedId === chat.id ? 'active' : '')} onClick={() => { setSelectedId(chat.id); setDrawerOpen(false); setAccountMenu(false); }}>
               <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : chat.title.slice(0, 1).toUpperCase()}</span>
               <span className="nx-chat-info"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI' : '@' + chat.username}</small></span>
               {chat.kind === 'dm' && chat.agentEnabled && <span className="nx-mini-ai" title="AI auto-reply on"><Zap size={12}/></span>}
@@ -380,7 +396,20 @@ export default function App() {
 
       <main className="nx-main">
         <header className="nx-topbar">
-          <div><span className="nx-mobile-logo">N</span><div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div></div>
+          <div className="nx-topbar-left">
+            <button
+              className="nx-mobile-menu"
+              type="button"
+              aria-label="Open navigation menu"
+              aria-controls="nx-mobile-navigation"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={21}/>
+            </button>
+            <span className="nx-mobile-logo" aria-hidden="true">N</span>
+            <div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div>
+          </div>
           <div className="nx-top-status"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} />{connection}</div>
         </header>
         <section className="nx-conversation">
