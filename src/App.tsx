@@ -276,7 +276,20 @@ export default function App() {
     setNotice('');
     try {
       await room.typing.stop();
-      await room.messages.send({ text: text.slice(0, 4000), metadata: { senderName: user?.displayName || 'User' } });
+      const sentMessage = await room.messages.send({
+        text: text.slice(0, 4000),
+        metadata: { senderName: user?.displayName || 'User' },
+      });
+      if (selectedChat?.kind === 'agent') {
+        try {
+          await api('/api/agent/reply', {
+            method: 'POST',
+            body: JSON.stringify({ serial: sentMessage.serial }),
+          });
+        } catch (error) {
+          setNotice('मैसेज भेज दिया गया, लेकिन AI जवाब नहीं दे पाया: ' + (error instanceof Error ? error.message : 'कृपया दोबारा कोशिश करें।'));
+        }
+      }
     } catch (error) {
       setDraft(text);
       setNotice(error instanceof Error ? error.message : 'Message could not be sent.');
