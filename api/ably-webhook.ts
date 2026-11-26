@@ -64,8 +64,8 @@ export default async function handler(req: any, res: any) {
   const events: Array<{ roomName: string; messages: any[] }> = [];
   for (const item of items) {
     if (item?.source !== 'channel.message' && item?.name !== 'channel.message') continue;
-    const channelId = String(item?.data?.channelId || item?.channelId || '');
-    const messages = item?.data?.messages || item?.messages || [];
+    const channelId = String(item?.channel || item?.data?.channelId || item?.channelId || '');
+    const messages = item?.messages || item?.data?.messages || [];
     const roomName = channelId.replace(/::\$chat$/, '');
     if (/^nixora:(dm:[a-f0-9]{32}|agent:[0-9a-f-]{36})$/.test(roomName) && Array.isArray(messages) && messages.length) {
       events.push({ roomName, messages });

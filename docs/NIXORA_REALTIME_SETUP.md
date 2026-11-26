@@ -1,44 +1,49 @@
 # Nixora realtime setup
 
-## Implemented in nixora-rebuild
+## Current architecture on nixora-rebuild
 
-- Each browser receives a signed, HttpOnly guest session cookie.
-- The browser requests a short-lived Ably JWT from /api/ably-token. The Root API key stays on the server.
-- All clients join the shared Ably Chat room named nixora:general.
-- Messages, room presence and typing indicators use Ably Chat.
-- The /api/ably-webhook endpoint verifies signed Ably webhook requests, calls Groq, and publishes the AI response back into the room.
+- Each person creates a username/password account.
+- The account API validates the signed HttpOnly session cookie using a server-side secret derived from the Ably Root API key.
+- Each browser receives a short-lived Ably JWT restricted to that user's personal AI room and the DM rooms that Redis says they belong to.
+- Private chat uses room name `nixora:dm:<32-character-chat-id>`.
+- Personal AI chat uses room name `nixora:agent:<user-id>`.
+- Ably Chat provides live messages, message history, presence and typing indicators.
+- Upstash Redis stores accounts, username index, chat membership and AI configuration.
+- A signed Ably `channel.message` webhook invokes Groq and publishes an answer as the Nixora AI client.
 
-## Vercel environment variables
+## Preview environment variables
 
-- GROQ_API_KEY
-- ABLY_API_KEY (Root key; server-side only)
+- `ABLY_API_KEY`
+- `GROQ_API_KEY`
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
 
-Set both for Production and the nixora-rebuild Preview deployment.
+Set these for the `nixora-rebuild` Preview environment. Do not change Production while testing.
 
-## Enable the Groq auto-reply webhook after deployment
+## Enable offline AI replies
 
-1. Open the Ably app named Nixora.
-2. Open Integrations and create a new Webhook integration rule.
-3. Webhook URL: https://python-puce-nine.vercel.app/api/ably-webhook
-4. Event type: channel.message
-5. Channel filter: ^nixora:general
-6. Request mode: Batched; encoding: JSON; enable the enveloped payload.
-7. Enable request signing and choose the same Root API key stored in Vercel as ABLY_API_KEY.
-8. Save the rule.
+Create an Ably Webhook integration rule with:
 
-Unsigned webhook requests receive HTTP 401.
+- URL: `https://python-git-nixora-rebuild-gaurisingh7878s-projects.vercel.app/api/ably-webhook`
+- Event type: `channel.message`
+- Channel filter: `^nixora:(dm|agent):`
+- Request mode: Batch
+- Encoding: JSON
+- Enveloped: enabled
+- Request signing: enabled, using the same Root API key as `ABLY_API_KEY`
 
-## Test the live room
+The webhook handler strips Ably Chat's `::$chat` suffix before opening the room. For DM rooms, it checks the recipient's presence and the stored AI setting before replying. The personal AI room replies to messages sent by its owner.
 
-1. Open the Nixora Preview website on two separate browsers or devices.
-2. Set a different display name using the profile gear on each device.
-3. Send a message from device A. It should appear on device B without refresh.
-4. After the Ably webhook rule is saved, send a new message. Nixora AI should publish a Groq-generated reply into the same room.
+## Two-device test
 
-## MVP boundaries
+1. On device A, create an account with a unique username.
+2. On device B, create a different account.
+3. In A's Nixora sidebar, search the exact username from B and open a private chat.
+4. Send text from A and confirm B receives it live without reloading.
+5. Reply from B and confirm A receives it.
+6. Test chat history by refreshing each device.
+7. With B signed out/offline and AI enabled, send a new message from A. After the Ably webhook rule is saved, confirm Nixora AI replies in the same conversation.
 
-- This is a shared guest room, not yet private direct messages.
-- Guest identity is per browser. Email/password accounts are not implemented yet.
-- The room-level AI agent replies to messages whether or not a browser is online; it is not yet a per-user offline preference.
-- Ably Chat manages message history; no separate database is added in this branch.
-- Attachments and voice/video calling are not included in this live-text phase.
+## Not included in this MVP
+
+No email verification, password reset, group chat, attachments, audio/video calls or end-to-end encryption. Ably Chat's message history is not an unlimited archive; use dedicated durable message storage before promising long-term retention.

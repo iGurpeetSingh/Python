@@ -1,34 +1,44 @@
 # Nixora account and private chat architecture
 
-## Features in this branch
-- Username/password signup and login.
-- Password hashing with Node scrypt; session cookie is HttpOnly, Secure on Vercel and SameSite=Lax.
-- User lookup by exact username.
-- Private one-to-one chat IDs derived from the two account IDs.
-- Per-user personal AI room and per-private-chat AI replies.
-- Ably JWT capability is restricted to the authenticated user's personal AI room and registered chat rooms.
-- Upstash Redis stores accounts, username indexes and chat membership. Ably Chat stores message history.
+## Current Preview features
+- Separate username/password accounts with scrypt password hashing and an HttpOnly signed session cookie.
+- Exact username lookup and one-to-one private chats.
+- A personal AI room for each account.
+- Per-conversation AI auto-reply switch.
+- Ably JWT permissions are scoped to the signed-in user's personal room and registered private chats.
+- Upstash Redis stores accounts, username indexes, chat membership and AI settings. Ably Chat carries real-time messages and message history.
 
-## Required Vercel environment variables
-Existing:
-- ABLY_API_KEY (Root key; server only)
-- GROQ_API_KEY
+## Required Preview environment variables
+- `ABLY_API_KEY` — Ably Root API key; server-side only.
+- `GROQ_API_KEY` — Groq API key; server-side only.
+- `UPSTASH_REDIS_REST_URL` — Upstash Redis REST URL.
+- `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token.
 
-Add:
-- UPSTASH_REDIS_REST_URL
-- UPSTASH_REDIS_REST_TOKEN
+The two Upstash variables have been added to Vercel Preview for `nixora-rebuild`. Do not add them to Production until an explicit production release is planned.
 
-Both Upstash values must be added to Preview for branch nixora-rebuild and Production only when ready to launch.
+## Configure the AI webhook in Ably
+After the Preview deployment is ready:
 
-## Ably webhook
-After deployment, configure a signed channel.message webhook to:
-https://python-git-nixora-rebuild-gaurisingh7878s-projects.vercel.app/api/ably-webhook
-Channel filter: ^nixora:(dm|agent):
-Batched JSON enveloped payload; sign using the same Root API key stored in ABLY_API_KEY.
+1. Open the Ably app used by Nixora.
+2. Open Integrations and create a Webhook integration rule.
+3. Set URL to:
+   `https://python-git-nixora-rebuild-gaurisingh7878s-projects.vercel.app/api/ably-webhook`
+4. Event type: `channel.message`.
+5. Channel filter: `^nixora:(dm|agent):`.
+6. Select Batch request, JSON encoding and Enveloped events.
+7. Enable request signing and select the same Root API key configured as `ABLY_API_KEY` in Vercel.
+8. Save the rule and use its test function to verify delivery.
 
-## Important
-- Each person creates their own account. Usernames are unique.
-- Search a username, then start a private conversation.
-- AI replies in personal assistant and private chat rooms.
-- This MVP has no email verification, password reset, group chats, file attachments or end-to-end encryption.
-- Do not use demo credentials for real private conversations.
+The endpoint validates the signed raw request body, ignores AI-originated messages, and uses message serials for duplicate handling. It only sends an AI reply in a private DM when AI is enabled and the other participant is not present in that room. Personal AI rooms reply to their owner.
+
+## User test flow
+1. Register two different accounts on two separate browsers/devices.
+2. On one account, search for the other account's exact username.
+3. Start the private chat and send a message.
+4. Verify the message appears on the other device without refresh.
+5. Close or sign out the recipient device; with AI enabled and the Ably webhook configured, send a fresh message to test the offline AI reply.
+
+## MVP boundaries
+- Email verification, password reset, group chats, file attachments, voice/video calling and end-to-end encryption are not included.
+- Redis stores account/chat metadata; Ably Chat provides message history. Ably's default history retention is time-limited, so this is not an archival or end-to-end encrypted messenger.
+- Do not use shared demo credentials for real private conversations.
