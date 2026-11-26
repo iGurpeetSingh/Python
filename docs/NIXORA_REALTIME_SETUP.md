@@ -32,7 +32,7 @@ Create an Ably Webhook integration rule with:
 - Enveloped: enabled
 - Request signing: enabled, using the same Root API key as `ABLY_API_KEY`
 
-The webhook handler strips Ably Chat's `::$chat` suffix before opening the room. It handles only DM rooms, checks the recipient's presence and the stored AI setting before replying. Personal AI replies use the authenticated `/api/agent/reply` endpoint and do not depend on an Ably webhook.
+The webhook handler strips Ably Chat's `::$chat` suffix before opening the room. It handles only DM rooms, checks the recipient's presence and the stored AI setting before replying. Personal AI replies use the authenticated `/api/agent/reply` endpoint and do not depend on an Ably webhook. The route verifies the signed-in user's message serial against that user's own agent room, prevents duplicate processing with a Redis lock, and publishes the reply back to the same room.
 
 ## Two-device test
 
