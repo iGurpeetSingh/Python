@@ -67,7 +67,9 @@ export default async function handler(req: any, res: any) {
     const channelId = String(item?.channel || item?.data?.channelId || item?.channelId || '');
     const messages = item?.messages || item?.data?.messages || [];
     const roomName = channelId.replace(/::\$chat$/, '');
-    if (/^nixora:(dm:[a-f0-9]{32}|agent:[0-9a-f-]{36})$/.test(roomName) && Array.isArray(messages) && messages.length) {
+    // Personal AI replies are handled by the authenticated /api/agent/reply route.
+    // This webhook is intentionally reserved for offline-DM automation only.
+    if (/^nixora:dm:[a-f0-9]{32}$/.test(roomName) && Array.isArray(messages) && messages.length) {
       events.push({ roomName, messages });
     }
   }
@@ -129,9 +131,7 @@ export default async function handler(req: any, res: any) {
               role: message.clientId === AI_ID ? 'assistant' : 'user',
               content: String(message.text || '').slice(0, 1200),
             }));
-          const system = event.roomName.startsWith('nixora:agent:')
-            ? 'You are this user’s private Nixora AI assistant. Help with questions and tasks conversationally. Match the user language. Never claim real-world actions.'
-            : 'You are Nixora AI, an optional offline assistant in a private one-to-one conversation. Reply briefly and helpfully in the language of the latest message. Do not impersonate either participant or claim real-world actions.';
+          const system = 'You are Nixora AI, an optional offline assistant in a private one-to-one conversation. Reply briefly and helpfully in the language of the latest message. Do not impersonate either participant or claim real-world actions.';
           const answer = await answerWithGroq(text, context, system);
           await room.messages.send({ text: answer, metadata: { senderName: 'Nixora AI', agent: true, sourceSerial: serial } });
           await redis(['SET', lockKey, 'done', 'EX', 604800]);
