@@ -12,8 +12,14 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(url, { ...init, headers, credentials: 'include', cache: 'no-store' });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Request failed. Please try again.');
+  const raw = await response.text();
+  let data: { error?: string } = {};
+  try {
+    data = raw ? JSON.parse(raw) as { error?: string } : {};
+  } catch {
+    data = { error: `Server returned an unexpected response (HTTP ${response.status}). The API route may be missing from this deployment.` };
+  }
+  if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status}). Please try again.`);
   return data as T;
 }
 
