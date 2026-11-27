@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createChatClient } from '@ably/chat';
 import { createRealtimeClient, Message } from '@ably/pubsub-server';
 import { getJson, redis } from './_lib/store.js';
+import { sendPushToUser } from './_lib/push.js';
 
 export const config = { api: { bodyParser: false }, maxDuration: 10 };
 const AI_ID = 'nixora-ai-agent';
@@ -99,18 +100,46 @@ export default async function handler(req: any, res: any) {
         if (event.roomName.startsWith('nixora:dm:')) {
           const chatId = event.roomName.slice('nixora:dm:'.length);
           const conversation = await getJson<any>('chat:' + chatId);
-          if (!conversation || conversation.agentEnabled === false || !Array.isArray(conversation.members)) {
+          if (!conversation || !Array.isArray(conversation.members)) {
             skipped++;
             continue;
           }
+
           const recipientId = conversation.members.find((id: string) => 'user_' + id.replace(/-/g, '') !== sender);
           if (recipientId) {
+            // Push is sent to the receiving account only, even when the optional offline AI is disabled.
+            // The Service Worker suppresses the OS alert while a Nixora window is actively focused.
+            const pushLockKey = 'nixora:webhook:push:' + serial;
+            const pushLocked = await redis(['SET', pushLockKey, 'processing', 'NX', 'EX', 60]);
+            if (pushLocked === 'OK') {
+              try {
+                await sendPushToUser(recipientId, {
+                  title: String(metadata.senderName || 'New message').slice(0, 80),
+                  body: text.slice(0, 160),
+                  url: '/',
+                  tag: 'nixora-dm-' + chatId,
+                });
+                await redis(['SET', pushLockKey, 'done', 'EX', 604800]);
+              } catch (pushError) {
+                try { await redis(['DEL', pushLockKey]); } catch { /* allow a later webhook retry */ }
+                console.error('Nixora push notification error', pushError);
+              }
+            }
+
+            // Offline AI auto-reply remains optional and independent of push notifications.
+            if (conversation.agentEnabled === false) {
+              skipped++;
+              continue;
+            }
             const present = await room.presence.get();
             const recipientClientId = 'user_' + recipientId.replace(/-/g, '');
             if (present.some((member: any) => member.clientId === recipientClientId)) {
               skipped++;
               continue;
             }
+          } else {
+            skipped++;
+            continue;
           }
         }
 
