@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, Bot, Camera, CameraOff, CheckCheck, ChevronDown, Download, ImagePlus, LogOut, Menu, MessageCircle, Mic, MicOff, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
@@ -105,10 +105,6 @@ export default function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
-  const [storageReady, setStorageReady] = useState(false);
-  const [groqReady, setGroqReady] = useState(false);
-  const [accountMenu, setAccountMenu] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -168,15 +164,6 @@ export default function App() {
   }, [peerCall.error]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDrawerOpen(false);
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [drawerOpen]);
-
-  useEffect(() => {
     let cancelled = false;
     api<{ authenticated: boolean; user?: User }>('/api/session')
       .then((result) => { if (!cancelled && result.authenticated && result.user) setUser(result.user); })
@@ -224,28 +211,16 @@ export default function App() {
         const requestedChat = new URLSearchParams(window.location.search).get('chat');
         setSelectedId((current) => requestedChat && latest.some((chat) => chat.id === requestedChat)
           ? requestedChat
-          : current && latest.some((chat) => chat.id === current) ? current : (latest[0]?.id || ''));
+          : current && latest.some((chat) => chat.id === current) ? current : '');
       } catch (error) {
         if (!cancelled) setNotice(error instanceof Error ? error.message : 'Could not load conversations.');
       }
     };
-    const health = async () => {
-      try {
-        const result = await api<any>('/api/health');
-        if (!cancelled) {
-          setStorageReady(Boolean(result.accountStorageConnected));
-          setGroqReady(Boolean(result.groqConfigured));
-        }
-      } catch { /* health status remains unchanged */ }
-    };
     void refresh();
-    void health();
     const refreshTimer = window.setInterval(() => { void refresh(); }, 8000);
-    const healthTimer = window.setInterval(() => { void health(); }, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(refreshTimer);
-      window.clearInterval(healthTimer);
     };
   }, [user?.id]);
 
@@ -825,198 +800,161 @@ export default function App() {
   }
 
   return (
-    <div className={'nixora-app' + (theme === 'lavender' ? ' nx-theme-lavender' : '')}>
-      {drawerOpen && <button className="nx-drawer-backdrop" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)} />}
-      <aside className={'nx-sidebar' + (drawerOpen ? ' nx-sidebar-open' : '')} id="nx-mobile-navigation" aria-label="Main navigation">
-        <div className="nx-brand">
+    <div className={'nixora-app nx-workspace' + (theme === 'lavender' ? ' nx-theme-lavender' : '')}>
+      <header className="nx-appbar">
+        <div className="nx-appbar-brand">
           <span className="nx-logo">N</span>
           <span><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
-          <button className="nx-drawer-close" type="button" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)}><X size={19}/></button>
         </div>
-        <div className="nx-sidebar-label">WORKSPACE</div>
-        <div className="nx-sidebar-note"><ShieldCheck size={15}/> आपका निजी अकाउंट</div>
-        <div className="nx-sidebar-label nx-chats-label">MESSAGES <span>{chats.length}</span></div>
-        <div className="nx-chat-list">
-          {chats.map((chat) => (
-            <button key={chat.id} className={'nx-chat-item ' + (!settingsOpen && selectedId === chat.id ? 'active' : '')} onClick={() => { setSettingsOpen(false); setSelectedId(chat.id); setDrawerOpen(false); setAccountMenu(false); }}>
-              <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}</span>
-              <span className="nx-chat-info"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI' : '@' + chat.username}</small></span>
-              {chat.kind === 'dm' && chat.agentEnabled && <span className="nx-mini-ai" title="AI auto-reply on"><Zap size={12}/></span>}
-            </button>
-          ))}
-          {chats.length === 0 && <div className="nx-empty-list">आपकी चैट यहाँ दिखाई देंगी।</div>}
-        </div>
-        <div className="nx-new-chat">
-          <div className="nx-sidebar-label">NEW PRIVATE CHAT</div>
-          <form onSubmit={searchUser}>
-            <div className="nx-search-input"><Search size={16}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Username खोजें" /></div>
-            <button className="nx-secondary" disabled={searchBusy || search.trim().length < 2}><UserPlus size={15}/>{searchBusy ? 'Searching…' : 'Search user'}</button>
-          </form>
-          {searchError && <small className="nx-search-error">{searchError}</small>}
-          {foundUser && <div className="nx-result"><span className="nx-chat-avatar">{foundUser.displayName.slice(0, 1).toUpperCase()}</span><span><b>{foundUser.displayName}</b><small>@{foundUser.username}</small></span><button onClick={() => void createPrivateChat()} disabled={searchBusy}><Plus size={16}/></button></div>}
-        </div>
-        {canManageRules && <div className="nx-sidebar-settings">
-          <button className={'nx-settings-nav ' + (settingsOpen ? 'active' : '')} type="button" onClick={() => { setSettingsOpen(true); setDrawerOpen(false); setAccountMenu(false); setRulesError(''); }}>
-            <Settings size={16}/><span>Settings</span>
+        <div className="nx-appbar-actions">
+          <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}>
+            <Avatar src={user.avatarUrl} name={user.displayName}/>
           </button>
-        </div>}
-        <div className="nx-sidebar-bottom">
-          <button className="nx-account" onClick={() => setAccountMenu(!accountMenu)}>
-            <span className="nx-user-avatar"><Avatar src={user.avatarUrl} name={user.displayName}/></span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
-          </button>
-          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setAccountMenu(false); setProfileError(''); }}><Camera size={15}/> Edit profile picture</button><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
+          {canManageRules && <button className={'nx-icon-button ' + (settingsOpen ? 'active' : '')} type="button" aria-label="Personal AI settings" title="Personal AI settings" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/></button>}
+          <button className="nx-icon-button" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
+          <button className={'nx-icon-button ' + (notificationStatus === 'on' ? 'active' : '')} type="button" aria-label="Toggle notifications" title={notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'} onClick={togglePushNotifications} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={19}/></button>
+          <button className="nx-icon-button nx-logout-button" type="button" aria-label="Log out" title="Log out" onClick={() => void logout()}><LogOut size={18}/></button>
         </div>
-      </aside>
+      </header>
 
-      <main className="nx-main">
-        <header className="nx-topbar">
-          <div className="nx-topbar-left">
-            <button
-              className="nx-mobile-menu"
-              type="button"
-              aria-label="Open navigation menu"
-              aria-controls="nx-mobile-navigation"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
-            >
-              <Menu size={21}/>
-            </button>
-            <span className="nx-mobile-logo" aria-hidden="true">N</span>
-            <div className="nx-breadcrumb">{settingsOpen ? <>Settings <span>/</span> <b>Personal AI</b></> : <>Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></>}</div>
-          </div>
-          <div className="nx-top-actions">
-            <button
-              className="nx-theme-toggle"
-              type="button"
-              onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}
-              aria-label={theme === 'lavender' ? 'Switch to Dark Green theme' : 'Switch to Lavender Light theme'}
-              title={theme === 'lavender' ? 'Switch to Dark Green theme' : 'Switch to Lavender Light theme'}
-            >
-              <Palette size={15}/>
-              <span>{theme === 'lavender' ? 'Lavender' : 'Dark Green'}</span>
-            </button>
-            <button
-              className={'nx-notification-toggle ' + (notificationStatus === 'on' ? 'enabled' : '')}
-              type="button"
-              onClick={togglePushNotifications}
-              disabled={notificationBusy || notificationStatus === 'unsupported'}
-              aria-pressed={notificationStatus === 'on'}
-              title={notificationStatus === 'denied' ? 'Browser site settings में notifications allow करें' : 'Desktop notifications'}
-            >
-              <Bell size={15}/>{notificationBusy ? 'Please wait…' : notificationStatus === 'on' ? 'Notifications On' : notificationStatus === 'denied' ? 'Notifications Blocked' : notificationStatus === 'unsupported' ? 'Not Supported' : 'Enable Notifications'}
-            </button>
-            <div className="nx-top-status"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} />{connection}</div>
-          </div>
-        </header>
-        <section className="nx-conversation">
-          {settingsOpen ? (
-            <div className="nx-settings-page">
-              <div className="nx-settings-heading">
-                <span className="nx-settings-icon"><Settings size={22}/></span>
-                <div><span className="nx-settings-kicker">PERSONAL AI SETTINGS</span><h1>My Personal Rules</h1><p>ये निर्देश सिर्फ आपके Personal Nixora AI Agent पर लागू होंगे।</p></div>
-              </div>
-              <div className="nx-settings-card">
-                <div className="nx-settings-card-title"><div><h2>My Personal Rules</h2><p>अपनी coding preferences, project rules और काम करने का तरीका यहाँ लिखें। Nixora AI हर नई request पर इन्हें पढ़ेगा।</p></div><span className="nx-settings-owner-label">OWNER ONLY</span></div>
-                <label className="nx-rules-label" htmlFor="nx-personal-rules">Instructions</label>
-                <textarea
-                  id="nx-personal-rules"
-                  className="nx-rules-textarea"
-                  value={rulesText}
-                  onChange={(event) => { setRulesText(event.target.value); setRulesError(''); }}
-                  maxLength={4000}
-                  rows={15}
-                  placeholder={'Example:\n1. मुझे Hinglish में जवाब देना।\n2. Coding से पहले repository को पूरा समझना।\n3. बिना अनुमति code, commit या push मत करना।\n4. React और TypeScript को प्राथमिकता देना।'}
-                  disabled={rulesLoading || rulesSaving}
-                />
-                <div className="nx-rules-meta"><span>{rulesLoading ? 'Rules load हो रहे हैं…' : 'केवल आपके अकाउंट में सुरक्षित रूप से सेव होंगे।'}</span><span>{rulesText.length.toLocaleString()} / 4,000</span></div>
-                {rulesError && <div className="nx-profile-error" role="alert">{rulesError}</div>}
-                <div className="nx-rules-actions">
-                  <button className="nx-secondary" type="button" disabled={rulesLoading || rulesSaving || !rulesText} onClick={() => { setRulesText(''); void savePersonalRules(''); }}>Clear Rules</button>
-                  <button className="nx-primary" type="button" disabled={rulesLoading || rulesSaving} onClick={() => void savePersonalRules()}>{rulesSaving ? 'Saving…' : 'Save My Rules'}</button>
-                </div>
-              </div>
-              <div className="nx-settings-footnote"><ShieldCheck size={15}/> आपके Personal Rules दूसरे यूज़र्स को नहीं दिखेंगे। Security और privacy के मूल नियम हमेशा प्राथमिकता में रहेंगे।</div>
+      {settingsOpen ? (
+        <main className="nx-settings-shell">
+          <button className="nx-back-link" type="button" onClick={() => { setSettingsOpen(false); setSelectedId(''); }}><ArrowLeft size={18}/> <span>Back to chats</span></button>
+          <div className="nx-settings-page">
+            <div className="nx-settings-heading">
+              <span className="nx-settings-icon"><Settings size={22}/></span>
+              <div><span className="nx-settings-kicker">PERSONAL AI SETTINGS</span><h1>My Personal Rules</h1><p>ये निर्देश सिर्फ आपके Personal Nixora AI Agent पर लागू होंगे।</p></div>
             </div>
-          ) : selectedChat ? (
-            <>
-              <div className="nx-conversation-head">
-                <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
-                <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
-                <div className="nx-head-actions">
-                  {selectedChat.kind === 'dm' && <div className="nx-call-actions">
-                    <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={16}/></button>
-                    <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={16}/></button>
+            <div className="nx-settings-card">
+              <div className="nx-settings-card-title"><div><h2>My Personal Rules</h2><p>अपनी coding preferences, project rules और काम करने का तरीका यहाँ लिखें। Nixora AI हर नई request पर इन्हें पढ़ेगा।</p></div><span className="nx-settings-owner-label">OWNER ONLY</span></div>
+              <label className="nx-rules-label" htmlFor="nx-personal-rules">Instructions</label>
+              <textarea
+                id="nx-personal-rules"
+                className="nx-rules-textarea"
+                value={rulesText}
+                onChange={(event) => { setRulesText(event.target.value); setRulesError(''); }}
+                maxLength={4000}
+                rows={15}
+                placeholder={'Example:\n1. मुझे Hinglish में जवाब देना।\n2. Coding से पहले repository को पूरा समझना।\n3. बिना अनुमति code, commit या push मत करना।\n4. React और TypeScript को प्राथमिकता देना।'}
+                disabled={rulesLoading || rulesSaving}
+              />
+              <div className="nx-rules-meta"><span>{rulesLoading ? 'Rules load हो रहे हैं…' : 'केवल आपके अकाउंट में सुरक्षित रूप से सेव होंगे।'}</span><span>{rulesText.length.toLocaleString()} / 4,000</span></div>
+              {rulesError && <div className="nx-profile-error" role="alert">{rulesError}</div>}
+              <div className="nx-rules-actions">
+                <button className="nx-secondary" type="button" disabled={rulesLoading || rulesSaving || !rulesText} onClick={() => { setRulesText(''); void savePersonalRules(''); }}>Clear Rules</button>
+                <button className="nx-primary" type="button" disabled={rulesLoading || rulesSaving} onClick={() => void savePersonalRules()}>{rulesSaving ? 'Saving…' : 'Save My Rules'}</button>
+              </div>
+            </div>
+            <div className="nx-settings-footnote"><ShieldCheck size={15}/> आपके Personal Rules दूसरे यूज़र्स को नहीं दिखेंगे। Security और privacy के मूल नियम हमेशा प्राथमिकता में रहेंगे।</div>
+          </div>
+        </main>
+      ) : selectedChat ? (
+        <main className="nx-chat-page">
+          <div className="nx-detail-header">
+            <button className="nx-back-home" type="button" aria-label="Back to all chats" onClick={() => { setSelectedId(''); if (window.location.search.includes('chat=')) window.history.replaceState({}, '', window.location.pathname); }}>
+              <ArrowLeft size={19}/><span>All chats</span>
+            </button>
+            <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={22}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
+            <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
+            <div className="nx-head-actions">
+              {selectedChat.kind === 'dm' && <div className="nx-call-actions">
+                <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={16}/></button>
+                <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={16}/></button>
+              </div>}
+              {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
+              <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
+            </div>
+          </div>
+          <div className="nx-room-notice"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} /> {connection === 'Connected' ? 'Connected' : connection} · {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply on</span>}</div>
+          <div className="nx-message-scroll">
+            {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
+            {messages.map((message) => (
+              <div key={message.id} className={'nx-message-row ' + (message.type === 'mine' ? 'mine' : '')}>
+                {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>}
+                <div className="nx-message-body">
+                  <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
+                  {message.attachment && <div className="nx-attachment-card">
+                    <button type="button" className="nx-attachment-image" onClick={() => setImagePreview({ url: message.attachment!.url, fileName: message.attachment!.fileName })} aria-label="Open image preview">
+                      <img src={message.attachment.url} alt={message.attachment.fileName} loading="lazy"/>
+                    </button>
+                    <div className="nx-attachment-meta"><span>{message.attachment.fileName}</span><a href={message.attachment.url} download={message.attachment.fileName || 'nixora-image.webp'} aria-label="Download image"><Download size={15}/> Download</a></div>
                   </div>}
-                  {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
-                  <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
+                  {message.text && !message.attachment && <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>}
+                  {message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
+                    <button className="nx-react-trigger" type="button" aria-label="Show reactions" aria-expanded={reactionToolbarTarget === message.id} onClick={() => setReactionToolbarTarget((current) => current === message.id ? '' : message.id)}><Smile size={15}/></button>
+                    <div className="nx-quick-reactions">
+                      {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => { void toggleReaction(message, emoji); setReactionToolbarTarget(''); }}>{emoji}</button>)}
+                      <button type="button" aria-label="More reactions" onClick={() => setReactionTarget((current)=>current===message.id?'':message.id)}>＋</button>
+                    </div>
+                    {reactionTarget === message.id && <div className="nx-reaction-picker">{EMOJI_GROUPS.flatMap((group)=>group.items).map((emoji)=><button key={emoji} onClick={()=>{void toggleReaction(message,emoji);setReactionTarget('');setReactionToolbarTarget('');}}>{emoji}</button>)}</div>}
+                  </div>}
+                  {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => message.type === 'mine'
+                    ? <span key={reaction.name} className={'nx-reaction-chip ' + (reaction.mine ? 'mine' : '')}>{reaction.name} <span>{reaction.total}</span></span>
+                    : <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
+                  {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
                 </div>
               </div>
-              <div className="nx-room-notice"><span className="nx-dot online" /> {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply: हर incoming message पर</span>}</div>
-              <div className="nx-message-scroll">
-                {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
-                {messages.map((message) => (
-                  <div key={message.id} className={'nx-message-row ' + (message.type === 'mine' ? 'mine' : '')}>
-                    {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>}
-                    <div className="nx-message-body">
-                      <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
-                      {message.attachment && <div className="nx-attachment-card">
-                        <button type="button" className="nx-attachment-image" onClick={() => setImagePreview({ url: message.attachment!.url, fileName: message.attachment!.fileName })} aria-label="Open image preview">
-                          <img src={message.attachment.url} alt={message.attachment.fileName} loading="lazy"/>
-                        </button>
-                        <div className="nx-attachment-meta"><span>{message.attachment.fileName}</span><a href={message.attachment.url} download={message.attachment.fileName || 'nixora-image.webp'} aria-label="Download image"><Download size={15}/> Download</a></div>
-                      </div>}
-                      {message.text && !message.attachment && <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>}
-                      {message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
-                        <button
-                          className="nx-react-trigger"
-                          type="button"
-                          aria-label="Show reactions"
-                          aria-expanded={reactionToolbarTarget === message.id}
-                          onClick={() => setReactionToolbarTarget((current) => current === message.id ? '' : message.id)}
-                        ><Smile size={15}/></button>
-                        <div className="nx-quick-reactions">
-                          {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => { void toggleReaction(message, emoji); setReactionToolbarTarget(''); }}>{emoji}</button>)}
-                          <button type="button" aria-label="More reactions" onClick={() => setReactionTarget((current)=>current===message.id?'':message.id)}>＋</button>
-                        </div>
-                        {reactionTarget === message.id && <div className="nx-reaction-picker">{EMOJI_GROUPS.flatMap((group)=>group.items).map((emoji)=><button key={emoji} onClick={()=>{void toggleReaction(message,emoji);setReactionTarget('');setReactionToolbarTarget('');}}>{emoji}</button>)}</div>}
-                      </div>}
-                      {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => message.type === 'mine'
-                        ? <span key={reaction.name} className={'nx-reaction-chip ' + (reaction.mine ? 'mine' : '')}>{reaction.name} <span>{reaction.total}</span></span>
-                        : <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
-                      {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
-                    </div>
-                  </div>
+            ))}
+          </div>
+          {notice && <div className="nx-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+          <div className="nx-composer">
+            {emojiOpen && <div className="nx-emoji-picker">
+              <div className="nx-emoji-tabs">{EMOJI_GROUPS.map((group,index)=><button key={group.label} className={emojiTab===index?'active':''} onClick={()=>setEmojiTab(index)}>{group.label}</button>)}</div>
+              <div className="nx-emoji-grid">{EMOJI_GROUPS[emojiTab].items.map((emoji)=><button key={emoji} onClick={()=>insertEmoji(emoji)}>{emoji}</button>)}</div>
+            </div>}
+            <div className="nx-compose-box">
+              {selectedChat.kind === 'dm' && <>
+                <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void sendImage(event.target.files?.[0])}/>
+                <button type="button" className="nx-attach-trigger" aria-label="Attach image" title="Attach image" disabled={uploadingImage || connection !== 'Connected'} onClick={() => imageInputRef.current?.click()}><ImagePlus size={20}/></button>
+              </>}
+              <button type="button" className="nx-emoji-trigger" aria-label="Open emoji picker" onClick={()=>setEmojiOpen((open)=>!open)}><Smile size={20}/></button>
+              <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
+              <button className="nx-send" aria-label="Send message" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={18}/></button>
+            </div>
+          </div>
+        </main>
+      ) : (
+        <main className="nx-home-page">
+          <section className="nx-home-intro">
+            <div><span className="nx-home-eyebrow">WORKSPACE</span><h1>आपके Messages</h1><p>अपनी सभी private conversations एक ही जगह देखें।</p></div>
+            <span className="nx-chat-count"><MessageCircle size={16}/>{chats.length} Chats</span>
+          </section>
+          <section className="nx-home-tools">
+            <form className="nx-home-search" onSubmit={searchUser}>
+              <div className="nx-home-search-field"><Search size={19}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Username से नई private chat खोजें" aria-label="Search username"/></div>
+              <button type="submit" disabled={searchBusy || search.trim().length < 2}><UserPlus size={17}/><span>{searchBusy ? 'Searching…' : 'Find user'}</span></button>
+            </form>
+            {searchError && <div className="nx-search-error nx-home-search-error">{searchError}</div>}
+            {foundUser && <div className="nx-home-search-result"><span className="nx-home-avatar"><Avatar src={foundUser.avatarUrl} name={foundUser.displayName}/></span><span className="nx-home-search-user"><b>{foundUser.displayName}</b><small>@{foundUser.username}</small></span><button type="button" onClick={() => void createPrivateChat()} disabled={searchBusy}><Plus size={18}/><span>Start chat</span></button></div>}
+          </section>
+          <section className="nx-home-chat-section">
+            <div className="nx-home-section-heading"><div><h2>All conversations</h2><p>किसी भी अकाउंट पर tap करके chat खोलें।</p></div><span>{chats.length} total</span></div>
+            {chats.length > 0 ? (
+              <div className="nx-home-chat-grid">
+                {chats.map((chat) => (
+                  <button key={chat.id} type="button" className="nx-home-chat-card" onClick={() => { setSettingsOpen(false); setSelectedId(chat.id); setNotice(''); }}>
+                    <span className={'nx-home-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={22}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}</span>
+                    <span className="nx-home-chat-copy"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI Assistant' : '@' + chat.username}</small></span>
+                    <span className={'nx-home-chat-type ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? 'AI Agent' : 'Private'}</span>
+                    <ChevronRight className="nx-home-chat-arrow" size={19}/>
+                  </button>
                 ))}
               </div>
-              {notice && <div className="nx-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
-              <div className="nx-composer">
-                {emojiOpen && <div className="nx-emoji-picker">
-                  <div className="nx-emoji-tabs">{EMOJI_GROUPS.map((group,index)=><button key={group.label} className={emojiTab===index?'active':''} onClick={()=>setEmojiTab(index)}>{group.label}</button>)}</div>
-                  <div className="nx-emoji-grid">{EMOJI_GROUPS[emojiTab].items.map((emoji)=><button key={emoji} onClick={()=>insertEmoji(emoji)}>{emoji}</button>)}</div>
-                </div>}
-                <div className="nx-compose-box">
-                  {selectedChat.kind === 'dm' && <>
-                    <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void sendImage(event.target.files?.[0])}/>
-                    <button type="button" className="nx-attach-trigger" aria-label="Attach image" title="Attach image" disabled={uploadingImage || connection !== 'Connected'} onClick={() => imageInputRef.current?.click()}><ImagePlus size={19}/></button>
-                  </>}
-                  <button type="button" className="nx-emoji-trigger" aria-label="Open emoji picker" onClick={()=>setEmojiOpen((open)=>!open)}><Smile size={20}/></button>
-                  <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
-                  <button className="nx-send" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={17}/></button>
-                </div>
-                <div className="nx-compose-foot"><span>Enter दबाएँ भेजने के लिए</span><span>Live chat · Ably</span></div>
-              </div>
-            </>
-          ) : <div className="nx-no-chat"><MessageCircle size={38}/><b>अपनी चैट चुनें</b><p>नई निजी चैट शुरू करने के लिए username खोजें।</p></div>}
-        </section>
-        {profileOpen && <div className="nx-modal-backdrop" role="presentation" onClick={(event)=>{if(event.target===event.currentTarget)setProfileOpen(false);}}>
+            ) : (
+              <div className="nx-home-empty"><span><MessageCircle size={28}/></span><b>अभी कोई chat नहीं है</b><p>ऊपर username खोजकर अपनी पहली private conversation शुरू करें।</p></div>
+            )}
+          </section>
+          {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+        </main>
+      )}
+
+      {profileOpen && <div className="nx-modal-backdrop" role="presentation" onClick={(event)=>{if(event.target===event.currentTarget)setProfileOpen(false);}}>
         <section className="nx-profile-modal" role="dialog" aria-modal="true" aria-labelledby="nx-profile-title">
           <button className="nx-modal-close" onClick={()=>setProfileOpen(false)} aria-label="Close profile settings"><X size={18}/></button>
           <h2 id="nx-profile-title">Edit profile</h2>
           <p>आपका नाम और profile photo दूसरे users की private chats में भी दिखाई देंगे।</p>
           <div className="nx-profile-preview"><span className="nx-user-avatar large"><Avatar src={user.avatarUrl} name={user.displayName}/></span><div><b>{user.displayName}</b><small>@{user.username}</small></div></div>
-          <label className="nx-profile-field">Display name
-            <input value={profileName} maxLength={32} onChange={(event) => setProfileName(event.target.value)} placeholder="अपना नाम लिखें"/>
-          </label>
+          <label className="nx-profile-field">Display name<input value={profileName} maxLength={32} onChange={(event) => setProfileName(event.target.value)} placeholder="अपना नाम लिखें"/></label>
           <button className="nx-primary" disabled={profileSaving || !profileName.trim() || profileName.trim() === user.displayName} onClick={() => void saveProfileName()}>Save name</button>
           <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event)=>void saveAvatar(event.target.files?.[0])}/>
           <button className="nx-primary" disabled={profileSaving} onClick={()=>avatarInputRef.current?.click()}><Camera size={16}/>{profileSaving?'Saving…':'Upload photo from gallery'}</button>
@@ -1025,6 +963,7 @@ export default function App() {
           <small className="nx-profile-hint">JPG, PNG या WebP · अधिकतम 8 MB input · फोटो सुरक्षित रूप से 256px में compress होगी।</small>
         </section>
       </div>}
+
       {imagePreview && <div className="nx-image-preview-backdrop" role="presentation" onClick={() => setImagePreview(null)}>
         <section className="nx-image-preview" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(event) => event.stopPropagation()}>
           <button type="button" className="nx-image-preview-close" aria-label="Close image preview" onClick={() => setImagePreview(null)}><X size={20}/></button>
@@ -1032,6 +971,7 @@ export default function App() {
           <a href={imagePreview.url} download={imagePreview.fileName || 'nixora-image.webp'}><Download size={16}/> Download image</a>
         </section>
       </div>}
+
       {peerCall.status !== 'idle' && <div className="nx-call-backdrop" role="presentation">
         <section className="nx-call-panel" role="dialog" aria-modal="true" aria-label={peerCall.mode === 'video' ? 'Video call' : 'Voice call'}>
           <div className="nx-call-heading"><span>{peerCall.status === 'ringing' ? 'Incoming call' : peerCall.mode === 'video' ? 'Video call' : 'Voice call'}</span><b>{callChat?.title || selectedChat?.title || 'Contact'}</b><small>{peerCall.status === 'active' ? 'Connected' : peerCall.status === 'ringing' ? 'is calling you…' : peerCall.status === 'calling' ? 'Calling…' : 'Connecting…'}</small></div>
@@ -1057,8 +997,6 @@ export default function App() {
           </div>
         </section>
       </div>}
-      <footer className="nx-footer"><span><i className={'nx-dot ' + (storageReady ? 'online' : '')}/> Database {storageReady ? 'Connected' : 'Checking'}</span><span><i className={'nx-dot ' + (groqReady ? 'online purple' : '')}/> Groq AI {groqReady ? 'Ready' : 'Not configured'}</span><span>Messages stored by Ably Chat</span></footer>
-      </main>
     </div>
   );
 }
