@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { currentUser } from './_lib/auth.js';
 import { getSet } from './_lib/store.js';
+import { isNixoraOwner } from './_lib/owner.js';
 
 function b64(value: unknown) {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -29,7 +30,9 @@ export default async function handler(req: any, res: any) {
     if (!user) return res.status(401).send('Login required.');
     const ids = await getSet('user:' + user.id + ':chats');
     const capability: Record<string, string[]> = {};
-    capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
+    if (isNixoraOwner(user.id)) {
+      capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
+    }
     for (const id of ids) {
       if (/^[a-f0-9]{32}$/.test(id)) capability['nixora:dm:' + id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     }
