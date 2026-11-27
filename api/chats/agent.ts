@@ -1,11 +1,17 @@
 import { currentUser } from '../_lib/auth.js';
 import { getJson, setJson } from '../_lib/store.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'PATCH') {
     res.setHeader('Allow', 'PATCH');
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  if (!checkBodySize(req, res, 2048) || !isPlainObject(req.body)) {
+    if (!res.headersSent) res.status(400).json({ error: 'Invalid chat AI settings.' });
+    return;
+  }
+  if (!await enforceRateLimit(req, res, { scope: 'chat-agent-ip', limit: 30, windowSeconds: 60 })) return;
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'Please log in.' });
