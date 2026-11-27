@@ -1,10 +1,10 @@
 import { createChatClient } from '@ably/chat';
 import { createRealtimeClient } from '@ably/pubsub-server';
-import { currentUser } from '../_lib/auth.js';
-import { getJson, redis } from '../_lib/store.js';
-import { sendPushToUser } from '../_lib/push.js';
-import { isNixoraOwner } from '../_lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
+import { currentUser } from '../../server/lib/auth.js';
+import { getJson, redis } from '../../server/lib/store.js';
+import { sendPushToUser } from '../../server/lib/push.js';
+import { isNixoraOwner } from '../../server/lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../../server/lib/security.js';
 
 export const config = { maxDuration: 10 };
 

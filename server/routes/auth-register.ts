@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { addToSet, redis, setJson } from '../_lib/store.js';
-import { hashPassword, publicUser, setSession, User } from '../_lib/auth.js';
-import { isNixoraOwner } from '../_lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
+import { addToSet, redis, setJson } from '../lib/store.js';
+import { hashPassword, publicUser, setSession, User } from '../lib/auth.js';
+import { isNixoraOwner } from '../lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

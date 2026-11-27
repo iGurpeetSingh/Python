@@ -1,4 +1,4 @@
-import { currentUser } from './_lib/auth.js';
+import { currentUser } from '../server/lib/auth.js';
 
 const STUN_FALLBACK = [{ urls: 'stun:stun.l.google.com:19302' }];
 

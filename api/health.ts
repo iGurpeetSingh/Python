@@ -1,6 +1,6 @@
-import { currentUser } from './_lib/auth.js';
-import { getJson, getSet, redis } from './_lib/store.js';
-import { checkBodySize, isPlainObject, safeSecretMatch } from './_lib/security.js';
+import { currentUser } from '../server/lib/auth.js';
+import { getJson, getSet, redis } from '../server/lib/store.js';
+import { checkBodySize, isPlainObject, safeSecretMatch } from '../server/lib/security.js';
 
 async function diagnostics() {
   const ablyConfigured = Boolean(process.env.ABLY_API_KEY);

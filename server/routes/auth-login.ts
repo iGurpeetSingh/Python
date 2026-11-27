@@ -1,6 +1,6 @@
-import { getJson } from '../_lib/store.js';
-import { publicUser, setSession, verifyPassword, User } from '../_lib/auth.js';
-import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../_lib/security.js';
+import { getJson } from '../lib/store.js';
+import { publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
+import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

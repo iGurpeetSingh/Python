@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createChatClient } from '@ably/chat';
 import { createRealtimeClient, Message } from '@ably/pubsub-server';
-import { getJson, redis, setJson } from './_lib/store.js';
-import { isNixoraOwner } from './_lib/owner.js';
-import { sendPushToUser } from './_lib/push.js';
-import { enforceRateLimit } from './_lib/security.js';
+import { getJson, redis, setJson } from '../server/lib/store.js';
+import { isNixoraOwner } from '../server/lib/owner.js';
+import { sendPushToUser } from '../server/lib/push.js';
+import { enforceRateLimit } from '../server/lib/security.js';
 
 export const config = { api: { bodyParser: false }, maxDuration: 30 };
 const AI_ID = 'nixora-ai-agent';

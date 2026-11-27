@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
-import { currentUser } from './_lib/auth.js';
-import { getSet } from './_lib/store.js';
-import { isNixoraOwner } from './_lib/owner.js';
-import { enforceRateLimit } from './_lib/security.js';
+import { currentUser } from '../server/lib/auth.js';
+import { getSet } from '../server/lib/store.js';
+import { isNixoraOwner } from '../server/lib/owner.js';
+import { enforceRateLimit } from '../server/lib/security.js';
 
 function b64(value: unknown) {
   return Buffer.from(JSON.stringify(value)).toString('base64url');

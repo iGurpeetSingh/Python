@@ -1,6 +1,6 @@
-import { currentUser } from '../_lib/auth.js';
-import { getJson, setJson } from '../_lib/store.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
+import { currentUser } from '../lib/auth.js';
+import { getJson, setJson } from '../lib/store.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'PATCH') {

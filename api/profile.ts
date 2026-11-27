@@ -1,8 +1,8 @@
-import { currentUser, publicUser } from './_lib/auth.js';
-import { getJson, redis, setJson } from './_lib/store.js';
-import { removePushSubscription, savePushSubscription, type PushSubscriptionRecord } from './_lib/push.js';
-import { isNixoraOwner } from './_lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from './_lib/security.js';
+import { currentUser, publicUser } from '../server/lib/auth.js';
+import { getJson, redis, setJson } from '../server/lib/store.js';
+import { removePushSubscription, savePushSubscription, type PushSubscriptionRecord } from '../server/lib/push.js';
+import { isNixoraOwner } from '../server/lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
 
 const MAX_AVATAR_LENGTH = 180_000;
 const MAX_PERSONAL_RULES_BYTES = 12_000;

@@ -1,6 +1,6 @@
-import { currentUser, publicUser, User } from '../_lib/auth.js';
-import { getJson } from '../_lib/store.js';
-import { enforceRateLimit } from '../_lib/security.js';
+import { currentUser, publicUser, User } from '../../server/lib/auth.js';
+import { getJson } from '../../server/lib/store.js';
+import { enforceRateLimit } from '../../server/lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });

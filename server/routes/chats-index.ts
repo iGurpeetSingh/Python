@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { currentUser, User } from '../_lib/auth.js';
-import { addToSet, getJson, getSet, redis, setJson } from '../_lib/store.js';
-import { getNixoraOwnerId, isNixoraOwner } from '../_lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
+import { currentUser, User } from '../lib/auth.js';
+import { addToSet, getJson, getSet, redis, setJson } from '../lib/store.js';
+import { getNixoraOwnerId, isNixoraOwner } from '../lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (!await enforceRateLimit(req, res, { scope: 'chats-ip', limit: 120, windowSeconds: 60 })) return;

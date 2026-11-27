@@ -54,11 +54,11 @@ jobs:
           assert.equal(values['referrer-policy'], 'strict-origin-when-cross-origin');
           assert.ok(values['permissions-policy']?.includes('camera=(self)'));
           assert.ok(values['permissions-policy']?.includes('microphone=(self)'));
-          const auth = fs.readFileSync('api/_lib/auth.ts', 'utf8');
+          const auth = fs.readFileSync('server/lib/auth.ts', 'utf8');
           assert.match(auth, /HttpOnly; SameSite=Lax; Path=\/; Max-Age=/);
           const health = fs.readFileSync('api/health.ts', 'utf8');
           assert.match(health, /json\(\{ ok: true \}\)/);
-          const owner = fs.readFileSync('api/_lib/owner.ts', 'utf8');
+          const owner = fs.readFileSync('server/lib/owner.ts', 'utf8');
           assert.match(owner, /NIXORA_OWNER_USER_ID/);
           const agent = fs.readFileSync('api/agent/reply.ts', 'utf8');
           assert.match(agent, /personal-ai-minute/);
@@ -74,7 +74,7 @@ jobs:
           assert.match(offlineWebhook, /agentPauseReason = 'urgent'/);
           assert.match(offlineWebhook, /room\\.presence\\.get/);
           assert.match(offlineWebhook, /maxDuration: 30/);
-          const push = fs.readFileSync('api/_lib/push.ts', 'utf8');
+          const push = fs.readFileSync('server/lib/push.ts', 'utf8');
           assert.match(push, /payload\\.urgency \\|\\| 'normal'/);
           const frontendFiles = fs.readdirSync('src', { recursive: true })
             .filter((file) => /\.(js|jsx|ts|tsx)$/.test(file))

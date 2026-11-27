@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { currentUser } from './_lib/auth.js';
-import { getJson } from './_lib/store.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from './_lib/security.js';
+import { currentUser } from '../server/lib/auth.js';
+import { getJson } from '../server/lib/store.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
 
 const BUCKET = 'nixora-chat';
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
