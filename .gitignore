@@ -1,8 +1,0 @@
-.venv/
-__pycache__/
-*.py[cod]
-.env
-*.db
-node_modules/
-dist/
-backend/browser_profile/
