@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { getJson } from './store.js';
 
-export type User = { id: string; username: string; displayName: string; passwordHash: string; createdAt: number };
+export type User = { id: string; username: string; displayName: string; passwordHash: string; createdAt: number; avatarUrl?: string };
 const COOKIE = 'nixora_session';
 const MAX_AGE = 60 * 60 * 24 * 14;
 
@@ -50,5 +50,5 @@ export async function currentUser(req: any): Promise<User | null> {
   } catch { return null; }
 }
 export function publicUser(user: User) {
-  return { id: user.id, username: user.username, displayName: user.displayName };
+  return { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl || '' };
 }
