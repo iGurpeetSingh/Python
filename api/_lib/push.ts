@@ -72,19 +72,18 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
   if (!configureWebPush()) return 0;
   const key = subscriptionKey(userId);
   const existing = await getSet(key);
-  let delivered = 0;
-  for (const raw of existing) {
+  const results = await Promise.all(existing.map(async (raw) => {
     const subscription = parseSubscription(raw);
     if (!subscription) {
       await redis(['SREM', key, raw]);
-      continue;
+      return false;
     }
     try {
       await webpush.sendNotification(subscription, JSON.stringify(payload), {
         TTL: 90,
         urgency: 'normal',
       });
-      delivered++;
+      return true;
     } catch (error: any) {
       const statusCode = Number(error?.statusCode || error?.status || 0);
       if (statusCode === 404 || statusCode === 410) {
@@ -92,7 +91,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
       } else {
         console.error('Nixora push delivery failed', statusCode || error);
       }
+      return false;
     }
-  }
-  return delivered;
+  }));
+  return results.filter(Boolean).length;
 }
