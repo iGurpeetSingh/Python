@@ -9,6 +9,17 @@ type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string;
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 const AI_ID = 'nixora-ai-agent';
 
+// Every consumer (selected chat and background auto-reply listener) must request
+// a given Ably Chat room with exactly the same feature options.
+const NIXORA_ROOM_OPTIONS = {
+  presence: { enableEvents: true },
+  typing: { heartbeatThrottleMs: 1500 },
+};
+
+function getNixoraRoom(roomName: string) {
+  return chatClient.rooms.get(roomName, NIXORA_ROOM_OPTIONS);
+}
+
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
@@ -292,10 +303,7 @@ export default function App() {
 
     const connect = async () => {
       try {
-        room = await chatClient.rooms.get(roomName, {
-          presence: { enableEvents: true },
-          typing: { heartbeatThrottleMs: 1500 },
-        });
+        room = await getNixoraRoom(roomName);
         if (cancelled) return;
         roomRef.current = room;
 
@@ -387,7 +395,7 @@ export default function App() {
         let room: any;
         let messageSub: any;
         try {
-          room = await chatClient.rooms.get('nixora:dm:' + target.chatId);
+          room = await getNixoraRoom('nixora:dm:' + target.chatId);
           if (cancelled) {
             await room.detach().catch(() => undefined);
             break;
