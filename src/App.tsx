@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Palette, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
+import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Palette, Plus, Search, Send, Settings, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
@@ -96,6 +96,12 @@ export default function App() {
   const [reactionToolbarTarget, setReactionToolbarTarget] = useState('');
   const [notificationStatus, setNotificationStatus] = useState<'off' | 'on' | 'denied' | 'unsupported'>('off');
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [canManageRules, setCanManageRules] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [rulesText, setRulesText] = useState('');
+  const [rulesLoading, setRulesLoading] = useState(false);
+  const [rulesSaving, setRulesSaving] = useState(false);
+  const [rulesError, setRulesError] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
@@ -124,6 +130,28 @@ export default function App() {
       .finally(() => { if (!cancelled) setCheckingSession(false); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setCanManageRules(false);
+      setRulesText('');
+      return;
+    }
+    let cancelled = false;
+    setRulesLoading(true);
+    api<{ instructions: string }>('/api/profile?section=personal-ai-rules')
+      .then((result) => {
+        if (!cancelled) {
+          setCanManageRules(true);
+          setRulesText(result.instructions || '');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageRules(false);
+      })
+      .finally(() => { if (!cancelled) setRulesLoading(false); });
+    return () => { cancelled = true; };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -416,6 +444,28 @@ export default function App() {
     else void enablePushNotifications();
   };
 
+  const savePersonalRules = async (nextRules = rulesText) => {
+    if (!canManageRules || rulesSaving) return;
+    if (nextRules.length > 12000) {
+      setRulesError('Rules 12,000 characters से कम रखें।');
+      return;
+    }
+    setRulesSaving(true);
+    setRulesError('');
+    try {
+      const result = await api<{ saved: boolean; instructions: string }>('/api/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ section: 'personal-ai-rules', instructions: nextRules }),
+      });
+      setRulesText(result.instructions || '');
+      setNotice(nextRules.trim() ? 'आपके Personal AI Rules सेव हो गए हैं।' : 'Personal AI Rules हटा दिए गए हैं।');
+    } catch (error) {
+      setRulesError(error instanceof Error ? error.message : 'Rules सेव नहीं हो पाए।');
+    } finally {
+      setRulesSaving(false);
+    }
+  };
+
   const toggleAI = async () => {
     if (!selectedChat || selectedChat.kind !== 'dm') return;
     const enabled = !selectedChat.agentEnabled;
@@ -597,7 +647,7 @@ export default function App() {
         <div className="nx-sidebar-label nx-chats-label">MESSAGES <span>{chats.length}</span></div>
         <div className="nx-chat-list">
           {chats.map((chat) => (
-            <button key={chat.id} className={'nx-chat-item ' + (selectedId === chat.id ? 'active' : '')} onClick={() => { setSelectedId(chat.id); setDrawerOpen(false); setAccountMenu(false); }}>
+            <button key={chat.id} className={'nx-chat-item ' + (!settingsOpen && selectedId === chat.id ? 'active' : '')} onClick={() => { setSettingsOpen(false); setSelectedId(chat.id); setDrawerOpen(false); setAccountMenu(false); }}>
               <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}</span>
               <span className="nx-chat-info"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI' : '@' + chat.username}</small></span>
               {chat.kind === 'dm' && chat.agentEnabled && <span className="nx-mini-ai" title="AI auto-reply on"><Zap size={12}/></span>}
@@ -614,6 +664,11 @@ export default function App() {
           {searchError && <small className="nx-search-error">{searchError}</small>}
           {foundUser && <div className="nx-result"><span className="nx-chat-avatar">{foundUser.displayName.slice(0, 1).toUpperCase()}</span><span><b>{foundUser.displayName}</b><small>@{foundUser.username}</small></span><button onClick={() => void createPrivateChat()} disabled={searchBusy}><Plus size={16}/></button></div>}
         </div>
+        {canManageRules && <div className="nx-sidebar-settings">
+          <button className={'nx-settings-nav ' + (settingsOpen ? 'active' : '')} type="button" onClick={() => { setSettingsOpen(true); setDrawerOpen(false); setAccountMenu(false); setRulesError(''); }}>
+            <Settings size={16}/><span>Settings</span>
+          </button>
+        </div>}
         <div className="nx-sidebar-bottom">
           <button className="nx-account" onClick={() => setAccountMenu(!accountMenu)}>
             <span className="nx-user-avatar"><Avatar src={user.avatarUrl} name={user.displayName}/></span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
@@ -636,7 +691,7 @@ export default function App() {
               <Menu size={21}/>
             </button>
             <span className="nx-mobile-logo" aria-hidden="true">N</span>
-            <div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div>
+            <div className="nx-breadcrumb">{settingsOpen ? <>Settings <span>/</span> <b>Personal AI</b></> : <>Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></>}</div>
           </div>
           <div className="nx-top-actions">
             <button
@@ -663,7 +718,35 @@ export default function App() {
           </div>
         </header>
         <section className="nx-conversation">
-          {selectedChat ? (
+          {settingsOpen ? (
+            <div className="nx-settings-page">
+              <div className="nx-settings-heading">
+                <span className="nx-settings-icon"><Settings size={22}/></span>
+                <div><span className="nx-settings-kicker">PERSONAL AI SETTINGS</span><h1>My Personal Rules</h1><p>ये निर्देश सिर्फ आपके Personal Nixora AI Agent पर लागू होंगे।</p></div>
+              </div>
+              <div className="nx-settings-card">
+                <div className="nx-settings-card-title"><div><h2>My Personal Rules</h2><p>अपनी coding preferences, project rules और काम करने का तरीका यहाँ लिखें। Nixora AI हर नई request पर इन्हें पढ़ेगा।</p></div><badge className="nx-settings-owner-label">OWNER ONLY</badge></div>
+                <label className="nx-rules-label" htmlFor="nx-personal-rules">Instructions</label>
+                <textarea
+                  id="nx-personal-rules"
+                  className="nx-rules-textarea"
+                  value={rulesText}
+                  onChange={(event) => { setRulesText(event.target.value); setRulesError(''); }}
+                  maxLength={12000}
+                  rows={15}
+                  placeholder={'Example:\n1. मुझे Hinglish में जवाब देना।\n2. Coding से पहले repository को पूरा समझना।\n3. बिना अनुमति code, commit या push मत करना।\n4. React और TypeScript को प्राथमिकता देना।'}
+                  disabled={rulesLoading || rulesSaving}
+                />
+                <div className="nx-rules-meta"><span>{rulesLoading ? 'Rules load हो रहे हैं…' : 'केवल आपके अकाउंट में सुरक्षित रूप से सेव होंगे।'}</span><span>{rulesText.length.toLocaleString()} / 12,000</span></div>
+                {rulesError && <div className="nx-profile-error" role="alert">{rulesError}</div>}
+                <div className="nx-rules-actions">
+                  <button className="nx-secondary" type="button" disabled={rulesLoading || rulesSaving || !rulesText} onClick={() => { setRulesText(''); void savePersonalRules(''); }}>Clear Rules</button>
+                  <button className="nx-primary" type="button" disabled={rulesLoading || rulesSaving} onClick={() => void savePersonalRules()}>{rulesSaving ? 'Saving…' : 'Save My Rules'}</button>
+                </div>
+              </div>
+              <div className="nx-settings-footnote"><ShieldCheck size={15}/> आपके Personal Rules दूसरे यूज़र्स को नहीं दिखेंगे। Security और privacy के मूल नियम हमेशा प्राथमिकता में रहेंगे।</div>
+            </div>
+          ) : selectedChat ? (
             <>
               <div className="nx-conversation-head">
                 <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
