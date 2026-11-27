@@ -2,8 +2,14 @@ import { createHash } from 'node:crypto';
 import { currentUser, User } from '../_lib/auth.js';
 import { addToSet, getJson, getSet, redis, setJson } from '../_lib/store.js';
 import { getNixoraOwnerId, isNixoraOwner } from '../_lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../_lib/security.js';
 
 export default async function handler(req: any, res: any) {
+  if (!await enforceRateLimit(req, res, { scope: 'chats-ip', limit: 120, windowSeconds: 60 })) return;
+  if (req.method === 'POST' && (!checkBodySize(req, res, 4096) || !isPlainObject(req.body))) {
+    if (!res.headersSent) res.status(400).json({ error: 'Invalid chat request.' });
+    return;
+  }
   try {
     const me = await currentUser(req);
     if (!me) return res.status(401).json({ error: 'Please log in.' });
@@ -50,7 +56,7 @@ export default async function handler(req: any, res: any) {
 
     if (req.method === 'POST') {
       const username = String(req.body?.username || '').trim().toLowerCase().replace(/^@/, '');
-      if (!/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({ error: 'Enter a valid username.' });
+      if (username.length > 20 || !/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({ error: 'Enter a valid username.' });
       const index = await getJson<{ id: string }>('username:' + username);
       if (!index || index.id === me.id) return res.status(404).json({ error: 'User not found.' });
       const other = await getJson<User>('user:' + index.id);
