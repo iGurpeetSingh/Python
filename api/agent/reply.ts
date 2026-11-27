@@ -2,6 +2,7 @@ import { createChatClient } from '@ably/chat';
 import { createRealtimeClient } from '@ably/pubsub-server';
 import { currentUser } from '../_lib/auth.js';
 import { redis } from '../_lib/store.js';
+import { sendPushToUser } from '../_lib/push.js';
 
 export const config = { maxDuration: 10 };
 
@@ -99,6 +100,16 @@ export default async function handler(req: any, res: any) {
       text: answer,
       metadata: { senderName: 'Nixora AI', agent: true, sourceSerial: serial },
     });
+    try {
+      await sendPushToUser(user.id, {
+        title: 'Nixora AI',
+        body: answer.slice(0, 160),
+        url: '/?chat=' + encodeURIComponent('agent:' + user.id),
+        tag: 'nixora-agent-' + user.id,
+      });
+    } catch (pushError) {
+      console.error('Nixora personal AI push notification error', pushError);
+    }
     await redis(['SET', lockKey, 'done', 'EX', 604800]);
     return res.status(200).json({ ok: true, replied: true });
   } catch (error) {
