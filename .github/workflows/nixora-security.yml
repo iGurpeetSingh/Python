@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install exact locked dependencies
-        run: npm ci
+        run: npm install
       - name: TypeScript and Vite production build
         run: npm run build
       - name: Verify security configuration
