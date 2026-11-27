@@ -129,6 +129,8 @@ export default function App() {
   }, [theme]);
 
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
+  const selectedChatRef = useRef<Chat | null>(selectedChat);
+  selectedChatRef.current = selectedChat;
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
   const peerCall = usePeerCall({
     chatTargets: chats.filter((chat) => chat.kind === 'dm' && chat.userId).map((chat) => ({ chatId: chat.id, userId: chat.userId || '' })),
@@ -297,6 +299,15 @@ export default function App() {
           const item = toMessage(event.message, clientId, otherName, selectedId);
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
+          const activeChat = selectedChatRef.current;
+          if (activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
+            void api('/api/agent/reply', {
+              method: 'POST',
+              body: JSON.stringify({ chatId: activeChat.id, serial: item.id }),
+            }).catch((replyError) => {
+              setNotice(replyError instanceof Error ? 'AI auto-reply नहीं हो पाया: ' + replyError.message : 'AI auto-reply नहीं हो पाया।');
+            });
+          }
         });
         presenceSub = room.presence.subscribe(() => { void loadPresence(); });
         reactionSub = room.messages.reactions.subscribe((event: any) => {
