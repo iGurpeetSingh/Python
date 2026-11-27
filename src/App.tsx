@@ -732,12 +732,12 @@ export default function App() {
                   className="nx-rules-textarea"
                   value={rulesText}
                   onChange={(event) => { setRulesText(event.target.value); setRulesError(''); }}
-                  maxLength={12000}
+                  maxLength={4000}
                   rows={15}
                   placeholder={'Example:\n1. मुझे Hinglish में जवाब देना।\n2. Coding से पहले repository को पूरा समझना।\n3. बिना अनुमति code, commit या push मत करना।\n4. React और TypeScript को प्राथमिकता देना।'}
                   disabled={rulesLoading || rulesSaving}
                 />
-                <div className="nx-rules-meta"><span>{rulesLoading ? 'Rules load हो रहे हैं…' : 'केवल आपके अकाउंट में सुरक्षित रूप से सेव होंगे।'}</span><span>{rulesText.length.toLocaleString()} / 12,000</span></div>
+                <div className="nx-rules-meta"><span>{rulesLoading ? 'Rules load हो रहे हैं…' : 'केवल आपके अकाउंट में सुरक्षित रूप से सेव होंगे।'}</span><span>{rulesText.length.toLocaleString()} / 4,000</span></div>
                 {rulesError && <div className="nx-profile-error" role="alert">{rulesError}</div>}
                 <div className="nx-rules-actions">
                   <button className="nx-secondary" type="button" disabled={rulesLoading || rulesSaving || !rulesText} onClick={() => { setRulesText(''); void savePersonalRules(''); }}>Clear Rules</button>
