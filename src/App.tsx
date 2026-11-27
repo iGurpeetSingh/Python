@@ -138,6 +138,12 @@ export default function App() {
     myUserId: user?.id || '',
   });
   const callChat = chats.find((chat) => chat.id === peerCall.chatId);
+  const backgroundDmTargetsKey = JSON.stringify(
+    chats
+      .filter((chat) => chat.kind === 'dm' && chat.userId && chat.id !== selectedId)
+      .map((chat) => ({ chatId: chat.id, userId: chat.userId }))
+      .sort((a, b) => a.chatId.localeCompare(b.chatId)),
+  );
 
   useEffect(() => {
     if (localVideoRef.current) localVideoRef.current.srcObject = peerCall.localStream;
@@ -360,6 +366,65 @@ export default function App() {
       roomRef.current = null;
     };
   }, [user?.id, selectedId]);
+
+  useEffect(() => {
+    if (!user || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
+    let cancelled = false;
+    const subscriptions: Array<{ room: any; messageSub: any }> = [];
+
+    const connectBackgroundChats = async () => {
+      try {
+        // Refresh the scoped Ably JWT after the chat list is known.
+        await (pubsubClient as any).auth.authorize();
+      } catch (authError) {
+        if (!cancelled) setNotice(authError instanceof Error ? authError.message : 'Chat permissions could not be refreshed.');
+        return;
+      }
+
+      const targets = JSON.parse(backgroundDmTargetsKey) as Array<{ chatId: string; userId: string }>;
+      for (const target of targets) {
+        if (cancelled) break;
+        let room: any;
+        let messageSub: any;
+        try {
+          room = await chatClient.rooms.get('nixora:dm:' + target.chatId);
+          if (cancelled) {
+            await room.detach().catch(() => undefined);
+            break;
+          }
+          messageSub = room.messages.subscribe((event: any) => {
+            if (event.type && event.type !== ChatMessageEventType.Created) return;
+            const incoming = event.message;
+            if (!incoming || !incoming.serial) return;
+            if (incoming.clientId !== 'user_' + target.userId.replace(/-/g, '')) return;
+            if (incoming.metadata?.agent === true || !String(incoming.text || '').trim()) return;
+
+            void api('/api/agent/reply', {
+              method: 'POST',
+              body: JSON.stringify({ chatId: target.chatId, serial: String(incoming.serial) }),
+            }).catch((replyError) => {
+              if (!cancelled) setNotice(replyError instanceof Error ? 'AI auto-reply नहीं हो पाया: ' + replyError.message : 'AI auto-reply नहीं हो पाया।');
+            });
+          });
+          await room.attach();
+          subscriptions.push({ room, messageSub });
+        } catch (connectError) {
+          messageSub?.unsubscribe?.();
+          if (room) await room.detach().catch(() => undefined);
+          if (!cancelled) console.warn('Background DM auto-reply listener unavailable:', connectError);
+        }
+      }
+    };
+
+    void connectBackgroundChats();
+    return () => {
+      cancelled = true;
+      for (const subscription of subscriptions) {
+        subscription.messageSub?.unsubscribe?.();
+        void subscription.room.detach().catch(() => undefined);
+      }
+    };
+  }, [user?.id, backgroundDmTargetsKey]);
 
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault();

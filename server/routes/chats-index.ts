@@ -78,7 +78,12 @@ export default async function handler(req: any, res: any) {
       await addToSet('user:' + me.id + ':chats', id);
       await addToSet('user:' + other.id + ':chats', id);
       return res.status(200).json({
-        chat: { id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '', agentEnabled: record.agentEnabled !== false },
+        chat: {
+          id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '',
+          agentEnabled: typeof record.agentEnabledByUser?.[me.id] === 'boolean'
+            ? record.agentEnabledByUser[me.id]
+            : record.agentEnabled !== false,
+        },
       });
     }
 

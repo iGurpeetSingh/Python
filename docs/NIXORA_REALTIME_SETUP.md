@@ -47,6 +47,7 @@ In a DM, each participant controls their own AI Agent toggle. When the receiving
 
 ## Troubleshooting
 
-- If online and offline AI replies both fail, verify the Ably webhook integration's URL, channel filter, event type, envelope and signature configuration. Confirm Vercel Production has the same Ably Root API key used to sign requests.
+- While the Nixora page is open, the selected DM and background DM listeners call the authenticated auto-reply endpoint for new incoming messages. If the page is closed or the browser is fully suspended, Ably webhook delivery is required for unattended replies. Verify the webhook URL, channel filter, event type, envelope and signature configuration, and ensure the signing key matches Vercel Production `ABLY_API_KEY`.
+- Check the DM header toggle: it must read `AI On` on the account that should send the automatic replies. `AI Off` means replies are disabled for that account in that DM.
 - Voice/video signaling uses Ably and media uses WebRTC. Google STUN is included by default. For reliable calls across mobile carrier NATs and restrictive networks, configure a TURN provider as described in `docs/NIXORA_MEDIA_CALLS_SETUP.md`.
 - Camera and microphone access requires HTTPS and browser permissions. On Android, update Android System WebView and allow Nixora camera/microphone permissions.
