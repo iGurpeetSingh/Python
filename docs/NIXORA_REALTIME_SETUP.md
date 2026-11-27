@@ -47,3 +47,23 @@ The webhook handler strips Ably Chat's `::$chat` suffix before opening the room.
 ## Not included in this MVP
 
 No email verification, password reset, group chat, attachments, audio/video calls or end-to-end encryption. Ably Chat's message history is not an unlimited archive; use dedicated durable message storage before promising long-term retention.
+
+## Production setup (required for live offline replies)
+
+The Preview webhook URL above only sends events to the Preview deployment. For the live application, create or update the Ably webhook rule to use:
+
+- URL: `https://python-puce-nine.vercel.app/api/ably-webhook`
+- Event type: `channel.message`
+- Channel filter: `^nixora:dm:`
+- Request mode: Batch
+- Encoding: JSON
+- Enveloped: enabled
+- Request signing: enabled, using the exact same Ably Root API key configured as the Production `ABLY_API_KEY` environment variable.
+
+In Vercel, confirm these are configured for the **Production** environment: `ABLY_API_KEY`, `GROQ_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN`. Set `NIXORA_OWNER_USER_ID` to Guri's account UUID so his saved Personal AI Rules are applied to offline replies. Configure the VAPID variables if urgent push alerts should also reach the phone.
+
+Do not leave the Production Ably rule pointing at the old `nixora-rebuild` Preview URL. Preview and Production require separate webhook rules or the appropriate environment-specific URL.
+
+## Offline AI behavior
+
+When a DM recipient is offline and that chat's AI toggle is enabled, the webhook uses the latest message plus recent chat history to generate a contextual reply. Guri's saved Personal AI Rules are included for his owner account. Explicit urgent/important messages receive one acknowledgement, trigger an urgent push attempt, and then turn off auto-replies for that conversation. Guri can turn the conversation's AI toggle on again when ready.
