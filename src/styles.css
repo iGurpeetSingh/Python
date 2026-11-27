@@ -623,3 +623,9 @@
   .nx-message-row { max-width: 100%; }
   .nx-message-body { max-width: min(100%, calc(100vw - 76px)); }
 }
+
+.nx-dot.purple { background: #34d399; box-shadow: 0 0 8px rgba(52,211,153,.55); }
+.nx-typing { color: #86efac; }
+.nx-ai-toggle { border-color: #294438; background: #12231d; color: #a7cdb9; }
+.nx-ai-toggle.on { border-color: #2d7950; background: #153624; color: #86efac; }
+.nx-emoji-trigger:focus-visible,.nx-quick-reactions button:focus-visible,.nx-reaction-list button:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
