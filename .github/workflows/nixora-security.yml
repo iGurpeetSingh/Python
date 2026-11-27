@@ -72,10 +72,10 @@ jobs:
           assert.match(offlineWebhook, /personal-ai-rules/);
           assert.match(offlineWebhook, /isExplicitlyUrgent/);
           assert.match(offlineWebhook, /agentPauseReason = 'urgent'/);
-          assert.match(offlineWebhook, /room\\.presence\\.get/);
+          assert.match(offlineWebhook, /room\.presence\.get/);
           assert.match(offlineWebhook, /maxDuration: 30/);
           const push = fs.readFileSync('server/lib/push.ts', 'utf8');
-          assert.match(push, /payload\\.urgency \\|\\| 'normal'/);
+          assert.match(push, /payload\.urgency \|\| 'normal'/);
           const frontendFiles = fs.readdirSync('src', { recursive: true })
             .filter((file) => /\.(js|jsx|ts|tsx)$/.test(file))
             .map((file) => fs.readFileSync('src/' + file, 'utf8')).join('\n');
