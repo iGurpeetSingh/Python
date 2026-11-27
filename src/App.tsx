@@ -174,7 +174,7 @@ export default function App() {
     navigator.serviceWorker.ready.then(async (registration) => {
       const subscription = await registration.pushManager.getSubscription();
       if (!subscription || cancelled) return;
-      await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(subscription.toJSON()) });
+      await api('/api/profile', { method: 'POST', body: JSON.stringify(subscription.toJSON()) });
       if (!cancelled) setNotificationStatus('on');
     }).catch((error) => {
       if (!cancelled) setNotice(error instanceof Error ? error.message : 'Notification subscription could not be restored.');
@@ -365,9 +365,9 @@ export default function App() {
           applicationServerKey: base64UrlToBytes(publicKey) as BufferSource,
         });
       }
-      await api('/api/push/subscribe', {
+      await api('/api/profile', {
         method: 'POST',
-        body: JSON.stringify(subscription.toJSON()),
+        body: JSON.stringify({ pushAction: 'subscribe', subscription: subscription.toJSON() }),
       });
       setNotificationStatus('on');
       setNotice('Desktop notifications चालू हो गई हैं। नया private message आने पर alert मिलेगा।');
@@ -384,9 +384,9 @@ export default function App() {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.getSubscription();
       if (subscription) {
-        await api('/api/push/unsubscribe', {
+        await api('/api/profile', {
           method: 'POST',
-          body: JSON.stringify({ endpoint: subscription.endpoint }),
+          body: JSON.stringify({ pushAction: 'unsubscribe', endpoint: subscription.endpoint }),
         });
         await subscription.unsubscribe();
       }
@@ -535,7 +535,7 @@ export default function App() {
           const registration = await navigator.serviceWorker.ready;
           const subscription = await registration.pushManager.getSubscription();
           if (subscription) {
-            await api('/api/push/unsubscribe', {
+            await api('/api/profile', {
               method: 'POST',
               body: JSON.stringify({ endpoint: subscription.endpoint }),
             });
