@@ -3,6 +3,7 @@ import { createChatClient } from '@ably/chat';
 import { createRealtimeClient, Message } from '@ably/pubsub-server';
 import { getJson, redis } from './_lib/store.js';
 import { sendPushToUser } from './_lib/push.js';
+import { enforceRateLimit } from './_lib/security.js';
 
 export const config = { api: { bodyParser: false }, maxDuration: 10 };
 const AI_ID = 'nixora-ai-agent';
@@ -57,6 +58,7 @@ export default async function handler(req: any, res: any) {
   let raw: Buffer;
   try { raw = await readBody(req); } catch { return res.status(413).json({ error: 'Payload too large' }); }
   if (!verify(raw, req.headers || {})) return res.status(401).json({ error: 'Invalid webhook signature' });
+  if (!await enforceRateLimit(req, res, { scope: 'ably-webhook-ip', limit: 300, windowSeconds: 60 })) return;
 
   let payload: any;
   try { payload = JSON.parse(raw.toString('utf8')); } catch { return res.status(400).json({ error: 'Invalid JSON' }); }
