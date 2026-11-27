@@ -91,6 +91,7 @@ export default function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -755,23 +756,82 @@ export default function App() {
   };
 
   const logout = async () => {
+    if (logoutBusy) return;
+    setLogoutBusy(true);
+    setNotice('');
+
+    // Clean up the old account's push endpoint on a best-effort basis. Do not
+    // let a slow notification service prevent the user from signing out.
     try {
-      // Remove this browser endpoint from the current account before another account can reuse it.
-      try {
-        if ('serviceWorker' in navigator && 'PushManager' in window) {
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const cleanup = (async () => {
           const registration = await navigator.serviceWorker.ready;
           const subscription = await registration.pushManager.getSubscription();
-          if (subscription) {
-            await api('/api/profile', {
+          if (!subscription) return;
+          const controller = new AbortController();
+          const timeout = window.setTimeout(() => controller.abort(), 1200);
+          try {
+            const response = await fetch('/api/profile', {
               method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              cache: 'no-store',
+              signal: controller.signal,
               body: JSON.stringify({ pushAction: 'unsubscribe', endpoint: subscription.endpoint }),
             });
+            if (response.ok) await subscription.unsubscribe();
+          } finally {
+            window.clearTimeout(timeout);
           }
-        }
-      } catch { /* logout must still complete when push cleanup is unavailable */ }
-      await api('/api/auth/logout', { method: 'POST', body: '{}' });
+        })();
+        await Promise.race([cleanup.catch(() => undefined), new Promise<void>((resolve) => window.setTimeout(resolve, 1300))]);
+      }
+    } catch { /* push cleanup is optional; logout remains the priority */ }
+
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        body: '{}',
+      });
+      const raw = await response.text();
+      let result: { ok?: boolean; error?: string } = {};
+      try { result = raw ? JSON.parse(raw) as { ok?: boolean; error?: string } : {}; }
+      catch { throw new Error('Logout server ने सही response नहीं दिया। फिर से कोशिश करें।'); }
+      if (!response.ok || result.ok !== true) {
+        throw new Error(result.error || 'Logout नहीं हो पाया। कृपया दोबारा कोशिश करें।');
+      }
+
+      // Switch straight to the login form after the server expires the HttpOnly cookie.
+      // This avoids a stale cached page briefly restoring the previous account UI.
+      chatSignature.current = null;
+      setUser(null);
+      setChats([]);
+      setSelectedId('');
+      setMessages([]);
+      setDraft('');
+      setSearch('');
+      setFoundUser(null);
+      setSearchError('');
+      setNotice('');
+      setMode('login');
+      setUsername('');
+      setPassword('');
+      setDisplayName('');
+      setAuthError('');
+      setCanManageRules(false);
+      setRulesText('');
+      setMobileActionsOpen(false);
+      setProfileOpen(false);
+      setSettingsOpen(false);
+      setNotificationStatus('off');
+      window.history.replaceState({}, '', window.location.pathname);
+    } catch (error) {
+      setNotice(error instanceof Error ? 'Logout नहीं हो पाया: ' + error.message : 'Logout नहीं हो पाया। इंटरनेट जाँचकर दोबारा कोशिश करें।');
     } finally {
-      window.location.reload();
+      setLogoutBusy(false);
     }
   };
 
