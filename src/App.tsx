@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
+import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
@@ -47,6 +47,13 @@ const EMOJI_GROUPS = [
   { label: 'Objects', items: ['💻','📱','⌚','📷','🎧','🎮','📌','📎','📁','📄','💡','🔔','🚀','⭐','☕','🎁'] },
 ];
 
+function base64UrlToBytes(value: string): Uint8Array {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  return Uint8Array.from(Array.from(raw, (character) => character.charCodeAt(0)));
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -79,6 +86,9 @@ export default function App() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTab, setEmojiTab] = useState(0);
   const [reactionTarget, setReactionTarget] = useState('');
+  const [reactionToolbarTarget, setReactionToolbarTarget] = useState('');
+  const [notificationStatus, setNotificationStatus] = useState<'off' | 'on' | 'denied' | 'unsupported'>('off');
+  const [notificationBusy, setNotificationBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
@@ -141,6 +151,32 @@ export default function App() {
       window.clearInterval(refreshTimer);
       window.clearInterval(healthTimer);
     };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setNotificationStatus('unsupported');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setNotificationStatus('denied');
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      setNotificationStatus('off');
+      return;
+    }
+    navigator.serviceWorker.ready.then(async (registration) => {
+      const subscription = await registration.pushManager.getSubscription();
+      if (!subscription || cancelled) return;
+      await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(subscription.toJSON()) });
+      if (!cancelled) setNotificationStatus('on');
+    }).catch((error) => {
+      if (!cancelled) setNotice(error instanceof Error ? error.message : 'Notification subscription could not be restored.');
+    });
+    return () => { cancelled = true; };
   }, [user?.id]);
 
   useEffect(() => {
@@ -297,6 +333,75 @@ export default function App() {
     }
   };
 
+  const enablePushNotifications = async () => {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setNotificationStatus('unsupported');
+      setNotice('यह browser Web Push Notifications को support नहीं करता। कृपया latest Chrome या Edge इस्तेमाल करें।');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setNotificationStatus('denied');
+      setNotice('Browser site settings में Nixora की Notifications को Allow करें, फिर दोबारा कोशिश करें।');
+      return;
+    }
+    setNotificationBusy(true);
+    try {
+      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setNotificationStatus('denied');
+        setNotice('Notifications की permission नहीं मिली। Browser में Nixora notifications Allow करें।');
+        return;
+      }
+      const { publicKey } = await api<{ publicKey: string }>('/api/push/vapid-public-key');
+      if (!publicKey) throw new Error('Push notification server अभी configure नहीं है।');
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToBytes(publicKey) as BufferSource,
+        });
+      }
+      await api('/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      setNotificationStatus('on');
+      setNotice('Desktop notifications चालू हो गई हैं। नया private message आने पर alert मिलेगा।');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Notifications चालू नहीं हो पाईं।');
+    } finally {
+      setNotificationBusy(false);
+    }
+  };
+
+  const disablePushNotifications = async () => {
+    setNotificationBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await api('/api/push/unsubscribe', {
+          method: 'POST',
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe();
+      }
+      setNotificationStatus('off');
+      setNotice('Desktop notifications बंद कर दी गई हैं।');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Notifications बंद नहीं हो पाईं।');
+    } finally {
+      setNotificationBusy(false);
+    }
+  };
+
+  const togglePushNotifications = () => {
+    if (notificationBusy) return;
+    if (notificationStatus === 'on') void disablePushNotifications();
+    else void enablePushNotifications();
+  };
+
   const toggleAI = async () => {
     if (!selectedChat || selectedChat.kind !== 'dm') return;
     const enabled = !selectedChat.agentEnabled;
@@ -345,7 +450,7 @@ export default function App() {
 
   const toggleReaction = async (message: Message, name: string) => {
     const room = roomRef.current;
-    if (!room || !message.id) return;
+    if (!room || !message.id || message.type === 'mine') return;
     const current = message.reactions.find((reaction) => reaction.name === name && reaction.mine);
     try {
       if (current) await room.messages.reactions.delete(message.id, { name });
@@ -506,7 +611,19 @@ export default function App() {
             <span className="nx-mobile-logo" aria-hidden="true">N</span>
             <div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div>
           </div>
-          <div className="nx-top-status"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} />{connection}</div>
+          <div className="nx-top-actions">
+            <button
+              className={'nx-notification-toggle ' + (notificationStatus === 'on' ? 'enabled' : '')}
+              type="button"
+              onClick={togglePushNotifications}
+              disabled={notificationBusy || notificationStatus === 'unsupported'}
+              aria-pressed={notificationStatus === 'on'}
+              title={notificationStatus === 'denied' ? 'Browser site settings में notifications allow करें' : 'Desktop notifications'}
+            >
+              <Bell size={15}/>{notificationBusy ? 'Please wait…' : notificationStatus === 'on' ? 'Notifications On' : notificationStatus === 'denied' ? 'Notifications Blocked' : notificationStatus === 'unsupported' ? 'Not Supported' : 'Enable Notifications'}
+            </button>
+            <div className="nx-top-status"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} />{connection}</div>
+          </div>
         </header>
         <section className="nx-conversation">
           {selectedChat ? (
@@ -528,14 +645,23 @@ export default function App() {
                     <div className="nx-message-body">
                       <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
                       <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>
-                      <div className="nx-message-actions">
+                      {message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
+                        <button
+                          className="nx-react-trigger"
+                          type="button"
+                          aria-label="Show reactions"
+                          aria-expanded={reactionToolbarTarget === message.id}
+                          onClick={() => setReactionToolbarTarget((current) => current === message.id ? '' : message.id)}
+                        ><Smile size={15}/></button>
                         <div className="nx-quick-reactions">
-                          {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => void toggleReaction(message, emoji)}>{emoji}</button>)}
+                          {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => { void toggleReaction(message, emoji); setReactionToolbarTarget(''); }}>{emoji}</button>)}
                           <button type="button" aria-label="More reactions" onClick={() => setReactionTarget((current)=>current===message.id?'':message.id)}>＋</button>
                         </div>
-                        {reactionTarget === message.id && <div className="nx-reaction-picker">{EMOJI_GROUPS.flatMap((group)=>group.items).map((emoji)=><button key={emoji} onClick={()=>{void toggleReaction(message,emoji);setReactionTarget('');}}>{emoji}</button>)}</div>}
-                      </div>
-                      {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
+                        {reactionTarget === message.id && <div className="nx-reaction-picker">{EMOJI_GROUPS.flatMap((group)=>group.items).map((emoji)=><button key={emoji} onClick={()=>{void toggleReaction(message,emoji);setReactionTarget('');setReactionToolbarTarget('');}}>{emoji}</button>)}</div>}
+                      </div>}
+                      {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => message.type === 'mine'
+                        ? <span key={reaction.name} className={'nx-reaction-chip ' + (reaction.mine ? 'mine' : '')}>{reaction.name} <span>{reaction.total}</span></span>
+                        : <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
                       {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
                     </div>
                   </div>
