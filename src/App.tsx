@@ -128,7 +128,10 @@ export default function App() {
         }
         chatSignature.current = signature;
         setChats(latest);
-        setSelectedId((current) => current && latest.some((chat) => chat.id === current) ? current : (latest[0]?.id || ''));
+        const requestedChat = new URLSearchParams(window.location.search).get('chat');
+        setSelectedId((current) => requestedChat && latest.some((chat) => chat.id === requestedChat)
+          ? requestedChat
+          : current && latest.some((chat) => chat.id === current) ? current : (latest[0]?.id || ''));
       } catch (error) {
         if (!cancelled) setNotice(error instanceof Error ? error.message : 'Could not load conversations.');
       }
