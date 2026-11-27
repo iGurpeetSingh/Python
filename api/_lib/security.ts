@@ -17,8 +17,10 @@ function clientIp(req: any): string {
   return candidate.length <= 64 ? candidate : 'unknown';
 }
 
-function rateLimitKey(scope: string, req: any, identity = ''): string {
-  const source = [scope, clientIp(req), identity].join('|');
+function rateLimitKey(scope: string, req: any, identity = '', keyMode: 'ip' | 'identity' | 'ip-identity' = 'ip-identity'): string {
+  const source = keyMode === 'identity'
+    ? [scope, identity].join('|')
+    : keyMode === 'ip' ? [scope, clientIp(req)].join('|') : [scope, clientIp(req), identity].join('|');
   const digest = createHash('sha256').update(source).digest('hex');
   return 'nixora:rate-limit:' + scope + ':' + digest;
 }
@@ -26,9 +28,9 @@ function rateLimitKey(scope: string, req: any, identity = ''): string {
 export async function enforceRateLimit(
   req: any,
   res: any,
-  options: { scope: string; limit: number; windowSeconds: number; identity?: string },
+  options: { scope: string; limit: number; windowSeconds: number; identity?: string; keyMode?: 'ip' | 'identity' | 'ip-identity' },
 ): Promise<boolean> {
-  const key = rateLimitKey(options.scope, req, options.identity || '');
+  const key = rateLimitKey(options.scope, req, options.identity || '', options.keyMode || 'ip-identity');
   try {
     const result = await redis(['EVAL', RATE_LIMIT_SCRIPT, 1, key, options.windowSeconds]);
     const count = Array.isArray(result) ? Number(result[0]) : Number(result);
@@ -51,8 +53,8 @@ export async function enforceRateLimit(
   }
 }
 
-export async function clearRateLimit(req: any, scope: string, identity = ''): Promise<void> {
-  await redis(['DEL', rateLimitKey(scope, req, identity)]);
+export async function clearRateLimit(req: any, scope: string, identity = '', keyMode: 'ip' | 'identity' | 'ip-identity' = 'ip-identity'): Promise<void> {
+  await redis(['DEL', rateLimitKey(scope, req, identity, keyMode)]);
 }
 
 export function checkBodySize(req: any, res: any, maxBytes: number): boolean {
