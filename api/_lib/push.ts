@@ -13,6 +13,7 @@ export type PushPayload = {
   body: string;
   url?: string;
   tag?: string;
+  urgency?: 'very-low' | 'low' | 'normal' | 'high';
 };
 
 const subscriptionKey = (userId: string) => 'user:' + userId + ':push-subscriptions';
@@ -81,7 +82,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
     try {
       await webpush.sendNotification(subscription, JSON.stringify(payload), {
         TTL: 90,
-        urgency: 'normal',
+        urgency: payload.urgency || 'normal',
       });
       return true;
     } catch (error: any) {
