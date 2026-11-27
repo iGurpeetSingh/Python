@@ -1,0 +1,29 @@
+import { currentUser } from '../_lib/auth.js';
+import { getJson, setJson } from '../_lib/store.js';
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'PATCH') {
+    res.setHeader('Allow', 'PATCH');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'Please log in.' });
+    const chatId = String(req.body?.chatId || '');
+    const enabled = req.body?.enabled;
+    if (!/^[a-f0-9]{32}$/.test(chatId) || typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Invalid chat AI settings.' });
+    }
+    const chat = await getJson<any>('chat:' + chatId);
+    if (!chat || !Array.isArray(chat.members) || !chat.members.includes(user.id)) {
+      return res.status(404).json({ error: 'Chat not found.' });
+    }
+    chat.agentEnabled = enabled;
+    chat.updatedAt = Date.now();
+    await setJson('chat:' + chatId, chat);
+    return res.status(200).json({ chatId, enabled });
+  } catch (error) {
+    console.error('Chat AI settings error', error);
+    return res.status(503).json({ error: 'Could not update AI settings.' });
+  }
+}
