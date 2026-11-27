@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
+import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Palette, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
@@ -55,6 +55,13 @@ function base64UrlToBytes(value: string): Uint8Array {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<'dark' | 'lavender'>(() => {
+    try {
+      return window.localStorage.getItem('nixora-theme') === 'lavender' ? 'lavender' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [mode, setMode] = useState<'register' | 'login'>('register');
@@ -92,6 +99,10 @@ export default function App() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
+
+  useEffect(() => {
+    try { window.localStorage.setItem('nixora-theme', theme); } catch { /* theme still works for this session */ }
+  }, [theme]);
 
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
@@ -573,7 +584,7 @@ export default function App() {
   }
 
   return (
-    <div className="nixora-app">
+    <div className={'nixora-app' + (theme === 'lavender' ? ' nx-theme-lavender' : '')}>
       {drawerOpen && <button className="nx-drawer-backdrop" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)} />}
       <aside className={'nx-sidebar' + (drawerOpen ? ' nx-sidebar-open' : '')} id="nx-mobile-navigation" aria-label="Main navigation">
         <div className="nx-brand">
@@ -628,6 +639,16 @@ export default function App() {
             <div className="nx-breadcrumb">Messages <span>/</span> <b>{selectedChat?.title || 'Select a chat'}</b></div>
           </div>
           <div className="nx-top-actions">
+            <button
+              className="nx-theme-toggle"
+              type="button"
+              onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}
+              aria-label={theme === 'lavender' ? 'Switch to Dark Green theme' : 'Switch to Lavender Light theme'}
+              title={theme === 'lavender' ? 'Switch to Dark Green theme' : 'Switch to Lavender Light theme'}
+            >
+              <Palette size={15}/>
+              <span>{theme === 'lavender' ? 'Lavender' : 'Dark Green'}</span>
+            </button>
             <button
               className={'nx-notification-toggle ' + (notificationStatus === 'on' ? 'enabled' : '')}
               type="button"
