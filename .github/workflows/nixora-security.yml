@@ -72,7 +72,9 @@ jobs:
           assert.match(offlineWebhook, /personal-ai-rules/);
           assert.match(offlineWebhook, /isExplicitlyUrgent/);
           assert.match(offlineWebhook, /agentPauseReason = 'urgent'/);
-          assert.match(offlineWebhook, /room\.presence\.get/);
+          assert.match(offlineWebhook, /isAgentEnabledFor\(conversation, recipientId\)/);
+          assert.match(offlineWebhook, /room\.messages\.history\(\{ limit: 24 \}\)/);
+          assert.match(offlineWebhook, /room\.messages\.send\(/);
           assert.match(offlineWebhook, /maxDuration: 30/);
           const push = fs.readFileSync('server/lib/push.ts', 'utf8');
           assert.match(push, /payload\.urgency \|\| 'normal'/);
