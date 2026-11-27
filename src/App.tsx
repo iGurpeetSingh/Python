@@ -529,6 +529,19 @@ export default function App() {
 
   const logout = async () => {
     try {
+      // Remove this browser endpoint from the current account before another account can reuse it.
+      try {
+        if ('serviceWorker' in navigator && 'PushManager' in window) {
+          const registration = await navigator.serviceWorker.ready;
+          const subscription = await registration.pushManager.getSubscription();
+          if (subscription) {
+            await api('/api/push/unsubscribe', {
+              method: 'POST',
+              body: JSON.stringify({ endpoint: subscription.endpoint }),
+            });
+          }
+        }
+      } catch { /* logout must still complete when push cleanup is unavailable */ }
       await api('/api/auth/logout', { method: 'POST', body: '{}' });
     } finally {
       window.location.reload();
