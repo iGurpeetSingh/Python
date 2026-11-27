@@ -69,8 +69,12 @@ jobs:
           const frontendFiles = fs.readdirSync('src', { recursive: true })
             .filter((file) => /\.(js|jsx|ts|tsx)$/.test(file))
             .map((file) => fs.readFileSync('src/' + file, 'utf8')).join('\n');
+          const bundleFiles = fs.readdirSync('dist/assets')
+            .filter((file) => /\.(js|mjs)$/.test(file))
+            .map((file) => fs.readFileSync('dist/assets/' + file, 'utf8')).join('\n');
           for (const secretName of ['GROQ_API_KEY', 'ABLY_API_KEY', 'UPSTASH_REDIS_REST_TOKEN', 'VAPID_PRIVATE_KEY']) {
             assert.equal(frontendFiles.includes(secretName), false, 'Server secret name leaked into frontend source: ' + secretName);
+            assert.equal(bundleFiles.includes(secretName), false, 'Server secret name leaked into frontend bundle: ' + secretName);
           }
-          console.log('Security static checks passed: headers, HttpOnly cookie, health response, owner-only rules, per-user quotas, no server secret names in frontend source.');
+          console.log('Security checks passed: headers, HttpOnly cookie, minimal public health, owner-only rules, per-user quotas, no server secret identifiers in frontend source or built bundle.');
           NODE
