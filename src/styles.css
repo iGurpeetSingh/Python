@@ -502,3 +502,124 @@
     transition: none;
   }
 }
+
+/* Nixora green identity, profile avatars, emoji picker and message reactions */
+:root {
+  --nx-green: #107c41;
+  --nx-green-bright: #10b981;
+  --nx-green-soft: rgba(16, 185, 129, .13);
+  --nx-navy: #0a0f19;
+}
+.nx-logo,
+.nx-mobile-logo { background: var(--nx-green); color: #f0fff6; }
+.nx-chat-item.active {
+  background: rgba(16, 124, 65, .17);
+  border-color: rgba(52, 211, 153, .26);
+  box-shadow: inset 3px 0 #10b981;
+}
+.nx-chat-item:hover { background: rgba(16, 124, 65, .10); }
+.nx-chat-avatar:not(.ai) { overflow: hidden; background: #1c3b30; color: #d1fae5; }
+.nx-user-avatar { overflow: hidden; }
+.nx-large-avatar:not(.ai) { overflow: hidden; background: #1c3b30; }
+.nx-message-avatar:not(.ai) { overflow: hidden; background: #1c3b30; }
+.nx-avatar-image { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }
+.nx-user-avatar .nx-avatar-image { border-radius: 50%; }
+.nx-chat-avatar .nx-avatar-image { border-radius: inherit; }
+.nx-primary {
+  min-height: 40px; border: 0; border-radius: 9px; padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--nx-green); color: #fff; font-size: 12px; font-weight: 700;
+}
+.nx-primary:hover { background: #0d6937; }
+.nx-secondary { background: #13271f; border-color: #24543d; color: #a7f3d0; }
+.nx-send { background: var(--nx-green); color: #f0fff6; }
+.nx-compose-box:focus-within { border-color: #1e9b5a; box-shadow: 0 0 0 3px rgba(16,185,129,.10); }
+.nx-ai-toggle.on { border-color: #24543d; background: #13271f; color: #86efac; }
+.nx-private-tag { border-color: #24543d; background: rgba(16,124,65,.12); color: #86efac; }
+.nx-bubble.bot { background: #14251e; border-color: #28513b; color: #e6fff0; }
+.nx-delivery { color: #6ee7b7; }
+
+.nx-emoji-trigger {
+  width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center;
+  border: 0; border-radius: 9px; background: transparent; color: #91a0b7;
+}
+.nx-emoji-trigger:hover { color: #6ee7b7; background: rgba(16,185,129,.10); }
+.nx-composer { position: relative; }
+.nx-emoji-picker {
+  position: absolute; z-index: 30; left: 0; bottom: calc(100% - 4px);
+  width: min(340px, calc(100vw - 34px)); padding: 10px;
+  border: 1px solid #2b3d50; border-radius: 13px;
+  background: #111b2a; box-shadow: 0 18px 50px rgba(0,0,0,.48);
+}
+.nx-emoji-tabs { display: flex; gap: 5px; margin-bottom: 9px; }
+.nx-emoji-tabs button {
+  border: 1px solid #2a394d; background: #0d1623; color: #aab8ca;
+  border-radius: 7px; padding: 6px 8px; font-size: 10px;
+}
+.nx-emoji-tabs button.active { background: #123b2b; border-color: #246343; color: #a7f3d0; }
+.nx-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 3px; max-height: 190px; overflow-y: auto; }
+.nx-emoji-grid button, .nx-reaction-picker button {
+  display: grid; place-items: center; min-width: 0; aspect-ratio: 1;
+  border: 0; border-radius: 7px; background: transparent; font-size: 21px;
+}
+.nx-emoji-grid button:hover, .nx-reaction-picker button:hover { background: #1c3b30; }
+
+.nx-message-actions { position: relative; display: flex; align-items: center; min-height: 0; }
+.nx-quick-reactions {
+  display: flex; gap: 3px; padding: 3px 5px; border: 1px solid #2a394d;
+  border-radius: 20px; background: #111b2a; opacity: .82;
+}
+.nx-quick-reactions button {
+  min-width: 25px; height: 24px; border: 0; border-radius: 14px;
+  background: transparent; color: #dce7f5; font-size: 14px;
+}
+.nx-quick-reactions button:hover { background: #1b3b2e; }
+.nx-reaction-picker {
+  position: absolute; z-index: 25; bottom: 30px; left: 0;
+  width: min(280px, calc(100vw - 60px)); padding: 8px;
+  display: grid; grid-template-columns: repeat(8,1fr); gap: 2px;
+  background: #111b2a; border: 1px solid #2b3d50; border-radius: 12px;
+  box-shadow: 0 12px 35px #0009;
+}
+.nx-reaction-picker button { font-size: 18px; }
+.nx-reaction-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.nx-reaction-list button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 25px;
+  padding: 2px 8px; border: 1px solid #2c3d50; border-radius: 15px;
+  background: #111b2a; color: #dbe7f5; font-size: 12px;
+}
+.nx-reaction-list button.mine { border-color: #26774d; background: #153425; }
+.nx-reaction-list button span { color: #91a0b7; font-size: 10px; }
+
+.nx-modal-backdrop {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: 18px; background: rgba(2,6,23,.76); backdrop-filter: blur(4px);
+}
+.nx-profile-modal {
+  width: min(390px,100%); position: relative; display: flex; flex-direction: column;
+  gap: 12px; padding: 24px; border: 1px solid #2c3d50; border-radius: 17px;
+  background: #111b2a; color: #e6edf7; box-shadow: 0 22px 70px #0009;
+}
+.nx-profile-modal h2 { margin: 0; font-size: 18px; }
+.nx-profile-modal p { margin: 0; color: #91a0b7; font-size: 11px; line-height: 1.6; }
+.nx-modal-close {
+  position: absolute; top: 13px; right: 13px; width: 32px; height: 32px;
+  display: grid; place-items: center; border: 1px solid #2b3d50;
+  border-radius: 9px; background: #172436; color: #cbd5e1;
+}
+.nx-profile-preview { display: flex; align-items: center; gap: 13px; padding: 12px 0; }
+.nx-profile-preview > div { display: flex; flex-direction: column; gap: 4px; }
+.nx-profile-preview b { font-size: 13px; }
+.nx-profile-preview small,.nx-profile-hint { color: #8190a8; font-size: 10px; }
+.nx-user-avatar.large { width: 68px; height: 68px; flex: 0 0 68px; border-radius: 50%; font-size: 22px; }
+.nx-profile-error { color: #fca5a5; font-size: 11px; line-height: 1.5; }
+.nx-profile-hint { line-height: 1.6; }
+
+@media (max-width: 760px) {
+  .nx-emoji-picker { left: 0; bottom: calc(100% - 3px); }
+  .nx-quick-reactions { opacity: 1; }
+  .nx-message-actions { min-height: 28px; }
+  .nx-profile-modal { padding: 21px; }
+  .nx-message-row { max-width: 100%; }
+  .nx-message-body { max-width: min(100%, calc(100vw - 76px)); }
+}
