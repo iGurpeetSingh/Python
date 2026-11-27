@@ -78,6 +78,7 @@ export default function App() {
   const [profileError, setProfileError] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTab, setEmojiTab] = useState(0);
+  const [reactionTarget, setReactionTarget] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
@@ -530,8 +531,9 @@ export default function App() {
                       <div className="nx-message-actions">
                         <div className="nx-quick-reactions">
                           {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => void toggleReaction(message, emoji)}>{emoji}</button>)}
-                          <button type="button" aria-label="More reactions" onClick={() => { setEmojiOpen(false); setNotice('Message reaction: quick reactions में से चुनें।'); }}>＋</button>
+                          <button type="button" aria-label="More reactions" onClick={() => setReactionTarget((current)=>current===message.id?'':message.id)}>＋</button>
                         </div>
+                        {reactionTarget === message.id && <div className="nx-reaction-picker">{EMOJI_GROUPS.flatMap((group)=>group.items).map((emoji)=><button key={emoji} onClick={()=>{void toggleReaction(message,emoji);setReactionTarget('');}}>{emoji}</button>)}</div>}
                       </div>
                       {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
                       {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
