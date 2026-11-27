@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { currentUser, User } from '../_lib/auth.js';
-import { addToSet, getJson, getSet, setJson } from '../_lib/store.js';
+import { addToSet, getJson, getSet, redis, setJson } from '../_lib/store.js';
+import { getNixoraOwnerId, isNixoraOwner } from '../_lib/owner.js';
 
 export default async function handler(req: any, res: any) {
   try {
@@ -8,10 +9,27 @@ export default async function handler(req: any, res: any) {
     if (!me) return res.status(401).json({ error: 'Please log in.' });
 
     if (req.method === 'GET') {
-      const ids = await getSet('user:' + me.id + ':chats');
+      const chatSetKey = 'user:' + me.id + ':chats';
+      const storedIds = await getSet(chatSetKey);
+      const ownerId = getNixoraOwnerId();
+      const owner = isNixoraOwner(me.id);
+      const ownerAgentId = ownerId ? 'agent:' + ownerId : '';
+      // Remove stale/non-owner Personal Agent links without deleting any user's account or chat history.
+      for (const staleAgentId of storedIds.filter((id) => id.startsWith('agent:') && (!owner || id !== ownerAgentId))) {
+        await redis(['SREM', chatSetKey, staleAgentId]);
+      }
+      const ids = storedIds.filter((id) => !id.startsWith('agent:') || (owner && id === ownerAgentId));
+      if (owner && ownerAgentId) {
+        await addToSet(chatSetKey, ownerAgentId);
+        // Preserve existing owner history; create only the lightweight metadata record if it is missing.
+        const existingAgent = await getJson<any>(ownerAgentId);
+        if (!existingAgent) {
+          await setJson(ownerAgentId, { id: ownerAgentId, kind: 'agent', title: 'My AI Agent', members: [ownerId], createdAt: Date.now(), agentEnabled: true });
+        }
+      }
       const chats: any[] = [];
       for (const id of ids) {
-        if (id === 'agent:' + me.id) {
+        if (owner && id === ownerAgentId) {
           chats.push({ id, kind: 'agent', title: 'My AI Agent', username: 'nixora-ai', agentEnabled: true, lastMessage: '' });
           continue;
         }
