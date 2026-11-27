@@ -6,7 +6,7 @@ import { isNixoraOwner } from './_lib/owner.js';
 import { sendPushToUser } from './_lib/push.js';
 import { enforceRateLimit } from './_lib/security.js';
 
-export const config = { api: { bodyParser: false }, maxDuration: 10 };
+export const config = { api: { bodyParser: false }, maxDuration: 30 };
 const AI_ID = 'nixora-ai-agent';
 
 async function readBody(req: any): Promise<Buffer> {
