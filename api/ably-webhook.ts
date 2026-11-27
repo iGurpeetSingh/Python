@@ -116,7 +116,7 @@ export default async function handler(req: any, res: any) {
                 await sendPushToUser(recipientId, {
                   title: String(metadata.senderName || 'New message').slice(0, 80),
                   body: text.slice(0, 160),
-                  url: '/',
+                  url: '/?chat=' + encodeURIComponent(chatId),
                   tag: 'nixora-dm-' + chatId,
                 });
                 await redis(['SET', pushLockKey, 'done', 'EX', 604800]);
