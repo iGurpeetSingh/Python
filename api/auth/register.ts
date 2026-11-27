@@ -16,9 +16,10 @@ export default async function handler(req: any, res: any) {
     return res.status(503).json({ error: 'Security checks are temporarily unavailable. Please retry shortly.' });
   }
   const username = String(req.body?.username || '').trim().toLowerCase();
-  const displayName = String(req.body?.displayName || username).trim().slice(0, 32);
+  const displayName = String(req.body?.displayName || username).trim();
   const password = String(req.body?.password || '');
   if (!/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–20 characters: letters, numbers or underscore.' });
+  if (!displayName || displayName.length > 32) return res.status(400).json({ error: 'Display name must be 1–32 characters.' });
   if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Password must be 8–128 characters.' });
 
   const id = randomUUID();
