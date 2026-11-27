@@ -1085,3 +1085,221 @@
   .nx-theme-toggle span { display: none; }
   .nx-theme-toggle { width: 31px; padding: 0; flex: 0 0 31px; }
 }
+
+/* Owner-only Personal AI Rules settings */
+.nx-sidebar-settings {
+  padding: 10px 12px;
+  border-top: 1px solid #243447;
+}
+.nx-settings-nav {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #a8b5c7;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 650;
+}
+.nx-settings-nav:hover,
+.nx-settings-nav.active {
+  background: rgba(16, 124, 65, .14);
+  border-color: rgba(52, 211, 153, .22);
+  color: #a7f3d0;
+}
+.nx-settings-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: clamp(18px, 4vw, 38px);
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(16, 124, 65, .07), transparent 42%),
+    #0b121d;
+}
+.nx-settings-heading,
+.nx-settings-card,
+.nx-settings-footnote {
+  width: min(860px, 100%);
+}
+.nx-settings-heading {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.nx-settings-icon {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #28513b;
+  border-radius: 14px;
+  background: #14291f;
+  color: #86efac;
+}
+.nx-settings-kicker {
+  color: #86c9a7;
+  font-size: 9px;
+  letter-spacing: .14em;
+  font-weight: 800;
+}
+.nx-settings-heading h1 {
+  margin: 4px 0 3px;
+  color: #edf5f0;
+  font-size: clamp(20px, 3vw, 27px);
+  letter-spacing: -.025em;
+}
+.nx-settings-heading p,
+.nx-settings-card-title p {
+  margin: 0;
+  color: #91a0b7;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.nx-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: clamp(16px, 3vw, 25px);
+  border: 1px solid #293b4f;
+  border-radius: 16px;
+  background: #111b2a;
+  box-shadow: 0 16px 45px rgba(0,0,0,.15);
+}
+.nx-settings-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+}
+.nx-settings-card-title h2 {
+  margin: 0 0 6px;
+  color: #e8f0f7;
+  font-size: 16px;
+}
+.nx-settings-card-title p { max-width: 580px; }
+.nx-settings-owner-label {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid #286342;
+  border-radius: 999px;
+  background: #153324;
+  color: #9ae6b4;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+}
+.nx-rules-label {
+  color: #d0dce8;
+  font-size: 11px;
+  font-weight: 750;
+}
+.nx-rules-textarea {
+  display: block;
+  width: 100%;
+  min-height: 300px;
+  resize: vertical;
+  padding: 14px;
+  border: 1px solid #30455c;
+  border-radius: 11px;
+  outline: none;
+  background: #0b1420;
+  color: #e5edf7;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.nx-rules-textarea::placeholder { color: #6f8097; }
+.nx-rules-textarea:focus {
+  border-color: #2a9b61;
+  box-shadow: 0 0 0 3px rgba(16,185,129,.10);
+}
+.nx-rules-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #8696aa;
+  font-size: 10px;
+}
+.nx-rules-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 3px;
+}
+.nx-rules-actions button { min-height: 38px; }
+.nx-settings-footnote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #8fa5a0;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.nixora-app.nx-theme-lavender .nx-sidebar-settings { border-top-color: #eee8f5; }
+.nixora-app.nx-theme-lavender .nx-settings-nav { color: #796d89; }
+.nixora-app.nx-theme-lavender .nx-settings-nav:hover,
+.nixora-app.nx-theme-lavender .nx-settings-nav.active {
+  background: #f0e9fa;
+  border-color: #e3d7f0;
+  color: #7653ad;
+}
+.nixora-app.nx-theme-lavender .nx-settings-page {
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(190, 165, 224, .15), transparent 42%),
+    #fbf9ff;
+}
+.nixora-app.nx-theme-lavender .nx-settings-icon {
+  border-color: #e4d7f1;
+  background: #f0e9fa;
+  color: #8362ba;
+}
+.nixora-app.nx-theme-lavender .nx-settings-kicker { color: #9275bd; }
+.nixora-app.nx-theme-lavender .nx-settings-heading h1 { color: #3f3550; }
+.nixora-app.nx-theme-lavender .nx-settings-heading p,
+.nixora-app.nx-theme-lavender .nx-settings-card-title p { color: #91869e; }
+.nixora-app.nx-theme-lavender .nx-settings-card {
+  border-color: #e8dff0;
+  background: #fff;
+  box-shadow: 0 16px 45px rgba(81, 56, 107, .07);
+}
+.nixora-app.nx-theme-lavender .nx-settings-card-title h2 { color: #473a58; }
+.nixora-app.nx-theme-lavender .nx-settings-owner-label {
+  border-color: #d9c8eb;
+  background: #f2ebfb;
+  color: #7857ab;
+}
+.nixora-app.nx-theme-lavender .nx-rules-label { color: #5d506d; }
+.nixora-app.nx-theme-lavender .nx-rules-textarea {
+  border-color: #e1d7ed;
+  background: #fcfaff;
+  color: #40364f;
+}
+.nixora-app.nx-theme-lavender .nx-rules-textarea::placeholder { color: #aa9fb7; }
+.nixora-app.nx-theme-lavender .nx-rules-textarea:focus {
+  border-color: #a58acb;
+  box-shadow: 0 0 0 3px rgba(137,100,198,.10);
+}
+.nixora-app.nx-theme-lavender .nx-rules-meta,
+.nixora-app.nx-theme-lavender .nx-settings-footnote { color: #958ba2; }
+@media (max-width: 760px) {
+  .nx-sidebar-settings { padding: 9px 12px; }
+  .nx-settings-page { gap: 16px; padding: 18px 13px 24px; }
+  .nx-settings-heading { align-items: flex-start; }
+  .nx-settings-card-title { flex-direction: column; }
+  .nx-rules-textarea { min-height: 260px; }
+  .nx-rules-actions { justify-content: stretch; }
+  .nx-rules-actions button { flex: 1; }
+}
