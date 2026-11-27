@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { currentUser } from './_lib/auth.js';
 import { getSet } from './_lib/store.js';
 import { isNixoraOwner } from './_lib/owner.js';
+import { enforceRateLimit } from './_lib/security.js';
 
 function b64(value: unknown) {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -15,7 +16,7 @@ function signToken(clientId: string, capability: Record<string, string[]>) {
   const header = b64({ alg: 'HS256', typ: 'JWT', kid: key.slice(0, split) });
   const payload = b64({
     iat: now,
-    exp: now + 3600,
+    exp: now + 900,
     'x-ably-capability': JSON.stringify(capability),
     'x-ably-clientId': clientId,
   });
@@ -25,6 +26,7 @@ function signToken(clientId: string, capability: Record<string, string[]>) {
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return res.status(405).send('Method not allowed');
+  if (!await enforceRateLimit(req, res, { scope: 'ably-token-ip', limit: 60, windowSeconds: 60 })) return;
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).send('Login required.');
