@@ -273,7 +273,8 @@ export default async function handler(req: any, res: any) {
                   title: 'URGENT message from ' + senderName,
                   body: text.slice(0, 180),
                   url: '/?chat=' + encodeURIComponent(chatId),
-                  tag: 'nixora-dm-urgent-' + chatId,
+                  tag: 'nixora-dm-' + chatId,
+                  urgency: 'high',
                 });
                 await redis(['SET', urgentPushLock, 'done', 'EX', 604800]);
               } catch (pushError) {
