@@ -174,7 +174,7 @@ export default function App() {
     navigator.serviceWorker.ready.then(async (registration) => {
       const subscription = await registration.pushManager.getSubscription();
       if (!subscription || cancelled) return;
-      await api('/api/profile', { method: 'POST', body: JSON.stringify(subscription.toJSON()) });
+      await api('/api/profile', { method: 'POST', body: JSON.stringify({ pushAction: 'subscribe', subscription: subscription.toJSON() }) });
       if (!cancelled) setNotificationStatus('on');
     }).catch((error) => {
       if (!cancelled) setNotice(error instanceof Error ? error.message : 'Notification subscription could not be restored.');
@@ -355,7 +355,7 @@ export default function App() {
         setNotice('Notifications की permission नहीं मिली। Browser में Nixora notifications Allow करें।');
         return;
       }
-      const { publicKey } = await api<{ publicKey: string }>('/api/push/vapid-public-key');
+      const { publicKey } = await api<{ publicKey: string }>('/api/profile?pushKey=1');
       if (!publicKey) throw new Error('Push notification server अभी configure नहीं है।');
       const registration = await navigator.serviceWorker.ready;
       let subscription = await registration.pushManager.getSubscription();
@@ -537,7 +537,7 @@ export default function App() {
           if (subscription) {
             await api('/api/profile', {
               method: 'POST',
-              body: JSON.stringify({ endpoint: subscription.endpoint }),
+              body: JSON.stringify({ pushAction: 'unsubscribe', endpoint: subscription.endpoint }),
             });
           }
         }
