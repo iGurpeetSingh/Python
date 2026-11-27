@@ -21,7 +21,7 @@ export default async function handler(req: any, res: any) {
         const otherId = convo.members.find((member: string) => member !== me.id);
         const other = otherId ? await getJson<User>('user:' + otherId) : null;
         if (other) chats.push({
-          id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id,
+          id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '',
           agentEnabled: convo.agentEnabled !== false, lastMessage: convo.lastMessage || '',
         });
       }
@@ -49,7 +49,7 @@ export default async function handler(req: any, res: any) {
       await addToSet('user:' + me.id + ':chats', id);
       await addToSet('user:' + other.id + ':chats', id);
       return res.status(200).json({
-        chat: { id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, agentEnabled: record.agentEnabled !== false },
+        chat: { id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '', agentEnabled: record.agentEnabled !== false },
       });
     }
 
