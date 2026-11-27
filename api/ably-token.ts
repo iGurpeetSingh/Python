@@ -29,7 +29,7 @@ export default async function handler(req: any, res: any) {
     if (!user) return res.status(401).send('Login required.');
     const ids = await getSet('user:' + user.id + ':chats');
     const capability: Record<string, string[]> = {};
-    capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history'];
+    capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     for (const id of ids) {
       if (/^[a-f0-9]{32}$/.test(id)) capability['nixora:dm:' + id] = ['publish', 'subscribe', 'presence', 'history'];
     }
