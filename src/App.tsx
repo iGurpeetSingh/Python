@@ -76,6 +76,28 @@ function base64UrlToBytes(value: string): Uint8Array {
   return Uint8Array.from(Array.from(raw, (character) => character.charCodeAt(0)));
 }
 
+function NixoraLoader({ theme, message }: { theme: 'dark' | 'lavender'; message: string }) {
+  return (
+    <div className={'nx-loader-screen' + (theme === 'lavender' ? ' is-lavender' : '')} role="status" aria-live="polite" aria-label={message}>
+      <div className="nx-loader-content">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" className="pl" aria-hidden="true" focusable="false">
+          <circle strokeDashoffset="-376.4" strokeDasharray="377 377" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="8" stroke="var(--nx-loader-ring-1)" fill="none" r="60" cy="64" cx="64" className="pl__ring1" />
+          <circle strokeDashoffset="-329.3" strokeDasharray="329.9 329.9" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="7" stroke="var(--nx-loader-ring-2)" fill="none" r="52.5" cy="64" cx="64" className="pl__ring2" />
+          <circle strokeDashoffset="-288.6" strokeDasharray="289 289" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="6" stroke="var(--nx-loader-ring-3)" fill="none" r="46" cy="64" cx="64" className="pl__ring3" />
+          <circle strokeDashoffset="-254" strokeDasharray="254.5 254.5" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="5" stroke="var(--nx-loader-ring-4)" fill="none" r="40.5" cy="64" cx="64" className="pl__ring4" />
+          <circle strokeDashoffset="-225.8" strokeDasharray="226.2 226.2" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="4" stroke="var(--nx-loader-ring-5)" fill="none" r="36" cy="64" cx="64" className="pl__ring5" />
+          <circle strokeDashoffset="-203.9" strokeDasharray="204.2 204.2" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="3" stroke="var(--nx-loader-ring-6)" fill="none" r="32.5" cy="64" cx="64" className="pl__ring6" />
+        </svg>
+        <div className="nx-loader-copy">
+          <b>Nixora</b>
+          <span>{message}</span>
+          <small>PRIVATE MESSAGING SPACE</small>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'lavender'>(() => {
     try {
@@ -836,11 +858,12 @@ export default function App() {
   };
 
   if (checkingSession) {
-    return <div className="nx-loading"><div className="nx-logo">N</div><b>Nixora</b><span>सुरक्षित कनेक्शन जाँचा जा रहा है…</span></div>;
+    return <NixoraLoader theme={theme} message="सुरक्षित कनेक्शन जाँचा जा रहा है…" />;
   }
 
   if (!user) {
     return (
+      <>
       <div className="nx-auth-page">
         <div className="nx-auth-glow" />
         <form className="nx-auth-card" onSubmit={submitAuth}>
@@ -856,6 +879,8 @@ export default function App() {
           <div className="nx-security"><ShieldCheck size={15}/> Password सुरक्षित तरीके से hash होता है।</div>
         </form>
       </div>
+      {authBusy && <NixoraLoader theme={theme} message={mode === 'login' ? 'आपका अकाउंट verify हो रहा है…' : 'आपका अकाउंट बनाया जा रहा है…'} />}
+      </>
     );
   }
 
@@ -1068,6 +1093,7 @@ export default function App() {
           </div>
         </section>
       </div>}
+      {logoutBusy && <NixoraLoader theme={theme} message="आपके अकाउंट से सुरक्षित रूप से logout हो रहा है…" />}
     </div>
   );
 }
