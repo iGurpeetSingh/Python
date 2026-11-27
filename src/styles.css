@@ -660,3 +660,428 @@
   .nx-top-actions { gap:7px; }
   .nx-notification-toggle { min-height:29px; padding:0 7px; font-size:9px; gap:5px; }
 }
+
+
+/* Selectable Lavender Light theme */
+.nixora-app.nx-theme-lavender {
+  --lavender-bg: #fbf9ff;
+  --lavender-panel: #ffffff;
+  --lavender-panel-soft: #f8f5fd;
+  --lavender-border: #e9e2f2;
+  --lavender-text: #342d43;
+  --lavender-muted: #91899f;
+  --lavender-accent: #8964c6;
+  --lavender-accent-dark: #7050aa;
+  background: var(--lavender-bg);
+  color: var(--lavender-text);
+}
+.nixora-app.nx-theme-lavender .nx-sidebar {
+  background: #fcfaff;
+  border-right-color: var(--lavender-border);
+  color: var(--lavender-text);
+}
+.nixora-app.nx-theme-lavender .nx-sidebar > .nx-brand {
+  border-bottom: 1px solid #f0ebf6;
+}
+.nixora-app.nx-theme-lavender .nx-brand b,
+.nixora-app.nx-theme-lavender .nx-account-info b {
+  color: #342d43;
+}
+.nixora-app.nx-theme-lavender .nx-brand small,
+.nixora-app.nx-theme-lavender .nx-account-info small {
+  color: #9b93a8;
+}
+.nixora-app.nx-theme-lavender .nx-logo,
+.nixora-app.nx-theme-lavender .nx-mobile-logo {
+  background: linear-gradient(145deg, #b49ae5, #8564c3);
+  color: #fff;
+}
+.nixora-app.nx-theme-lavender .nx-sidebar-label {
+  color: #a39aae;
+}
+.nixora-app.nx-theme-lavender .nx-sidebar-note {
+  background: #f3eefb;
+  border-color: #e6dcf3;
+  color: #76688e;
+}
+.nixora-app.nx-theme-lavender .nx-chats-label span {
+  background: #eee7fa;
+  color: #785bb1;
+}
+.nixora-app.nx-theme-lavender .nx-chat-item {
+  color: #514960;
+}
+.nixora-app.nx-theme-lavender .nx-chat-item:hover {
+  background: #f5f0fb;
+}
+.nixora-app.nx-theme-lavender .nx-chat-item.active {
+  background: #efe8fa;
+  border-color: #e1d4f1;
+  box-shadow: inset 3px 0 #9775d0;
+  color: #49365f;
+}
+.nixora-app.nx-theme-lavender .nx-chat-info small,
+.nixora-app.nx-theme-lavender .nx-empty-list {
+  color: #9a91a8;
+}
+.nixora-app.nx-theme-lavender .nx-chat-avatar {
+  background: #eee8f7;
+  color: #7658a8;
+}
+.nixora-app.nx-theme-lavender .nx-chat-avatar.ai,
+.nixora-app.nx-theme-lavender .nx-large-avatar.ai,
+.nixora-app.nx-theme-lavender .nx-message-avatar.ai {
+  background: #eee7fb;
+  color: #8664c5;
+}
+.nixora-app.nx-theme-lavender .nx-new-chat {
+  border-top-color: #eee8f5;
+}
+.nixora-app.nx-theme-lavender .nx-search-input {
+  background: #fff;
+  border-color: #e7dfef;
+  color: #968ba7;
+}
+.nixora-app.nx-theme-lavender .nx-search-input input {
+  color: #40384f;
+}
+.nixora-app.nx-theme-lavender .nx-search-input input::placeholder {
+  color: #aaa2b4;
+}
+.nixora-app.nx-theme-lavender .nx-secondary {
+  background: #f0eafa;
+  border-color: #e1d5f0;
+  color: #7354aa;
+}
+.nixora-app.nx-theme-lavender .nx-secondary:hover {
+  background: #e9def8;
+}
+.nixora-app.nx-theme-lavender .nx-result {
+  background: #f8f4fd;
+  border-color: #e7def2;
+}
+.nixora-app.nx-theme-lavender .nx-result b {
+  color: #40364f;
+}
+.nixora-app.nx-theme-lavender .nx-result small {
+  color: #9a91a8;
+}
+.nixora-app.nx-theme-lavender .nx-result button,
+.nixora-app.nx-theme-lavender .nx-primary {
+  background: #8b68c8;
+  color: #fff;
+}
+.nixora-app.nx-theme-lavender .nx-sidebar-bottom {
+  border-top-color: #eee8f5;
+}
+.nixora-app.nx-theme-lavender .nx-account {
+  color: #41394f;
+}
+.nixora-app.nx-theme-lavender .nx-account:hover {
+  background: #f3eef9;
+}
+.nixora-app.nx-theme-lavender .nx-user-avatar {
+  background: #e8def5;
+  color: #70539f;
+}
+.nixora-app.nx-theme-lavender .nx-account > svg {
+  color: #9c92aa;
+}
+.nixora-app.nx-theme-lavender .nx-account-menu {
+  background: #fff;
+  border-color: #e7deef;
+  box-shadow: 0 12px 35px rgba(71, 49, 91, .14);
+}
+.nixora-app.nx-theme-lavender .nx-account-menu div {
+  border-bottom-color: #eee8f5;
+}
+.nixora-app.nx-theme-lavender .nx-account-menu b {
+  color: #40364f;
+}
+.nixora-app.nx-theme-lavender .nx-account-menu small {
+  color: #9a91a8;
+}
+.nixora-app.nx-theme-lavender .nx-account-menu button {
+  color: #8b68c8;
+}
+.nixora-app.nx-theme-lavender .nx-main {
+  background-color: #fff;
+  background-image:
+    radial-gradient(ellipse at 85% 0%, rgba(219, 195, 244, .25), transparent 42%),
+    radial-gradient(circle at 1px 1px, rgba(153, 126, 190, .07) 1px, transparent 0);
+  background-size: auto, 22px 22px;
+}
+.nixora-app.nx-theme-lavender .nx-topbar {
+  background: linear-gradient(100deg, #f8f1ff 0%, #f9effb 55%, #f3e8fb 100%);
+  border-bottom-color: #e9def1;
+}
+.nixora-app.nx-theme-lavender .nx-breadcrumb {
+  color: #8d849d;
+}
+.nixora-app.nx-theme-lavender .nx-breadcrumb span {
+  color: #c4b9d0;
+}
+.nixora-app.nx-theme-lavender .nx-breadcrumb b {
+  color: #42384f;
+}
+.nixora-app.nx-theme-lavender .nx-top-status {
+  color: #91889f;
+}
+.nixora-app.nx-theme-lavender .nx-theme-toggle {
+  background: #fff;
+  border-color: #e4d8f0;
+  color: #7755b1;
+}
+.nixora-app.nx-theme-lavender .nx-notification-toggle {
+  background: #fff;
+  border-color: #e4d8f0;
+  color: #7755b1;
+}
+.nixora-app.nx-theme-lavender .nx-notification-toggle.enabled {
+  background: #eee7f9;
+  border-color: #cbb8e7;
+  color: #68489f;
+}
+.nixora-app.nx-theme-lavender .nx-mobile-menu {
+  background: #fff;
+  border-color: #e4d8f0;
+  color: #71549f;
+}
+.nixora-app.nx-theme-lavender .nx-conversation {
+  background-image:
+    linear-gradient(30deg, transparent 48%, rgba(151, 124, 187, .035) 49%, rgba(151, 124, 187, .035) 51%, transparent 52%),
+    linear-gradient(150deg, transparent 48%, rgba(151, 124, 187, .035) 49%, rgba(151, 124, 187, .035) 51%, transparent 52%);
+  background-size: 34px 58px;
+}
+.nixora-app.nx-theme-lavender .nx-conversation-head {
+  border-bottom-color: #eee7f4;
+  background: linear-gradient(100deg, rgba(250, 244, 255, .90), rgba(255, 245, 250, .86));
+}
+.nixora-app.nx-theme-lavender .nx-large-avatar {
+  background: #eae3f5;
+  color: #72559e;
+}
+.nixora-app.nx-theme-lavender .nx-conversation-name b {
+  color: #41364e;
+}
+.nixora-app.nx-theme-lavender .nx-conversation-name small,
+.nixora-app.nx-theme-lavender .nx-room-notice {
+  color: #938aa0;
+}
+.nixora-app.nx-theme-lavender .nx-private-tag {
+  background: #f2ebfb;
+  border-color: #e1d5f0;
+  color: #795ab2;
+}
+.nixora-app.nx-theme-lavender .nx-ai-toggle {
+  background: #f4effa;
+  border-color: #e2d8ee;
+  color: #806da0;
+}
+.nixora-app.nx-theme-lavender .nx-ai-toggle.on {
+  background: #eee6fa;
+  border-color: #d4c2ec;
+  color: #7652b1;
+}
+.nixora-app.nx-theme-lavender .nx-message-scroll {
+  scrollbar-color: #d7c9e7 transparent;
+}
+.nixora-app.nx-theme-lavender .nx-empty-chat {
+  color: #958ba4;
+}
+.nixora-app.nx-theme-lavender .nx-empty-chat b,
+.nixora-app.nx-theme-lavender .nx-no-chat b {
+  color: #534662;
+}
+.nixora-app.nx-theme-lavender .nx-empty-icon {
+  background: #f0e9fa;
+  color: #8968c2;
+}
+.nixora-app.nx-theme-lavender .nx-message-avatar {
+  background: #eee8f6;
+  color: #765b9f;
+}
+.nixora-app.nx-theme-lavender .nx-message-meta {
+  color: #766d84;
+}
+.nixora-app.nx-theme-lavender .nx-message-meta span {
+  color: #aaa1b4;
+}
+.nixora-app.nx-theme-lavender .nx-bubble {
+  background: #352d45;
+  border-color: #514460;
+  color: #fbf8ff;
+  box-shadow: 0 3px 10px rgba(55, 39, 76, .08);
+}
+.nixora-app.nx-theme-lavender .nx-message-row.mine .nx-bubble {
+  background: #514064;
+  border-color: #645078;
+  color: #fffaff;
+}
+.nixora-app.nx-theme-lavender .nx-bubble.bot {
+  background: #3b304d;
+  border-color: #67547f;
+  color: #fffaff;
+}
+.nixora-app.nx-theme-lavender .nx-delivery {
+  color: #8968bd;
+}
+.nixora-app.nx-theme-lavender .nx-message-actions .nx-react-trigger,
+.nixora-app.nx-theme-lavender .nx-quick-reactions {
+  background: rgba(255, 255, 255, .96);
+  border-color: #e4d9ef;
+  color: #765b9f;
+  box-shadow: 0 5px 16px rgba(69, 48, 89, .10);
+}
+.nixora-app.nx-theme-lavender .nx-quick-reactions button {
+  color: #58466f;
+}
+.nixora-app.nx-theme-lavender .nx-quick-reactions button:hover,
+.nixora-app.nx-theme-lavender .nx-reaction-picker button:hover {
+  background: #efe7f8;
+}
+.nixora-app.nx-theme-lavender .nx-reaction-picker {
+  background: #fff;
+  border-color: #e4d9ef;
+  box-shadow: 0 12px 35px rgba(69, 48, 89, .16);
+}
+.nixora-app.nx-theme-lavender .nx-reaction-list button,
+.nixora-app.nx-theme-lavender .nx-reaction-chip {
+  background: #fff;
+  border-color: #e1d6ed;
+  color: #5b4a70;
+}
+.nixora-app.nx-theme-lavender .nx-reaction-list button.mine,
+.nixora-app.nx-theme-lavender .nx-reaction-chip.mine {
+  background: #eee7f9;
+  border-color: #cbb8e7;
+  color: #654a91;
+}
+.nixora-app.nx-theme-lavender .nx-reaction-list button span,
+.nixora-app.nx-theme-lavender .nx-reaction-chip > span {
+  color: #9a8eaa;
+}
+.nixora-app.nx-theme-lavender .nx-composer {
+  border-top-color: #e9e1f0;
+}
+.nixora-app.nx-theme-lavender .nx-compose-box {
+  background: linear-gradient(105deg, #282333, #352c43);
+  border-color: #4a4059;
+  box-shadow: 0 8px 24px rgba(53, 40, 71, .16);
+}
+.nixora-app.nx-theme-lavender .nx-compose-box input {
+  color: #fffaff;
+}
+.nixora-app.nx-theme-lavender .nx-compose-box input::placeholder {
+  color: #c2b8cf;
+}
+.nixora-app.nx-theme-lavender .nx-emoji-trigger {
+  color: #d0c4df;
+}
+.nixora-app.nx-theme-lavender .nx-emoji-trigger:hover {
+  color: #e4d4ff;
+  background: rgba(255, 255, 255, .10);
+}
+.nixora-app.nx-theme-lavender .nx-send {
+  background: #a487d5;
+  color: #fff;
+}
+.nixora-app.nx-theme-lavender .nx-compose-foot {
+  color: #a39aad;
+}
+.nixora-app.nx-theme-lavender .nx-footer {
+  background: #fcfaff;
+  border-top-color: #ece5f3;
+  color: #a39aad;
+}
+.nixora-app.nx-theme-lavender .nx-no-chat {
+  color: #958ba4;
+}
+.nixora-app.nx-theme-lavender .nx-notice {
+  background: #fff;
+  border-color: #e3d9ed;
+  color: #5d506e;
+  box-shadow: 0 6px 22px rgba(65, 46, 83, .08);
+}
+.nixora-app.nx-theme-lavender .nx-emoji-picker {
+  background: #fff;
+  border-color: #e5dced;
+  box-shadow: 0 18px 50px rgba(65, 46, 83, .16);
+}
+.nixora-app.nx-theme-lavender .nx-emoji-tabs button {
+  background: #faf7fd;
+  border-color: #e7dfef;
+  color: #827590;
+}
+.nixora-app.nx-theme-lavender .nx-emoji-tabs button.active {
+  background: #efe7fa;
+  border-color: #d9c9ed;
+  color: #7654b2;
+}
+.nixora-app.nx-theme-lavender .nx-emoji-grid button:hover {
+  background: #f0e9f8;
+}
+.nixora-app.nx-theme-lavender .nx-modal-backdrop {
+  background: rgba(55, 41, 69, .38);
+}
+.nixora-app.nx-theme-lavender .nx-profile-modal {
+  background: #fff;
+  border-color: #e5dced;
+  color: #43394f;
+  box-shadow: 0 22px 70px rgba(55, 41, 69, .18);
+}
+.nixora-app.nx-theme-lavender .nx-profile-modal h2,
+.nixora-app.nx-theme-lavender .nx-profile-preview b {
+  color: #43394f;
+}
+.nixora-app.nx-theme-lavender .nx-profile-modal p,
+.nixora-app.nx-theme-lavender .nx-profile-preview small,
+.nixora-app.nx-theme-lavender .nx-profile-hint {
+  color: #93899f;
+}
+.nixora-app.nx-theme-lavender .nx-modal-close {
+  background: #f7f3fb;
+  border-color: #e5dced;
+  color: #6e5b87;
+}
+.nixora-app.nx-theme-lavender .nx-profile-preview {
+  border-color: #eee8f4;
+}
+.nixora-app.nx-theme-lavender .nx-drawer-backdrop {
+  background: rgba(51, 37, 67, .35);
+}
+.nixora-app.nx-theme-lavender .nx-drawer-close {
+  background: #f5f0fb;
+  border-color: #e4dbee;
+  color: #765c9e;
+}
+.nixora-app.nx-theme-lavender .nx-notification-toggle:disabled {
+  color: #aaa1b3;
+}
+.nixora-app.nx-theme-lavender .nx-search-error,
+.nixora-app.nx-theme-lavender .nx-profile-error {
+  color: #b64b6c;
+}
+.nx-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 0 10px;
+  border: 1px solid #2c3d50;
+  border-radius: 8px;
+  background: #111b2a;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.nx-theme-toggle:hover {
+  border-color: #9b7bd0;
+  color: #c4a9f2;
+}
+@media (max-width: 760px) {
+  .nx-theme-toggle span { display: none; }
+  .nx-theme-toggle { width: 31px; padding: 0; flex: 0 0 31px; }
+}
