@@ -76,6 +76,9 @@ jobs:
           assert.match(offlineWebhook, /room\.messages\.history\(\{ limit: 24 \}\)/);
           assert.match(offlineWebhook, /room\.messages\.send\(/);
           assert.match(offlineWebhook, /maxDuration: 30/);
+          const logout = fs.readFileSync('server/routes/auth-logout.ts', 'utf8');
+          assert.match(logout, /clearSession\\(res\\)/);
+          assert.doesNotMatch(logout, /enforceRateLimit|UPSTASH_REDIS/);
           const push = fs.readFileSync('server/lib/push.ts', 'utf8');
           assert.match(push, /payload\.urgency \|\| 'normal'/);
           const frontendFiles = fs.readdirSync('src', { recursive: true })
