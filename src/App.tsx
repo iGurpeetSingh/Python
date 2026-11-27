@@ -725,7 +725,7 @@ export default function App() {
                 <div><span className="nx-settings-kicker">PERSONAL AI SETTINGS</span><h1>My Personal Rules</h1><p>ये निर्देश सिर्फ आपके Personal Nixora AI Agent पर लागू होंगे।</p></div>
               </div>
               <div className="nx-settings-card">
-                <div className="nx-settings-card-title"><div><h2>My Personal Rules</h2><p>अपनी coding preferences, project rules और काम करने का तरीका यहाँ लिखें। Nixora AI हर नई request पर इन्हें पढ़ेगा।</p></div><badge className="nx-settings-owner-label">OWNER ONLY</badge></div>
+                <div className="nx-settings-card-title"><div><h2>My Personal Rules</h2><p>अपनी coding preferences, project rules और काम करने का तरीका यहाँ लिखें। Nixora AI हर नई request पर इन्हें पढ़ेगा।</p></div><span className="nx-settings-owner-label">OWNER ONLY</span></div>
                 <label className="nx-rules-label" htmlFor="nx-personal-rules">Instructions</label>
                 <textarea
                   id="nx-personal-rules"
