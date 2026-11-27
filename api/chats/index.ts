@@ -18,9 +18,10 @@ export default async function handler(req: any, res: any) {
       for (const staleAgentId of storedIds.filter((id) => id.startsWith('agent:') && (!owner || id !== ownerAgentId))) {
         await redis(['SREM', chatSetKey, staleAgentId]);
       }
-      const ids = storedIds.filter((id) => !id.startsWith('agent:') || (owner && id === ownerAgentId));
+      let ids = storedIds.filter((id) => !id.startsWith('agent:') || (owner && id === ownerAgentId));
       if (owner && ownerAgentId) {
         await addToSet(chatSetKey, ownerAgentId);
+        if (!ids.includes(ownerAgentId)) ids = [...ids, ownerAgentId];
         // Preserve existing owner history; create only the lightweight metadata record if it is missing.
         const existingAgent = await getJson<any>(ownerAgentId);
         if (!existingAgent) {
