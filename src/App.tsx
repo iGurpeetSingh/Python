@@ -874,13 +874,13 @@ export default function App() {
           <button className="nx-icon-button nx-desktop-action" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
           <button className="nx-icon-button nx-mobile-theme" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
           <button className={'nx-icon-button nx-desktop-action ' + (notificationStatus === 'on' ? 'active' : '')} type="button" aria-label="Toggle notifications" title={notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'} onClick={togglePushNotifications} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={19}/></button>
-          <button className="nx-icon-button nx-desktop-action nx-logout-button" type="button" aria-label="Log out" title="Log out" onClick={() => void logout()}><LogOut size={18}/></button>
+          <button className="nx-icon-button nx-desktop-action nx-logout-button" type="button" aria-label="Log out" title={logoutBusy ? 'Logging out…' : 'Log out'} disabled={logoutBusy} onClick={() => void logout()}><LogOut size={18}/></button>
           <button className="nx-icon-button nx-mobile-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
             <button type="button" role="menuitem" onClick={() => { setTheme((current) => current === 'dark' ? 'lavender' : 'dark'); setMobileActionsOpen(false); }}><Palette size={17}/>{theme === 'lavender' ? 'Dark theme' : 'Light theme'}</button>
-            <button type="button" role="menuitem" onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/> Log out</button>
+            <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/> {logoutBusy ? 'Logging out…' : 'Log out'}</button>
           </div>}
         </div>
       </header>
@@ -1029,6 +1029,9 @@ export default function App() {
           {user.avatarUrl && <button className="nx-secondary" disabled={profileSaving} onClick={()=>void removeAvatar()}>Remove profile picture</button>}
           {profileError && <div className="nx-profile-error">{profileError}</div>}
           <small className="nx-profile-hint">JPG, PNG या WebP · अधिकतम 8 MB input · फोटो सुरक्षित रूप से 256px में compress होगी।</small>
+          <button className="nx-signout-action" type="button" disabled={logoutBusy} onClick={() => void logout()}>
+            <LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out of @' + user.username}
+          </button>
         </section>
       </div>}
 
