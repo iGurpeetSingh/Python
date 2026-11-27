@@ -122,7 +122,7 @@ export default function App() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imagePreview, setImagePreview] = useState<{url:string;fileName:string} | null>(null);
   const roomRef = useRef<any>(null);
-  const chatSignature = useRef('');
+  const chatSignature = useRef<string | null>(null);
 
   useEffect(() => {
     try { window.localStorage.setItem('nixora-theme', theme); } catch { /* theme still works for this session */ }
@@ -198,8 +198,8 @@ export default function App() {
         const { chats: latest } = await api<{ chats: Chat[] }>('/api/chats');
         if (cancelled) return;
         const signature = latest.map((chat) => chat.id).sort().join('|');
-        if (chatSignature.current && signature !== chatSignature.current) {
-          // A second participant may have created a conversation; refresh scoped Ably permissions.
+        if (chatSignature.current !== signature) {
+          // Refresh the JWT after first load and whenever a participant gains a new DM/RTC channel.
           await (pubsubClient as any).auth.authorize();
         }
         chatSignature.current = signature;
