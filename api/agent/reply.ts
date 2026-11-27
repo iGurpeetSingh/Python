@@ -104,7 +104,7 @@ export default async function handler(req: any, res: any) {
       await sendPushToUser(user.id, {
         title: 'Nixora AI',
         body: answer.slice(0, 160),
-        url: '/',
+        url: '/?chat=' + encodeURIComponent('agent:' + user.id),
         tag: 'nixora-agent-' + user.id,
       });
     } catch (pushError) {
