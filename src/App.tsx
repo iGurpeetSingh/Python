@@ -458,7 +458,6 @@ export default function App() {
       await (pubsubClient as any).auth.authorize();
       setChats((current) => current.some((chat) => chat.id === result.chat.id) ? current : [result.chat, ...current]);
       setSelectedId(result.chat.id);
-      setDrawerOpen(false);
       setSearch('');
       setFoundUser(null);
       setNotice('अब @' + foundUser.username + ' के साथ निजी चैट शुरू कर सकते हैं।');
