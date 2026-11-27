@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bot, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, UserPlus, X, Zap } from 'lucide-react';
+import { Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 
-type User = { id: string; username: string; displayName: string };
-type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; agentEnabled: boolean };
-type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai' };
+type User = { id: string; username: string; displayName: string; avatarUrl?: string };
+type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean };
+type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}> };
 const AI_ID = 'nixora-ai-agent';
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -31,8 +31,21 @@ function toMessage(item: any, clientId: string, otherName: string): Message {
     text: String(item.text || ''),
     time: item.timestamp ? new Date(Number(item.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
     type: isAI ? 'ai' : item.clientId === clientId ? 'mine' : 'other',
+    reactions: Object.entries(item.reactions?.distinct || {}).map(([name, summary]: [string, any]) => ({ name, total: Number(summary.total || 0), mine: Array.isArray(summary.clientIds) && summary.clientIds.includes(clientId) })),
   };
 }
+
+function Avatar({ src, name, className = '' }: { src?: string; name: string; className?: string }) {
+  return src
+    ? <img className={'nx-avatar-image ' + className} src={src} alt={name + ' profile'} />
+    : <span className={className}>{name.trim().slice(0, 1).toUpperCase() || '?'}</span>;
+}
+
+const EMOJI_GROUPS = [
+  { label: 'Smileys', items: ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','🙂','😉','😍','🥰','😘','😎','🤔','🤗','🥳','😭','😡','🙏','🙌','👏','👍','👎','❤️','💚','🔥','🎉','✨','💯','🤝'] },
+  { label: 'People', items: ['👋','👌','✌️','🤞','🤟','🤘','💪','🫶','👀','🧠','💃','🕺','🧑‍💻','👨‍💻','👩‍💻','🧑‍🚀'] },
+  { label: 'Objects', items: ['💻','📱','⌚','📷','🎧','🎮','📌','📎','📁','📄','💡','🔔','🚀','⭐','☕','🎁'] },
+];
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -60,6 +73,12 @@ export default function App() {
   const [groqReady, setGroqReady] = useState(false);
   const [accountMenu, setAccountMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiTab, setEmojiTab] = useState(0);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
 
@@ -130,6 +149,7 @@ export default function App() {
     let messageSub: any;
     let presenceSub: any;
     let typingSub: any;
+    let reactionSub: any;
     let statusSub: any;
     setMessages([]);
     setOnlineCount(0);
@@ -165,6 +185,12 @@ export default function App() {
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
         });
         presenceSub = room.presence.subscribe(() => { void loadPresence(); });
+        reactionSub = room.messages.reactions.subscribe((event: any) => {
+          if (cancelled) return;
+          setMessages((current) => current.map((message) => message.id === event.messageSerial
+            ? { ...message, reactions: Object.entries(event.reactions?.distinct || {}).map(([name, summary]: [string, any]) => ({ name, total: Number(summary.total || 0), mine: Array.isArray(summary.clientIds) && summary.clientIds.includes(clientId) })) }
+            : message));
+        });
         typingSub = room.typing.subscribe((event: any) => {
           const current = event.currentlyTyping instanceof Set ? Array.from(event.currentlyTyping) as string[] : [];
           if (!cancelled) setTyping(current.filter((id) => id !== clientId).map((id) => id.slice(0, 18)));
@@ -200,6 +226,7 @@ export default function App() {
       messageSub?.unsubscribe?.();
       presenceSub?.unsubscribe?.();
       typingSub?.unsubscribe?.();
+      reactionSub?.unsubscribe?.();
       statusSub?.off?.();
       if (room) {
         void room.presence.leave().catch(() => undefined);
@@ -315,6 +342,74 @@ export default function App() {
     }
   };
 
+  const toggleReaction = async (message: Message, name: string) => {
+    const room = roomRef.current;
+    if (!room || !message.id) return;
+    const current = message.reactions.find((reaction) => reaction.name === name && reaction.mine);
+    try {
+      if (current) await room.messages.reactions.delete(message.id, { name });
+      else await room.messages.reactions.send(message.id, { name });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Reaction could not be sent.');
+    }
+  };
+
+  const saveAvatar = async (file?: File) => {
+    if (!file) return;
+    setProfileError('');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProfileError('कृपया JPG, PNG या WebP image चुनें।');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setProfileError('Image 8 MB से छोटी होनी चाहिए।');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      const size = 256;
+      const scale = Math.min(size / bitmap.width, size / bitmap.height);
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image editor is unavailable in this browser.');
+      context.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close();
+      let avatarUrl = canvas.toDataURL('image/jpeg', 0.78);
+      if (avatarUrl.length > 170000) avatarUrl = canvas.toDataURL('image/jpeg', 0.58);
+      if (avatarUrl.length > 180000) throw new Error('Image compress नहीं हो पाई। छोटी photo चुनें।');
+      const result = await api<{user:User}>('/api/profile', { method: 'PATCH', body: JSON.stringify({ avatarUrl }) });
+      setUser(result.user);
+      setNotice('Profile picture update हो गई।');
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Profile picture save नहीं हुई।');
+    } finally {
+      setProfileSaving(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
+  const removeAvatar = async () => {
+    setProfileSaving(true);
+    setProfileError('');
+    try {
+      const result = await api<{user:User}>('/api/profile', { method: 'PATCH', body: JSON.stringify({ avatarUrl: '' }) });
+      setUser(result.user);
+      setNotice('Profile picture remove हो गई।');
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Profile picture remove नहीं हुई।');
+    } finally { setProfileSaving(false); }
+  };
+
+  const insertEmoji = (emoji: string) => {
+    setDraft((current) => current + emoji);
+    setEmojiOpen(false);
+  };
+
   const updateDraft = (value: string) => {
     setDraft(value);
     const room = roomRef.current;
@@ -370,7 +465,7 @@ export default function App() {
         <div className="nx-chat-list">
           {chats.map((chat) => (
             <button key={chat.id} className={'nx-chat-item ' + (selectedId === chat.id ? 'active' : '')} onClick={() => { setSelectedId(chat.id); setDrawerOpen(false); setAccountMenu(false); }}>
-              <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : chat.title.slice(0, 1).toUpperCase()}</span>
+              <span className={'nx-chat-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={19}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}</span>
               <span className="nx-chat-info"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI' : '@' + chat.username}</small></span>
               {chat.kind === 'dm' && chat.agentEnabled && <span className="nx-mini-ai" title="AI auto-reply on"><Zap size={12}/></span>}
             </button>
@@ -388,9 +483,9 @@ export default function App() {
         </div>
         <div className="nx-sidebar-bottom">
           <button className="nx-account" onClick={() => setAccountMenu(!accountMenu)}>
-            <span className="nx-user-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
+            <span className="nx-user-avatar"><Avatar src={user.avatarUrl} name={user.displayName}/></span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
           </button>
-          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
+          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => { setProfileOpen(true); setAccountMenu(false); setProfileError(''); }}><Camera size={15}/> Edit profile picture</button><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
         </div>
       </aside>
 
@@ -416,7 +511,7 @@ export default function App() {
           {selectedChat ? (
             <>
               <div className="nx-conversation-head">
-                <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : selectedChat.title.slice(0, 1).toUpperCase()}</span>
+                <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
                 <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
                 <div className="nx-head-actions">
                   {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
@@ -428,10 +523,17 @@ export default function App() {
                 {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
                 {messages.map((message) => (
                   <div key={message.id} className={'nx-message-row ' + (message.type === 'mine' ? 'mine' : '')}>
-                    {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : selectedChat.title.slice(0, 1).toUpperCase()}</span>}
+                    {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>}
                     <div className="nx-message-body">
                       <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
                       <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>
+                      <div className="nx-message-actions">
+                        <div className="nx-quick-reactions">
+                          {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => void toggleReaction(message, emoji)}>{emoji}</button>)}
+                          <button type="button" aria-label="More reactions" onClick={() => { setEmojiOpen(false); setNotice('Message reaction: quick reactions में से चुनें।'); }}>＋</button>
+                        </div>
+                      </div>
+                      {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
                       {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
                     </div>
                   </div>
@@ -439,7 +541,12 @@ export default function App() {
               </div>
               {notice && <div className="nx-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
               <div className="nx-composer">
+                {emojiOpen && <div className="nx-emoji-picker">
+                  <div className="nx-emoji-tabs">{EMOJI_GROUPS.map((group,index)=><button key={group.label} className={emojiTab===index?'active':''} onClick={()=>setEmojiTab(index)}>{group.label}</button>)}</div>
+                  <div className="nx-emoji-grid">{EMOJI_GROUPS[emojiTab].items.map((emoji)=><button key={emoji} onClick={()=>insertEmoji(emoji)}>{emoji}</button>)}</div>
+                </div>}
                 <div className="nx-compose-box">
+                  <button type="button" className="nx-emoji-trigger" aria-label="Open emoji picker" onClick={()=>setEmojiOpen((open)=>!open)}><Smile size={20}/></button>
                   <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
                   <button className="nx-send" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={17}/></button>
                 </div>
@@ -448,7 +555,20 @@ export default function App() {
             </>
           ) : <div className="nx-no-chat"><MessageCircle size={38}/><b>अपनी चैट चुनें</b><p>नई निजी चैट शुरू करने के लिए username खोजें।</p></div>}
         </section>
-        <footer className="nx-footer"><span><i className={'nx-dot ' + (storageReady ? 'online' : '')}/> Database {storageReady ? 'Connected' : 'Checking'}</span><span><i className={'nx-dot ' + (groqReady ? 'online purple' : '')}/> Groq AI {groqReady ? 'Ready' : 'Not configured'}</span><span>Messages stored by Ably Chat</span></footer>
+        {profileOpen && <div className="nx-modal-backdrop" role="presentation" onClick={(event)=>{if(event.target===event.currentTarget)setProfileOpen(false);}}>
+        <section className="nx-profile-modal" role="dialog" aria-modal="true" aria-labelledby="nx-profile-title">
+          <button className="nx-modal-close" onClick={()=>setProfileOpen(false)} aria-label="Close profile settings"><X size={18}/></button>
+          <h2 id="nx-profile-title">Profile picture</h2>
+          <p>आपकी फोटो आपकी account identity और private chats में दिखाई देगी।</p>
+          <div className="nx-profile-preview"><span className="nx-user-avatar large"><Avatar src={user.avatarUrl} name={user.displayName}/></span><div><b>{user.displayName}</b><small>@{user.username}</small></div></div>
+          <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event)=>void saveAvatar(event.target.files?.[0])}/>
+          <button className="nx-primary" disabled={profileSaving} onClick={()=>avatarInputRef.current?.click()}><Camera size={16}/>{profileSaving?'Saving…':'Upload from gallery'}</button>
+          {user.avatarUrl && <button className="nx-secondary" disabled={profileSaving} onClick={()=>void removeAvatar()}>Remove profile picture</button>}
+          {profileError && <div className="nx-profile-error">{profileError}</div>}
+          <small className="nx-profile-hint">JPG, PNG या WebP · अधिकतम 8 MB input · फोटो सुरक्षित रूप से 256px में compress होगी।</small>
+        </section>
+      </div>}
+      <footer className="nx-footer"><span><i className={'nx-dot ' + (storageReady ? 'online' : '')}/> Database {storageReady ? 'Connected' : 'Checking'}</span><span><i className={'nx-dot ' + (groqReady ? 'online purple' : '')}/> Groq AI {groqReady ? 'Ready' : 'Not configured'}</span><span>Messages stored by Ably Chat</span></footer>
       </main>
     </div>
   );
