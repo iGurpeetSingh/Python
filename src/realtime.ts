@@ -13,3 +13,7 @@ export const pubsubClient = createClient({
   },
 });
 export const chatClient = createChatClient(pubsubClient);
+
+export function getRtcSignalChannel(chatId: string) {
+  return pubsubClient.channels.get('nixora:rtc:' + chatId);
+}
