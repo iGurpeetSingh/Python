@@ -52,7 +52,8 @@ jobs:
           assert.equal(values['x-frame-options'], 'DENY');
           assert.equal(values['x-content-type-options'], 'nosniff');
           assert.equal(values['referrer-policy'], 'strict-origin-when-cross-origin');
-          assert.ok(values['permissions-policy']?.includes('camera=()'));
+          assert.ok(values['permissions-policy']?.includes('camera=(self)'));
+          assert.ok(values['permissions-policy']?.includes('microphone=(self)'));
           const auth = fs.readFileSync('api/_lib/auth.ts', 'utf8');
           assert.match(auth, /HttpOnly; SameSite=Lax; Path=\/; Max-Age=/);
           const health = fs.readFileSync('api/health.ts', 'utf8');
