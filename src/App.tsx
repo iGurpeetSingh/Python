@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, MoreHorizontal, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
@@ -105,6 +105,7 @@ export default function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -806,13 +807,21 @@ export default function App() {
           <span><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
         </div>
         <div className="nx-appbar-actions">
-          <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}>
+          <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); setMobileActionsOpen(false); }}>
             <Avatar src={user.avatarUrl} name={user.displayName}/>
           </button>
-          {canManageRules && <button className={'nx-icon-button ' + (settingsOpen ? 'active' : '')} type="button" aria-label="Personal AI settings" title="Personal AI settings" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/></button>}
-          <button className="nx-icon-button" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
-          <button className={'nx-icon-button ' + (notificationStatus === 'on' ? 'active' : '')} type="button" aria-label="Toggle notifications" title={notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'} onClick={togglePushNotifications} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={19}/></button>
-          <button className="nx-icon-button nx-logout-button" type="button" aria-label="Log out" title="Log out" onClick={() => void logout()}><LogOut size={18}/></button>
+          {canManageRules && <button className={'nx-icon-button nx-desktop-action ' + (settingsOpen ? 'active' : '')} type="button" aria-label="Personal AI settings" title="Personal AI settings" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/></button>}
+          <button className="nx-icon-button nx-desktop-action" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
+          <button className="nx-icon-button nx-mobile-theme" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
+          <button className={'nx-icon-button nx-desktop-action ' + (notificationStatus === 'on' ? 'active' : '')} type="button" aria-label="Toggle notifications" title={notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'} onClick={togglePushNotifications} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={19}/></button>
+          <button className="nx-icon-button nx-desktop-action nx-logout-button" type="button" aria-label="Log out" title="Log out" onClick={() => void logout()}><LogOut size={18}/></button>
+          <button className="nx-icon-button nx-mobile-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
+          {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
+            {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
+            <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
+            <button type="button" role="menuitem" onClick={() => { setTheme((current) => current === 'dark' ? 'lavender' : 'dark'); setMobileActionsOpen(false); }}><Palette size={17}/>{theme === 'lavender' ? 'Dark theme' : 'Light theme'}</button>
+            <button type="button" role="menuitem" onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/> Log out</button>
+          </div>}
         </div>
       </header>
 
