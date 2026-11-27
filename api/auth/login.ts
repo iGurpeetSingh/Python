@@ -1,18 +1,38 @@
 import { getJson } from '../_lib/store.js';
 import { publicUser, setSession, verifyPassword, User } from '../_lib/auth.js';
+import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../_lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (!checkBodySize(req, res, 4096) || !isPlainObject(req.body)) {
+    if (!res.headersSent) res.status(400).json({ error: 'Invalid login request.' });
+    return;
+  }
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!/^[a-z0-9_]{3,20}$/.test(username) || password.length < 1 || password.length > 128) {
+    return res.status(400).json({ error: 'Enter a valid username and password.' });
+  }
+
   try {
-    const username = String(req.body?.username || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-    const index = await getJson<{id:string}>('username:' + username);
+    if (!await enforceRateLimit(req, res, { scope: 'login-ip', limit: 60, windowSeconds: 900 })) return;
+    if (!await enforceRateLimit(req, res, { scope: 'login-failed', identity: username, limit: 5, windowSeconds: 900 })) return;
+
+    const index = await getJson<{ id: string }>('username:' + username);
     const user = index ? await getJson<User>('user:' + index.id) : null;
-    if (!user) return res.status(401).json({ error: 'Username or password is incorrect.' });
-    const split = user.passwordHash.indexOf(':');
-    if (split < 1 || !verifyPassword(password, user.passwordHash.slice(0, split), user.passwordHash.slice(split + 1))) {
+    const split = user?.passwordHash.indexOf(':') ?? -1;
+    const valid = Boolean(
+      user &&
+      split > 0 &&
+      verifyPassword(password, user.passwordHash.slice(0, split), user.passwordHash.slice(split + 1)),
+    );
+    if (!user || !valid) {
       return res.status(401).json({ error: 'Username or password is incorrect.' });
     }
+
+    await clearRateLimit(req, 'login-failed', username).catch((error) => {
+      console.error('Login rate-limit reset failed:', error);
+    });
     setSession(res, user.id);
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({ user: publicUser(user) });
