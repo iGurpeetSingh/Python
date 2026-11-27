@@ -1,0 +1,77 @@
+name: Nixora Security and Build Checks
+
+on:
+  pull_request:
+    paths:
+      - "api/**"
+      - "src/**"
+      - "vercel.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".env.example"
+      - ".github/workflows/nixora-security.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "api/**"
+      - "src/**"
+      - "vercel.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".env.example"
+      - ".github/workflows/nixora-security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-static-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install exact locked dependencies
+        run: npm ci
+      - name: TypeScript and Vite production build
+        run: npm run build
+      - name: Verify security configuration
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const config = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
+          const headers = config.headers?.flatMap((entry) => entry.headers || []) || [];
+          const values = Object.fromEntries(headers.map((h) => [h.key.toLowerCase(), h.value]));
+          assert.ok(values['content-security-policy']?.includes("frame-ancestors 'none'"));
+          assert.ok(values['content-security-policy']?.includes('wss://*.ably-realtime.com'));
+          assert.ok(values['content-security-policy']?.includes('wss://*.ably.net'));
+          assert.ok(values['content-security-policy']?.includes('https://internet-up.ably-realtime.com'));
+          assert.equal(values['x-frame-options'], 'DENY');
+          assert.equal(values['x-content-type-options'], 'nosniff');
+          assert.equal(values['referrer-policy'], 'strict-origin-when-cross-origin');
+          assert.ok(values['permissions-policy']?.includes('camera=()'));
+          const auth = fs.readFileSync('api/_lib/auth.ts', 'utf8');
+          assert.match(auth, /HttpOnly; SameSite=Lax; Path=\/; Max-Age=/);
+          const health = fs.readFileSync('api/health.ts', 'utf8');
+          assert.match(health, /json\(\{ ok: true \}\)/);
+          const owner = fs.readFileSync('api/_lib/owner.ts', 'utf8');
+          assert.match(owner, /NIXORA_OWNER_USER_ID/);
+          const agent = fs.readFileSync('api/agent/reply.ts', 'utf8');
+          assert.match(agent, /personal-ai-minute/);
+          assert.match(agent, /personal-ai-day/);
+          assert.match(agent, /personal-ai-rules/);
+          const profile = fs.readFileSync('api/profile.ts', 'utf8');
+          assert.match(profile, /personal-ai-rules/);
+          assert.match(profile, /isNixoraOwner/);
+          const frontendFiles = fs.readdirSync('src', { recursive: true })
+            .filter((file) => /\.(js|jsx|ts|tsx)$/.test(file))
+            .map((file) => fs.readFileSync('src/' + file, 'utf8')).join('\n');
+          for (const secretName of ['GROQ_API_KEY', 'ABLY_API_KEY', 'UPSTASH_REDIS_REST_TOKEN', 'VAPID_PRIVATE_KEY']) {
+            assert.equal(frontendFiles.includes(secretName), false, 'Server secret name leaked into frontend source: ' + secretName);
+          }
+          console.log('Security static checks passed: headers, HttpOnly cookie, health response, owner-only rules, per-user quotas, no server secret names in frontend source.');
+          NODE
