@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, Bot, Camera, CheckCheck, ChevronDown, LogOut, Menu, MessageCircle, Palette, Plus, Search, Send, Settings, ShieldCheck, Smile, UserPlus, X, Zap } from 'lucide-react';
+import { Bell, Bot, Camera, CameraOff, CheckCheck, ChevronDown, Download, ImagePlus, LogOut, Menu, MessageCircle, Mic, MicOff, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
+import { usePeerCall } from './usePeerCall';
 
 type User = { id: string; username: string; displayName: string; avatarUrl?: string };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean };
-type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}> };
+type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 const AI_ID = 'nixora-ai-agent';
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -23,14 +24,24 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function toMessage(item: any, clientId: string, otherName: string): Message {
+function toMessage(item: any, clientId: string, otherName: string, chatId: string): Message {
   const isAI = item.clientId === AI_ID || item.metadata?.agent === true;
+  const attachmentMeta = item.metadata?.attachment;
+  const attachmentId = typeof attachmentMeta?.id === 'string' ? attachmentMeta.id : '';
+  const attachment = attachmentId ? {
+    id: attachmentId,
+    mimeType: String(attachmentMeta.mimeType || 'image/webp'),
+    fileName: String(attachmentMeta.fileName || 'nixora-image.webp'),
+    bytes: Number(attachmentMeta.bytes || 0),
+    url: '/api/attachments?chatId=' + encodeURIComponent(chatId) + '&id=' + encodeURIComponent(attachmentId),
+  } : undefined;
   return {
     id: String(item.serial || item.id || ''),
     sender: isAI ? 'Nixora AI' : item.clientId === clientId ? 'You' : otherName,
     text: String(item.text || ''),
     time: item.timestamp ? new Date(Number(item.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
     type: isAI ? 'ai' : item.clientId === clientId ? 'mine' : 'other',
+    attachment,
     reactions: Object.entries(item.reactions?.distinct || {}).map(([name, summary]: [string, any]) => ({ name, total: Number(summary.total || 0), mine: Array.isArray(summary.clientIds) && summary.clientIds.includes(clientId) })),
   };
 }
@@ -103,6 +114,12 @@ export default function App() {
   const [rulesSaving, setRulesSaving] = useState(false);
   const [rulesError, setRulesError] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imagePreview, setImagePreview] = useState<{url:string;fileName:string} | null>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef('');
 
@@ -112,6 +129,23 @@ export default function App() {
 
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
+  const peerCall = usePeerCall({
+    chatId: selectedChat?.kind === 'dm' ? selectedChat.id : '',
+    myUserId: user?.id || '',
+    remoteUserId: selectedChat?.kind === 'dm' ? selectedChat.userId || '' : '',
+    enabled: Boolean(user && selectedChat?.kind === 'dm' && selectedChat.userId),
+  });
+
+  useEffect(() => {
+    if (localVideoRef.current) localVideoRef.current.srcObject = peerCall.localStream;
+  }, [peerCall.localStream]);
+  useEffect(() => {
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = peerCall.mode === 'video' ? peerCall.remoteStream : null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = peerCall.mode === 'voice' ? peerCall.remoteStream : null;
+  }, [peerCall.mode, peerCall.remoteStream]);
+  useEffect(() => {
+    if (peerCall.error) setNotice(peerCall.error);
+  }, [peerCall.error]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -259,7 +293,7 @@ export default function App() {
         messageSub = room.messages.subscribe((event: any) => {
           if (event.type && event.type !== ChatMessageEventType.Created) return;
           if (!event.message) return;
-          const item = toMessage(event.message, clientId, otherName);
+          const item = toMessage(event.message, clientId, otherName, selectedId);
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
         });
@@ -282,7 +316,7 @@ export default function App() {
         if (cancelled) return;
         const history = await messageSub.historyBeforeSubscribe({ limit: 50 });
         if (!cancelled) {
-          const previous = history.items.slice().reverse().map((item: any) => toMessage(item, clientId, otherName));
+          const previous = history.items.slice().reverse().map((item: any) => toMessage(item, clientId, otherName, selectedId));
           setMessages((current) => {
             const merged = [...previous, ...current];
             return merged.filter((message, index) => merged.findIndex((candidate) => candidate.id === message.id) === index);
@@ -509,6 +543,54 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : 'Message could not be sent.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendImage = async (file?: File) => {
+    if (!file || !selectedChat || selectedChat.kind !== 'dm') return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setNotice('कृपया JPG, PNG या WebP image चुनें।');
+      return;
+    }
+    if (connection !== 'Connected' || !roomRef.current || uploadingImage) return;
+    setUploadingImage(true);
+    setNotice('Image compress और upload हो रही है…');
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image को compress नहीं किया जा सका।');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const encode = (quality: number) => new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Image compression failed.')), 'image/webp', quality);
+      });
+      let compressed = await encode(0.82);
+      if (compressed.size > 2 * 1024 * 1024) compressed = await encode(0.66);
+      if (compressed.size > 2 * 1024 * 1024) throw new Error('Image 2 MB से छोटी होनी चाहिए। दूसरी image चुनें।');
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Image पढ़ी नहीं जा सकी।'));
+        reader.readAsDataURL(compressed);
+      });
+      const uploaded = await api<{ attachment: { id:string; mimeType:string; fileName:string; bytes:number } }>('/api/attachments', {
+        method: 'POST',
+        body: JSON.stringify({ chatId: selectedChat.id, dataUrl, fileName: file.name || 'image.webp' }),
+      });
+      await roomRef.current.messages.send({
+        text: '📷 Photo',
+        metadata: { senderName: user?.displayName || 'User', attachment: uploaded.attachment },
+      });
+      setNotice('Image sent successfully.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Image send नहीं हो पाई।');
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
     }
   };
 
@@ -752,6 +834,10 @@ export default function App() {
                 <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={23}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
                 <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
                 <div className="nx-head-actions">
+                  {selectedChat.kind === 'dm' && <div className="nx-call-actions">
+                    <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={16}/></button>
+                    <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={16}/></button>
+                  </div>}
                   {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
                   <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
                 </div>
@@ -764,7 +850,13 @@ export default function App() {
                     {message.type !== 'mine' && <span className={'nx-message-avatar ' + (message.type === 'ai' ? 'ai' : '')}>{message.type === 'ai' ? <Bot size={15}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>}
                     <div className="nx-message-body">
                       <div className="nx-message-meta">{message.sender} <span>{message.time}</span></div>
-                      <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>
+                      {message.attachment && <div className="nx-attachment-card">
+                        <button type="button" className="nx-attachment-image" onClick={() => setImagePreview({ url: message.attachment!.url, fileName: message.attachment!.fileName })} aria-label="Open image preview">
+                          <img src={message.attachment.url} alt={message.attachment.fileName} loading="lazy"/>
+                        </button>
+                        <div className="nx-attachment-meta"><span>{message.attachment.fileName}</span><a href={message.attachment.url} download={message.attachment.fileName || 'nixora-image.webp'} aria-label="Download image"><Download size={15}/> Download</a></div>
+                      </div>}
+                      {message.text && !message.attachment && <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>}
                       {message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
                         <button
                           className="nx-react-trigger"
@@ -794,6 +886,10 @@ export default function App() {
                   <div className="nx-emoji-grid">{EMOJI_GROUPS[emojiTab].items.map((emoji)=><button key={emoji} onClick={()=>insertEmoji(emoji)}>{emoji}</button>)}</div>
                 </div>}
                 <div className="nx-compose-box">
+                  {selectedChat.kind === 'dm' && <>
+                    <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void sendImage(event.target.files?.[0])}/>
+                    <button type="button" className="nx-attach-trigger" aria-label="Attach image" title="Attach image" disabled={uploadingImage || connection !== 'Connected'} onClick={() => imageInputRef.current?.click()}><ImagePlus size={19}/></button>
+                  </>}
                   <button type="button" className="nx-emoji-trigger" aria-label="Open emoji picker" onClick={()=>setEmojiOpen((open)=>!open)}><Smile size={20}/></button>
                   <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
                   <button className="nx-send" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={17}/></button>
@@ -814,6 +910,37 @@ export default function App() {
           {user.avatarUrl && <button className="nx-secondary" disabled={profileSaving} onClick={()=>void removeAvatar()}>Remove profile picture</button>}
           {profileError && <div className="nx-profile-error">{profileError}</div>}
           <small className="nx-profile-hint">JPG, PNG या WebP · अधिकतम 8 MB input · फोटो सुरक्षित रूप से 256px में compress होगी।</small>
+        </section>
+      </div>}
+      {imagePreview && <div className="nx-image-preview-backdrop" role="presentation" onClick={() => setImagePreview(null)}>
+        <section className="nx-image-preview" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(event) => event.stopPropagation()}>
+          <button type="button" className="nx-image-preview-close" aria-label="Close image preview" onClick={() => setImagePreview(null)}><X size={20}/></button>
+          <img src={imagePreview.url} alt={imagePreview.fileName}/>
+          <a href={imagePreview.url} download={imagePreview.fileName || 'nixora-image.webp'}><Download size={16}/> Download image</a>
+        </section>
+      </div>}
+      {peerCall.status !== 'idle' && <div className="nx-call-backdrop" role="presentation">
+        <section className="nx-call-panel" role="dialog" aria-modal="true" aria-label={peerCall.mode === 'video' ? 'Video call' : 'Voice call'}>
+          <div className="nx-call-heading"><span>{peerCall.status === 'ringing' ? 'Incoming call' : peerCall.mode === 'video' ? 'Video call' : 'Voice call'}</span><b>{selectedChat?.title || 'Contact'}</b><small>{peerCall.status === 'active' ? 'Connected' : peerCall.status === 'ringing' ? 'is calling you…' : peerCall.status === 'calling' ? 'Calling…' : 'Connecting…'}</small></div>
+          <div className={'nx-call-stage ' + (peerCall.mode === 'voice' ? 'voice' : '')}>
+            {peerCall.mode === 'video' && <video ref={remoteVideoRef} className="nx-call-remote-video" autoPlay playsInline/>}
+            {peerCall.mode === 'voice' && <div className="nx-call-avatar"><MessageCircle size={32}/></div>}
+            {peerCall.mode === 'video' && !peerCall.remoteStream && <div className="nx-call-waiting">Waiting for video…</div>}
+            {peerCall.mode === 'video' && peerCall.localStream && <video ref={localVideoRef} className="nx-call-local-video" autoPlay muted playsInline/>}
+            {peerCall.mode === 'voice' && <audio ref={remoteAudioRef} autoPlay/>}
+          </div>
+          {peerCall.error && <div className="nx-call-error" role="alert">{peerCall.error}</div>}
+          <div className="nx-call-controls">
+            {peerCall.status === 'ringing' ? <>
+              <button type="button" className="nx-call-decline" onClick={() => void peerCall.rejectCall()}><PhoneOff size={18}/> Decline</button>
+              <button type="button" className="nx-call-accept" onClick={() => void peerCall.acceptCall()}><Phone size={18}/> Accept</button>
+            </> : <>
+              <button type="button" className={peerCall.muted ? 'active' : ''} onClick={peerCall.toggleMute}><span>{peerCall.muted ? <MicOff size={18}/> : <Mic size={18}/>}</span>{peerCall.muted ? 'Unmute' : 'Mute'}</button>
+              {peerCall.mode === 'video' && <button type="button" className={!peerCall.cameraOn ? 'active' : ''} onClick={peerCall.toggleCamera}><span>{peerCall.cameraOn ? <Video size={18}/> : <VideoOff size={18}/>}</span>{peerCall.cameraOn ? 'Camera off' : 'Camera on'}</button>}
+              {peerCall.mode === 'video' && <button type="button" onClick={() => void peerCall.switchCamera()}><span><RefreshCw size={18}/></span>Switch</button>}
+              <button type="button" className="nx-call-decline" onClick={() => void peerCall.endCall()}><PhoneOff size={18}/> End call</button>
+            </>}
+          </div>
         </section>
       </div>}
       <footer className="nx-footer"><span><i className={'nx-dot ' + (storageReady ? 'online' : '')}/> Database {storageReady ? 'Connected' : 'Checking'}</span><span><i className={'nx-dot ' + (groqReady ? 'online purple' : '')}/> Groq AI {groqReady ? 'Ready' : 'Not configured'}</span><span>Messages stored by Ably Chat</span></footer>
