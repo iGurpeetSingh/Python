@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "android/nixora/**"
+      - "android/settings.gradle"
       - ".github/workflows/nixora-android-apk.yml"
 
 permissions:
