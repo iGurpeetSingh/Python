@@ -2283,3 +2283,29 @@
 }
 .nixora-app.nx-theme-lavender .nx-mobile-actions-menu button { color: #514363; }
 .nixora-app.nx-theme-lavender .nx-mobile-actions-menu button:hover { background: #f2ecfa; color: #7451a8; }
+
+.nx-signout-action {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 13px;
+  border: 1px solid rgba(248, 113, 113, .28);
+  border-radius: 11px;
+  background: rgba(127, 29, 29, .12);
+  color: #fca5a5;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.nx-signout-action:hover { background: rgba(127, 29, 29, .22); border-color: rgba(248, 113, 113, .5); }
+.nx-signout-action:disabled { opacity: .55; cursor: wait; }
+.nixora-app.nx-theme-lavender .nx-signout-action {
+  border-color: #f1d5dc;
+  background: #fff5f6;
+  color: #bd4c65;
+}
+.nixora-app.nx-theme-lavender .nx-signout-action:hover { background: #ffecef; }
