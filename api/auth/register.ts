@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { addToSet, redis, setJson } from '../_lib/store.js';
 import { hashPassword, publicUser, setSession, User } from '../_lib/auth.js';
+import { isNixoraOwner } from '../_lib/owner.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -20,8 +21,11 @@ export default async function handler(req: any, res: any) {
     const pass = hashPassword(password);
     const user: User = { id, username, displayName: displayName || username, passwordHash: pass.salt + ':' + pass.hash, createdAt: Date.now() };
     await setJson('user:' + id, user);
-    await addToSet('user:' + id + ':chats', 'agent:' + id);
-    await setJson('agent:' + id, { id: 'agent:' + id, kind: 'agent', title: 'My AI Agent', members: [id], createdAt: Date.now(), agentEnabled: true });
+    // Personal AI Agent is provisioned only for the configured owner account.
+    if (isNixoraOwner(id)) {
+      await addToSet('user:' + id + ':chats', 'agent:' + id);
+      await setJson('agent:' + id, { id: 'agent:' + id, kind: 'agent', title: 'My AI Agent', members: [id], createdAt: Date.now(), agentEnabled: true });
+    }
 
     setSession(res, id);
     res.setHeader('Cache-Control', 'no-store');
