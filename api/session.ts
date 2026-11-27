@@ -1,6 +1,9 @@
 import { currentUser, publicUser } from './_lib/auth.js';
+import { enforceRateLimit } from './_lib/security.js';
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+  if (!await enforceRateLimit(req, res, { scope: 'session-ip', limit: 120, windowSeconds: 60 })) return;
   try {
     const user = await currentUser(req);
     res.setHeader('Cache-Control', 'no-store');
