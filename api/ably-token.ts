@@ -31,7 +31,7 @@ export default async function handler(req: any, res: any) {
     const capability: Record<string, string[]> = {};
     capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     for (const id of ids) {
-      if (/^[a-f0-9]{32}$/.test(id)) capability['nixora:dm:' + id] = ['publish', 'subscribe', 'presence', 'history'];
+      if (/^[a-f0-9]{32}$/.test(id)) capability['nixora:dm:' + id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     }
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
