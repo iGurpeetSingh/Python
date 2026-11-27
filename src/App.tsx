@@ -37,7 +37,7 @@ function toMessage(item: any, clientId: string, otherName: string, chatId: strin
   } : undefined;
   return {
     id: String(item.serial || item.id || ''),
-    sender: isAI ? 'Nixora AI' : item.clientId === clientId ? 'You' : otherName,
+    sender: isAI ? String(item.metadata?.senderName || 'Nixora AI') : item.clientId === clientId ? 'You' : otherName,
     text: String(item.text || ''),
     time: item.timestamp ? new Date(Number(item.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
     type: isAI ? 'ai' : item.clientId === clientId ? 'mine' : 'other',
