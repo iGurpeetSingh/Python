@@ -3,6 +3,7 @@ import { createRealtimeClient } from '@ably/pubsub-server';
 import { currentUser } from '../_lib/auth.js';
 import { redis } from '../_lib/store.js';
 import { sendPushToUser } from '../_lib/push.js';
+import { isNixoraOwner } from '../_lib/owner.js';
 
 export const config = { maxDuration: 10 };
 
@@ -53,6 +54,7 @@ export default async function handler(req: any, res: any) {
     return res.status(503).json({ error: 'Account authentication is temporarily unavailable.' });
   }
   if (!user) return res.status(401).json({ error: 'Please log in again.' });
+  if (!isNixoraOwner(user.id)) return res.status(403).json({ error: 'Personal AI Agent is available only to the owner account.' });
 
   const serial = String(req.body?.serial || '').trim();
   if (!serial || serial.length > 256) return res.status(400).json({ error: 'Invalid message reference.' });
