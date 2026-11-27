@@ -100,7 +100,23 @@ async function answerWithGroq(
     body: JSON.stringify({
       model: 'openai/gpt-oss-120b',
       messages: [{ role: 'system', content: system }, ...context, { role: 'user', content: text }],
-      response_format: { type: 'json_object' },
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'guri_auto_reply_decision',
+          strict: true,
+          schema: {
+            type: 'object',
+            properties: {
+              reply: { type: 'string' },
+              urgency: { type: 'string', enum: ['normal', 'urgent'] },
+              action: { type: 'string', enum: ['continue', 'pause'] },
+            },
+            required: ['reply', 'urgency', 'action'],
+            additionalProperties: false,
+          },
+        },
+      },
       max_completion_tokens: 450,
       temperature: 0.75,
     }),
@@ -237,7 +253,8 @@ export default async function handler(req: any, res: any) {
 
           const context = history.items
             .filter((message: any) => message.serial !== serial)
-            .slice(-12)
+            .slice(0, 12)
+            .reverse()
             .map((message: any) => ({
               role: message.clientId === AI_ID ? 'assistant' : 'user',
               content: String(message.text || '').slice(0, 1200),
