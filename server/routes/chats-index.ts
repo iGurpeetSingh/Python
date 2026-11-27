@@ -47,7 +47,10 @@ export default async function handler(req: any, res: any) {
         const other = otherId ? await getJson<User>('user:' + otherId) : null;
         if (other) chats.push({
           id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '',
-          agentEnabled: convo.agentEnabled !== false, lastMessage: convo.lastMessage || '',
+          agentEnabled: typeof convo.agentEnabledByUser?.[me.id] === 'boolean'
+            ? convo.agentEnabledByUser[me.id]
+            : convo.agentEnabled !== false,
+          lastMessage: convo.lastMessage || '',
         });
       }
       chats.sort((a, b) => a.kind === 'agent' ? -1 : b.kind === 'agent' ? 1 : 0);
@@ -64,7 +67,8 @@ export default async function handler(req: any, res: any) {
 
       const id = createHash('sha256').update([me.id, other.id].sort().join(':')).digest('hex').slice(0, 32);
       const record = await getJson<any>('chat:' + id) || {
-        id, kind: 'dm', members: [me.id, other.id], createdAt: Date.now(), agentEnabled: true, lastMessage: '',
+        id, kind: 'dm', members: [me.id, other.id], createdAt: Date.now(), agentEnabled: true,
+        agentEnabledByUser: { [me.id]: true, [other.id]: true }, lastMessage: '',
       };
       if (!Array.isArray(record.members) || !record.members.includes(me.id) || !record.members.includes(other.id)) {
         return res.status(409).json({ error: 'Chat membership validation failed.' });

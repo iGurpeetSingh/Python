@@ -24,7 +24,15 @@ export default async function handler(req: any, res: any) {
     if (!chat || !Array.isArray(chat.members) || !chat.members.includes(user.id)) {
       return res.status(404).json({ error: 'Chat not found.' });
     }
-    chat.agentEnabled = enabled;
+    const settings = chat.agentEnabledByUser && typeof chat.agentEnabledByUser === 'object' && !Array.isArray(chat.agentEnabledByUser)
+      ? { ...chat.agentEnabledByUser }
+      : {};
+    const legacyValue = chat.agentEnabled !== false;
+    for (const memberId of chat.members) {
+      if (typeof settings[memberId] !== 'boolean') settings[memberId] = legacyValue;
+    }
+    settings[user.id] = enabled;
+    chat.agentEnabledByUser = settings;
     chat.updatedAt = Date.now();
     await setJson('chat:' + chatId, chat);
     return res.status(200).json({ chatId, enabled });

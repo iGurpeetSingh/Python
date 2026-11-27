@@ -100,6 +100,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [profileName, setProfileName] = useState('');
   const [profileError, setProfileError] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTab, setEmojiTab] = useState(0);
@@ -130,11 +131,11 @@ export default function App() {
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
   const peerCall = usePeerCall({
-    chatId: selectedChat?.kind === 'dm' ? selectedChat.id : '',
+    chatTargets: chats.filter((chat) => chat.kind === 'dm' && chat.userId).map((chat) => ({ chatId: chat.id, userId: chat.userId || '' })),
+    selectedChatId: selectedChat?.kind === 'dm' ? selectedChat.id : '',
     myUserId: user?.id || '',
-    remoteUserId: selectedChat?.kind === 'dm' ? selectedChat.userId || '' : '',
-    enabled: Boolean(user && selectedChat?.kind === 'dm' && selectedChat.userId),
   });
+  const callChat = chats.find((chat) => chat.id === peerCall.chatId);
 
   useEffect(() => {
     if (localVideoRef.current) localVideoRef.current.srcObject = peerCall.localStream;
@@ -606,6 +607,30 @@ export default function App() {
     }
   };
 
+  const saveProfileName = async () => {
+    const nextName = profileName.trim();
+    if (!nextName || nextName.length > 32) {
+      setProfileError('नाम 1 से 32 characters के बीच होना चाहिए।');
+      return;
+    }
+    if (nextName === user?.displayName) return;
+    setProfileSaving(true);
+    setProfileError('');
+    try {
+      const result = await api<{ user: User }>('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ displayName: nextName }),
+      });
+      setUser(result.user);
+      setProfileName(result.user.displayName);
+      setNotice('Profile name update हो गया।');
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Profile name save नहीं हुआ।');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
   const saveAvatar = async (file?: File) => {
     if (!file) return;
     setProfileError('');
@@ -755,7 +780,7 @@ export default function App() {
           <button className="nx-account" onClick={() => setAccountMenu(!accountMenu)}>
             <span className="nx-user-avatar"><Avatar src={user.avatarUrl} name={user.displayName}/></span><span className="nx-account-info"><b>{user.displayName}</b><small>@{user.username}</small></span><ChevronDown size={16}/>
           </button>
-          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => { setProfileOpen(true); setAccountMenu(false); setProfileError(''); }}><Camera size={15}/> Edit profile picture</button><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
+          {accountMenu && <div className="nx-account-menu"><div><b>{user.displayName}</b><small>@{user.username}</small></div><button onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setAccountMenu(false); setProfileError(''); }}><Camera size={15}/> Edit profile picture</button><button onClick={() => void logout()}><LogOut size={15}/> Logout</button></div>}
         </div>
       </aside>
 
@@ -842,7 +867,7 @@ export default function App() {
                   <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
                 </div>
               </div>
-              <div className="nx-room-notice"><span className="nx-dot online" /> {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply: दूसरा व्यक्ति offline होने पर</span>}</div>
+              <div className="nx-room-notice"><span className="nx-dot online" /> {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply: हर incoming message पर</span>}</div>
               <div className="nx-message-scroll">
                 {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
                 {messages.map((message) => (
@@ -902,11 +927,15 @@ export default function App() {
         {profileOpen && <div className="nx-modal-backdrop" role="presentation" onClick={(event)=>{if(event.target===event.currentTarget)setProfileOpen(false);}}>
         <section className="nx-profile-modal" role="dialog" aria-modal="true" aria-labelledby="nx-profile-title">
           <button className="nx-modal-close" onClick={()=>setProfileOpen(false)} aria-label="Close profile settings"><X size={18}/></button>
-          <h2 id="nx-profile-title">Profile picture</h2>
-          <p>आपकी फोटो आपकी account identity और private chats में दिखाई देगी।</p>
+          <h2 id="nx-profile-title">Edit profile</h2>
+          <p>आपका नाम और profile photo दूसरे users की private chats में भी दिखाई देंगे।</p>
           <div className="nx-profile-preview"><span className="nx-user-avatar large"><Avatar src={user.avatarUrl} name={user.displayName}/></span><div><b>{user.displayName}</b><small>@{user.username}</small></div></div>
+          <label className="nx-profile-field">Display name
+            <input value={profileName} maxLength={32} onChange={(event) => setProfileName(event.target.value)} placeholder="अपना नाम लिखें"/>
+          </label>
+          <button className="nx-primary" disabled={profileSaving || !profileName.trim() || profileName.trim() === user.displayName} onClick={() => void saveProfileName()}>Save name</button>
           <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event)=>void saveAvatar(event.target.files?.[0])}/>
-          <button className="nx-primary" disabled={profileSaving} onClick={()=>avatarInputRef.current?.click()}><Camera size={16}/>{profileSaving?'Saving…':'Upload from gallery'}</button>
+          <button className="nx-primary" disabled={profileSaving} onClick={()=>avatarInputRef.current?.click()}><Camera size={16}/>{profileSaving?'Saving…':'Upload photo from gallery'}</button>
           {user.avatarUrl && <button className="nx-secondary" disabled={profileSaving} onClick={()=>void removeAvatar()}>Remove profile picture</button>}
           {profileError && <div className="nx-profile-error">{profileError}</div>}
           <small className="nx-profile-hint">JPG, PNG या WebP · अधिकतम 8 MB input · फोटो सुरक्षित रूप से 256px में compress होगी।</small>
@@ -921,7 +950,7 @@ export default function App() {
       </div>}
       {peerCall.status !== 'idle' && <div className="nx-call-backdrop" role="presentation">
         <section className="nx-call-panel" role="dialog" aria-modal="true" aria-label={peerCall.mode === 'video' ? 'Video call' : 'Voice call'}>
-          <div className="nx-call-heading"><span>{peerCall.status === 'ringing' ? 'Incoming call' : peerCall.mode === 'video' ? 'Video call' : 'Voice call'}</span><b>{selectedChat?.title || 'Contact'}</b><small>{peerCall.status === 'active' ? 'Connected' : peerCall.status === 'ringing' ? 'is calling you…' : peerCall.status === 'calling' ? 'Calling…' : 'Connecting…'}</small></div>
+          <div className="nx-call-heading"><span>{peerCall.status === 'ringing' ? 'Incoming call' : peerCall.mode === 'video' ? 'Video call' : 'Voice call'}</span><b>{callChat?.title || selectedChat?.title || 'Contact'}</b><small>{peerCall.status === 'active' ? 'Connected' : peerCall.status === 'ringing' ? 'is calling you…' : peerCall.status === 'calling' ? 'Calling…' : 'Connecting…'}</small></div>
           <div className={'nx-call-stage ' + (peerCall.mode === 'voice' ? 'voice' : '')}>
             {peerCall.mode === 'video' && <video ref={remoteVideoRef} className="nx-call-remote-video" autoPlay playsInline/>}
             {peerCall.mode === 'voice' && <div className="nx-call-avatar"><MessageCircle size={32}/></div>}
@@ -930,6 +959,7 @@ export default function App() {
             {peerCall.mode === 'voice' && <audio ref={remoteAudioRef} autoPlay/>}
           </div>
           {peerCall.error && <div className="nx-call-error" role="alert">{peerCall.error}</div>}
+          {peerCall.turnConfigured === false && (peerCall.status === 'calling' || peerCall.status === 'connecting' || peerCall.status === 'active') && <div className="nx-call-warning">TURN relay configure नहीं है। Call कुछ mobile networks या अलग-अलग NAT networks पर connect न हो पाए।</div>}
           <div className="nx-call-controls">
             {peerCall.status === 'ringing' ? <>
               <button type="button" className="nx-call-decline" onClick={() => void peerCall.rejectCall()}><PhoneOff size={18}/> Decline</button>

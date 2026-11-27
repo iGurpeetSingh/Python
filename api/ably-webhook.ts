@@ -68,9 +68,29 @@ function fallbackDecision(text: string): AutoReplyDecision {
   };
 }
 
+function isAgentEnabledFor(conversation: any, userId: string): boolean {
+  const settings = conversation?.agentEnabledByUser;
+  if (settings && typeof settings === 'object' && !Array.isArray(settings)
+      && typeof settings[userId] === 'boolean') return settings[userId];
+  return conversation?.agentEnabled !== false;
+}
+
+function pauseAgentForUser(conversation: any, userId: string) {
+  const current = conversation.agentEnabledByUser;
+  const settings = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
+  const legacyValue = conversation.agentEnabled !== false;
+  for (const memberId of Array.isArray(conversation.members) ? conversation.members : []) {
+    if (typeof settings[memberId] !== 'boolean') settings[memberId] = legacyValue;
+  }
+  settings[userId] = false;
+  conversation.agentEnabledByUser = settings;
+  conversation.agentPausedAt = Date.now();
+  conversation.agentPauseReason = 'urgent';
+}
+
 function buildAutoReplyPrompt(senderName: string, personalRules: string): string {
   const base = [
-    'You are Guri’s thoughtful personal AI assistant. You are replying in a private one-to-one conversation while Guri is offline.',
+    'You are Guri’s thoughtful personal AI assistant. You are replying in a private one-to-one conversation because the receiving account enabled AI auto-reply for this chat, whether that account is online or offline.',
     'Your job is to understand what the person actually means, use the recent conversation as context, and write a natural, relevant reply as a helpful assistant representing Guri. Do not impersonate Guri or claim to be a human.',
     'Match the latest message language and register: natural Hindi, Hinglish, or English. Keep the reply concise but not robotic. Answer the exact topic; do not use generic filler, repeat greetings, or give unrelated advice.',
     'Continue the conversation intelligently using the previous turns. Ask one relevant follow-up only when it genuinely helps. You may naturally offer further help when relevant, but do not append “anything else?” to every message.',
@@ -215,17 +235,12 @@ export default async function handler(req: any, res: any) {
           }
         }
 
-        // Only answer when the receiving account is offline and has enabled its per-chat agent.
-        if (conversation.agentEnabled === false) {
+        // Auto-reply belongs to the receiving account's own toggle and works online or offline.
+        if (!isAgentEnabledFor(conversation, recipientId)) {
           skipped++;
           continue;
         }
-        const present = await room.presence.get();
         const recipientClientId = 'user_' + recipientId.replace(/-/g, '');
-        if (present.some((member: any) => member.clientId === recipientClientId)) {
-          skipped++;
-          continue;
-        }
 
         const lockKey = 'nixora:webhook:message:' + serial;
         const locked = await redis(['SET', lockKey, 'processing', 'NX', 'EX', 60]);
@@ -241,9 +256,7 @@ export default async function handler(req: any, res: any) {
           );
           if (existingReply) {
             if (existingReply.metadata?.agentAction === 'pause') {
-              conversation.agentEnabled = false;
-              conversation.agentPausedAt = Date.now();
-              conversation.agentPauseReason = 'urgent';
+              pauseAgentForUser(conversation, recipientId);
               await setJson('chat:' + chatId, conversation);
             }
             await redis(['SET', lockKey, 'done', 'EX', 604800]);
@@ -256,7 +269,7 @@ export default async function handler(req: any, res: any) {
             .slice(0, 12)
             .reverse()
             .map((message: any) => ({
-              role: message.clientId === AI_ID ? 'assistant' : 'user',
+              role: message.clientId === AI_ID || message.clientId === recipientClientId ? 'assistant' : 'user',
               content: String(message.text || '').slice(0, 1200),
             }));
 
@@ -314,9 +327,7 @@ export default async function handler(req: any, res: any) {
           await redis(['SET', lockKey, 'done', 'EX', 604800]);
 
           if (decision.pauseAfterReply) {
-            conversation.agentEnabled = false;
-            conversation.agentPausedAt = Date.now();
-            conversation.agentPauseReason = 'urgent';
+            pauseAgentForUser(conversation, recipientId);
             await setJson('chat:' + chatId, conversation);
           }
         } catch (error) {

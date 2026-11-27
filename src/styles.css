@@ -1448,3 +1448,8 @@
 @media (prefers-reduced-motion: reduce) {
   .nx-call-panel, .nx-image-preview { animation: none; }
 }
+
+.nx-profile-field { display:flex; flex-direction:column; gap:7px; color:#cbd5e1; font-size:11px; font-weight:700; }
+.nx-profile-field input { width:100%; min-height:40px; padding:0 11px; border:1px solid #2b3d50; border-radius:9px; outline:none; background:#0a1320; color:#edf5ff; font:inherit; font-weight:500; }
+.nx-profile-field input:focus { border-color:#10b981; box-shadow:0 0 0 3px rgba(16,185,129,.1); }
+.nx-call-warning { border:1px solid #795b2a; background:#342817; color:#fde68a; border-radius:9px; padding:9px 11px; font-size:11px; line-height:1.5; }

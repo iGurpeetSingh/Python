@@ -89,15 +89,39 @@ export default async function handler(req: any, res: any) {
     }
     if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Invalid profile update.' });
 
-    const avatarUrl = String(req.body.avatarUrl || '');
-    if (avatarUrl && (
-      avatarUrl.length > MAX_AVATAR_LENGTH ||
-      !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(avatarUrl)
-    )) {
-      return res.status(400).json({ error: 'Profile image must be a JPEG, PNG or WebP under 130 KB after resizing.' });
+    const hasAvatarUpdate = Object.prototype.hasOwnProperty.call(req.body, 'avatarUrl');
+    const hasNameUpdate = Object.prototype.hasOwnProperty.call(req.body, 'displayName');
+    if (!hasAvatarUpdate && !hasNameUpdate) {
+      return res.status(400).json({ error: 'Choose a profile name or image to update.' });
     }
 
-    const updated = { ...user, avatarUrl: avatarUrl || '' };
+    let avatarUrl = user.avatarUrl || '';
+    if (hasAvatarUpdate) {
+      avatarUrl = typeof req.body.avatarUrl === 'string' ? req.body.avatarUrl : '';
+      if (avatarUrl && (
+        avatarUrl.length > MAX_AVATAR_LENGTH ||
+        !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(avatarUrl)
+      )) {
+        return res.status(400).json({ error: 'Profile image must be a JPEG, PNG or WebP under 130 KB after resizing.' });
+      }
+    }
+
+    let displayName = user.displayName || user.username;
+    if (hasNameUpdate) {
+      if (typeof req.body.displayName !== 'string') {
+        return res.status(400).json({ error: 'Display name must be plain text.' });
+      }
+      displayName = req.body.displayName.trim();
+      if (!displayName || displayName.length > 32 || displayName.includes('\\0')) {
+        return res.status(400).json({ error: 'Display name must be 1–32 characters.' });
+      }
+    }
+
+    const updated = {
+      ...user,
+      ...(hasAvatarUpdate ? { avatarUrl } : {}),
+      ...(hasNameUpdate ? { displayName } : {}),
+    };
     await setJson('user:' + user.id, updated);
     res.setHeader('Cache-Control', 'no-store, private');
     return res.status(200).json({ user: publicUser(updated) });
