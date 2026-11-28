@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, MoreHorizontal, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, MoreHorizontal, Move, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
@@ -126,6 +126,14 @@ export default function App() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileError, setProfileError] = useState('');
+  const [avatarEditorOpen, setAvatarEditorOpen] = useState(false);
+  const [avatarImageSize, setAvatarImageSize] = useState<{width:number;height:number} | null>(null);
+  const [avatarZoom, setAvatarZoom] = useState(1);
+  const [avatarPan, setAvatarPan] = useState({ x: 0, y: 0 });
+  const avatarCropCanvasRef = useRef<HTMLCanvasElement>(null);
+  const avatarCropImageRef = useRef<HTMLImageElement | null>(null);
+  const avatarCropDragRef = useRef<{pointerId:number;lastX:number;lastY:number} | null>(null);
+  const avatarObjectUrlRef = useRef<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTab, setEmojiTab] = useState(0);
   const [reactionTarget, setReactionTarget] = useState('');
@@ -706,6 +714,31 @@ export default function App() {
     }
   };
 
+  const openAvatarEditor = (source: string) => {
+    setProfileError('');
+    const image = new Image();
+    image.onload = () => {
+      avatarCropImageRef.current = image;
+      setAvatarImageSize({ width: image.naturalWidth, height: image.naturalHeight });
+      setAvatarZoom(1);
+      setAvatarPan({ x: 0, y: 0 });
+      setAvatarEditorOpen(true);
+    };
+    image.onerror = () => setProfileError('Photo खुल नहीं पाई। दूसरी JPG, PNG या WebP image चुनें।');
+    image.src = source;
+  };
+
+  const closeAvatarEditor = () => {
+    setAvatarEditorOpen(false);
+    avatarCropDragRef.current = null;
+    avatarCropImageRef.current = null;
+    setAvatarImageSize(null);
+    if (avatarObjectUrlRef.current) {
+      URL.revokeObjectURL(avatarObjectUrlRef.current);
+      avatarObjectUrlRef.current = null;
+    }
+  };
+
   const saveAvatar = async (file?: File) => {
     if (!file) return;
     setProfileError('');
@@ -717,33 +750,114 @@ export default function App() {
       setProfileError('Image 8 MB से छोटी होनी चाहिए।');
       return;
     }
+    if (avatarObjectUrlRef.current) URL.revokeObjectURL(avatarObjectUrlRef.current);
+    const source = URL.createObjectURL(file);
+    avatarObjectUrlRef.current = source;
+    openAvatarEditor(source);
+  };
+
+  const saveAvatarCrop = async () => {
+    const preview = avatarCropCanvasRef.current;
+    if (!preview || !avatarCropImageRef.current) {
+      setProfileError('Photo editor अभी तैयार नहीं है। फिर से कोशिश करें।');
+      return;
+    }
     setProfileSaving(true);
+    setProfileError('');
     try {
-      const bitmap = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      const size = 256;
-      const scale = Math.min(size / bitmap.width, size / bitmap.height);
-      const width = Math.max(1, Math.round(bitmap.width * scale));
-      const height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d');
+      const output = document.createElement('canvas');
+      output.width = 256;
+      output.height = 256;
+      const context = output.getContext('2d');
       if (!context) throw new Error('Image editor is unavailable in this browser.');
-      context.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close();
-      let avatarUrl = canvas.toDataURL('image/jpeg', 0.78);
-      if (avatarUrl.length > 170000) avatarUrl = canvas.toDataURL('image/jpeg', 0.58);
-      if (avatarUrl.length > 180000) throw new Error('Image compress नहीं हो पाई। छोटी photo चुनें।');
-      const result = await api<{user:User}>('/api/profile', { method: 'PATCH', body: JSON.stringify({ avatarUrl }) });
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(preview, 0, 0, 256, 256);
+      let avatarUrl = output.toDataURL('image/jpeg', 0.82);
+      if (avatarUrl.length > 170000) avatarUrl = output.toDataURL('image/jpeg', 0.68);
+      if (avatarUrl.length > 180000) avatarUrl = output.toDataURL('image/jpeg', 0.52);
+      if (avatarUrl.length > 180000) throw new Error('Photo compress नहीं हो पाई। छोटी image चुनें।');
+      const result = await api<{ user: User }>('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ avatarUrl }),
+      });
       setUser(result.user);
-      setNotice('Profile picture update हो गई।');
+      setNotice('Profile photo crop करके save हो गई।');
+      closeAvatarEditor();
     } catch (error) {
-      setProfileError(error instanceof Error ? error.message : 'Profile picture save नहीं हुई।');
+      setProfileError(error instanceof Error ? error.message : 'Profile photo save नहीं हुई।');
     } finally {
       setProfileSaving(false);
       if (avatarInputRef.current) avatarInputRef.current.value = '';
     }
   };
+
+  const handleAvatarCropPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!avatarImageSize || avatarEditorOpen === false) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    avatarCropDragRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
+  };
+
+  const handleAvatarCropPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = avatarCropDragRef.current;
+    const image = avatarCropImageRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !image) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scaleX = 300 / Math.max(1, rect.width);
+    const scaleY = 300 / Math.max(1, rect.height);
+    const deltaX = (event.clientX - drag.lastX) * scaleX;
+    const deltaY = (event.clientY - drag.lastY) * scaleY;
+    const baseScale = Math.max(300 / image.naturalWidth, 300 / image.naturalHeight) * avatarZoom;
+    const drawWidth = image.naturalWidth * baseScale;
+    const drawHeight = image.naturalHeight * baseScale;
+    const maxX = Math.max(0, (drawWidth - 300) / 2);
+    const maxY = Math.max(0, (drawHeight - 300) / 2);
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    setAvatarPan((current) => ({
+      x: Math.max(-maxX, Math.min(maxX, current.x + deltaX)),
+      y: Math.max(-maxY, Math.min(maxY, current.y + deltaY)),
+    }));
+  };
+
+  const handleAvatarCropPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (avatarCropDragRef.current?.pointerId !== event.pointerId) return;
+    avatarCropDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+
+  useEffect(() => {
+    const canvas = avatarCropCanvasRef.current;
+    const image = avatarCropImageRef.current;
+    if (!avatarEditorOpen || !canvas || !image) return;
+    const outputSize = 512;
+    const logicalSize = 300;
+    const ratio = outputSize / logicalSize;
+    canvas.width = outputSize;
+    canvas.height = outputSize;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.fillStyle = '#101a17';
+    context.fillRect(0, 0, outputSize, outputSize);
+    const baseScale = Math.max(logicalSize / image.naturalWidth, logicalSize / image.naturalHeight) * avatarZoom;
+    const drawWidth = image.naturalWidth * baseScale;
+    const drawHeight = image.naturalHeight * baseScale;
+    const maxX = Math.max(0, (drawWidth - logicalSize) / 2);
+    const maxY = Math.max(0, (drawHeight - logicalSize) / 2);
+    const panX = Math.max(-maxX, Math.min(maxX, avatarPan.x));
+    const panY = Math.max(-maxY, Math.min(maxY, avatarPan.y));
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(
+      image,
+      ((logicalSize - drawWidth) / 2 + panX) * ratio,
+      ((logicalSize - drawHeight) / 2 + panY) * ratio,
+      drawWidth * ratio,
+      drawHeight * ratio,
+    );
+  }, [avatarEditorOpen, avatarImageSize, avatarZoom, avatarPan]);
+
 
   const removeAvatar = async () => {
     setProfileSaving(true);
@@ -1039,10 +1153,17 @@ export default function App() {
           <button className="nx-modal-close" onClick={()=>setProfileOpen(false)} aria-label="Close profile settings"><X size={18}/></button>
           <h2 id="nx-profile-title">Edit profile</h2>
           <p>आपका नाम और profile photo दूसरे users की private chats में भी दिखाई देंगे।</p>
-          <div className="nx-profile-preview"><span className="nx-user-avatar large"><Avatar src={user.avatarUrl} name={user.displayName}/></span><div><b>{user.displayName}</b><small>@{user.username}</small></div></div>
+          <div className="nx-profile-preview">
+            <button type="button" className="nx-profile-photo-edit" disabled={profileSaving} onClick={() => user.avatarUrl ? openAvatarEditor(user.avatarUrl) : avatarInputRef.current?.click()} aria-label="Adjust profile photo" title="Adjust profile photo">
+              <Avatar src={user.avatarUrl} name={user.displayName}/>
+              <span className="nx-profile-photo-edit-label">Adjust photo</span>
+            </button>
+            <div><b>{user.displayName}</b><small>@{user.username}</small></div>
+          </div>
           <label className="nx-profile-field">Display name<input value={profileName} maxLength={32} onChange={(event) => setProfileName(event.target.value)} placeholder="अपना नाम लिखें"/></label>
           <button className="nx-primary" disabled={profileSaving || !profileName.trim() || profileName.trim() === user.displayName} onClick={() => void saveProfileName()}>Save name</button>
           <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event)=>void saveAvatar(event.target.files?.[0])}/>
+          <button className="nx-secondary nx-profile-adjust-button" type="button" disabled={profileSaving || !user.avatarUrl} onClick={() => user.avatarUrl && openAvatarEditor(user.avatarUrl)}><Move size={15}/> Adjust current photo</button>
           <button className="nx-primary" disabled={profileSaving} onClick={()=>avatarInputRef.current?.click()}><Camera size={16}/>{profileSaving?'Saving…':'Upload photo from gallery'}</button>
           {user.avatarUrl && <button className="nx-secondary" disabled={profileSaving} onClick={()=>void removeAvatar()}>Remove profile picture</button>}
           {profileError && <div className="nx-profile-error">{profileError}</div>}
@@ -1050,6 +1171,40 @@ export default function App() {
           <button className="nx-signout-action" type="button" disabled={logoutBusy} onClick={() => void logout()}>
             <LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out of @' + user.username}
           </button>
+        </section>
+      </div>}
+
+
+      {avatarEditorOpen && <div className="nx-avatar-editor-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !profileSaving) closeAvatarEditor(); }}>
+        <section className="nx-avatar-editor" role="dialog" aria-modal="true" aria-labelledby="nx-avatar-editor-title">
+          <button className="nx-avatar-editor-close" type="button" aria-label="Close photo editor" disabled={profileSaving} onClick={closeAvatarEditor}><X size={19}/></button>
+          <span className="nx-avatar-editor-kicker">PROFILE PHOTO</span>
+          <h2 id="nx-avatar-editor-title">Adjust your photo</h2>
+          <p>Photo को drag करके ऊपर, नीचे, left या right set करें। Zoom भी कर सकते हैं।</p>
+          <div className="nx-avatar-crop-frame">
+            <canvas
+              ref={avatarCropCanvasRef}
+              className="nx-avatar-crop-canvas"
+              aria-label="Draggable square photo crop area"
+              onPointerDown={handleAvatarCropPointerDown}
+              onPointerMove={handleAvatarCropPointerMove}
+              onPointerUp={handleAvatarCropPointerUp}
+              onPointerCancel={handleAvatarCropPointerUp}
+            />
+            <span className="nx-avatar-crop-guide" aria-hidden="true"/>
+          </div>
+          <div className="nx-avatar-zoom-control">
+            <ZoomIn size={17}/>
+            <label htmlFor="nx-avatar-zoom">Zoom</label>
+            <input id="nx-avatar-zoom" type="range" min="1" max="3" step="0.02" value={avatarZoom} onChange={(event) => setAvatarZoom(Number(event.target.value))} disabled={profileSaving || !avatarImageSize}/>
+            <span>{Math.round(avatarZoom * 100)}%</span>
+          </div>
+          <div className="nx-avatar-editor-hint"><Move size={14}/> Drag photo to adjust · Pinch/slider to zoom</div>
+          {profileError && <div className="nx-profile-error" role="alert">{profileError}</div>}
+          <div className="nx-avatar-editor-actions">
+            <button type="button" className="nx-secondary" disabled={profileSaving} onClick={() => { setAvatarZoom(1); setAvatarPan({ x: 0, y: 0 }); }}>Reset</button>
+            <button type="button" className="nx-primary" disabled={profileSaving || !avatarImageSize} onClick={() => void saveAvatarCrop()}>{profileSaving ? 'Saving…' : 'Save photo'}</button>
+          </div>
         </section>
       </div>}
 
