@@ -13,6 +13,10 @@ export type User = {
   temporaryPasswordExpiresAt?: number;
   temporaryPasswordUsedAt?: number | null;
   passwordChangedAt?: number;
+  accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed';
+  moderationReason?: string;
+  moderatedAt?: number;
+  moderatedBy?: string;
 };
 const COOKIE = 'nixora_session';
 const MAX_AGE = 60 * 60 * 24 * 14;
@@ -138,6 +142,8 @@ export async function currentUser(
     if (!parsed.uid || parsed.exp < Math.floor(Date.now() / 1000)) return null;
     const user = await getJson<User>('user:' + parsed.uid);
     if (!user) return null;
+    const accountStatus = user.accountStatus || 'active';
+    if (accountStatus === 'suspended' || accountStatus === 'removed') return null;
     const tokenVersion = Number.isInteger(parsed.sv) ? Number(parsed.sv) : 0;
     const currentVersion = Math.max(0, Math.floor(Number(user.sessionVersion) || 0));
     if (tokenVersion !== currentVersion) return null;
@@ -152,5 +158,6 @@ export function publicUser(user: User) {
     displayName: user.displayName,
     avatarUrl: user.avatarUrl || '',
     mustChangePassword: user.mustChangePassword === true,
+    accountStatus: user.accountStatus || 'active',
   };
 }
