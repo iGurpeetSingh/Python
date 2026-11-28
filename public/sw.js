@@ -103,7 +103,7 @@ self.addEventListener('notificationclick', (event) => {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'clear', callId: data.callId, chatId: data.chatId }),
+          body: JSON.stringify({ action: 'decline', callId: data.callId, chatId: data.chatId }),
         });
       } catch { /* the invite expires automatically */ }
       return;
