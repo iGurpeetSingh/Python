@@ -6,6 +6,7 @@ export type PushSubscriptionRecord = {
   expirationTime?: number | null;
   keys: { p256dh: string; auth: string };
   createdAt?: number;
+  preferences?: { vibration: boolean };
 };
 
 export type PushPayload = {
@@ -18,6 +19,7 @@ export type PushPayload = {
   callId?: string;
   chatId?: string;
   mode?: 'voice' | 'video';
+  vibrationEnabled?: boolean;
 };
 
 const subscriptionKey = (userId: string) => 'user:' + userId + ':push-subscriptions';
@@ -53,6 +55,7 @@ export async function savePushSubscription(userId: string, subscription: PushSub
     expirationTime: subscription.expirationTime ?? null,
     keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
     createdAt: Date.now(),
+    preferences: { vibration: subscription.preferences?.vibration !== false },
   };
   await redis(['SADD', key, JSON.stringify(normalized)]);
   const all = (await getSet(key)).map(parseSubscription).filter((item): item is PushSubscriptionRecord => Boolean(item));
@@ -62,6 +65,20 @@ export async function savePushSubscription(userId: string, subscription: PushSub
       await redis(['SREM', key, JSON.stringify(old)]);
     }
   }
+}
+
+export async function updatePushSubscriptionPreferences(userId: string, endpoint: string, preferences: { vibration: boolean }): Promise<boolean> {
+  const key = subscriptionKey(userId);
+  const existing = await getSet(key);
+  let updated = false;
+  for (const raw of existing) {
+    const subscription = parseSubscription(raw);
+    if (subscription?.endpoint !== endpoint) continue;
+    await redis(['SREM', key, raw]);
+    await redis(['SADD', key, JSON.stringify({ ...subscription, preferences })]);
+    updated = true;
+  }
+  return updated;
 }
 
 export async function removePushSubscription(userId: string, endpoint: string) {
@@ -84,7 +101,10 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
       return false;
     }
     try {
-      await webpush.sendNotification(subscription, JSON.stringify(payload), {
+      await webpush.sendNotification(subscription, JSON.stringify({
+        ...payload,
+        vibrationEnabled: subscription.preferences?.vibration !== false,
+      }), {
         TTL: 90,
         urgency: payload.urgency || 'normal',
       });
