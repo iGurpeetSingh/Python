@@ -17,7 +17,7 @@ function signToken(clientId: string, capability: Record<string, string[]>) {
   const payload = b64({
     iat: now,
     // Keep realtime grants short-lived so password-reset session invalidation takes effect quickly.
-    exp: now + 300,
+    exp: now + 60,
     'x-ably-capability': JSON.stringify(capability),
     'x-ably-clientId': clientId,
   });
