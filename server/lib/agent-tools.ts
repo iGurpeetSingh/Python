@@ -2,6 +2,8 @@ import { createChatClient } from '@ably/chat';
 import type { User } from './auth.js';
 import { getMemberDirectory, getRegisteredMembers, type DirectoryUser } from './members.js';
 import { ensurePrivateChat } from './private-chat.js';
+import { accountUid, resetAccountPasswordForOwner, userIdFromAccountUid } from './account-security.js';
+import { isNixoraOwner } from './owner.js';
 
 export type GuriAgentAction =
   | { type: 'refresh_chats' }
@@ -110,6 +112,25 @@ async function resolveReply(ownerId: string, query: string): Promise<
   return { reply: 'इस नाम से कोई registered member नहीं मिला। Members Page पर username जाँचें या exact username बताइए।' };
 }
 
+function parsePasswordResetCommand(text: string): { target: string } | null {
+  const hasPassword = /(password|passcode|पासवर्ड)/iu.test(text);
+  const hasResetVerb = /(reset|update|change|बदल|अपडेट|रीसेट|बना\\s+दो|बना\\s+दीजिए)/iu.test(text);
+  if (!hasPassword || !hasResetVerb) return null;
+
+  const uid = text.match(/\\b(?:OWN|USR)-[a-f0-9]{32}\\b/i);
+  if (uid) return { target: uid[0].toUpperCase() };
+
+  const uuid = text.match(/\\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\b/i);
+  if (uuid) return { target: uuid[0].toLowerCase() };
+
+  const explicitUsername = text.match(/@([a-z0-9_]{3,20})/i)
+    || text.match(/(?:username|user\\s*name|यूजरनेम)\\s*[:=]?\\s*([a-z0-9_]{3,20})/i)
+    || text.match(/(?:for|of)\\s+([a-z0-9_]{3,20})\\s*$/i)
+    || text.match(/(?:^|\\s)([a-z][a-z0-9_]{2,19})\\s+(?:ka|ki|ke|का|की|के)\\s+(?:password|पासवर्ड)/iu);
+
+  return { target: explicitUsername?.[1] ? explicitUsername[1].toLowerCase() : '' };
+}
+
 function parseCallCommand(text: string): { target: string; mode: 'voice' | 'video' } | null {
   const action = '(?:karo|kar do|lagao|laga do|करो|कर दो|लगाओ|लगा दो|लगाइए)';
   const match = text.match(new RegExp('^(.+?)\\s+(?:ko|को)\\s+(?:(video|वीडियो|voice|वॉइस)\\s*)?(?:call|कॉल)(?:\\s+' + action + ')?$', 'iu'))
@@ -166,6 +187,55 @@ export async function executeGuriMemberCommand(
 ): Promise<GuriAgentToolResult> {
   const text = cleanCommand(rawText);
   const low = text.toLocaleLowerCase();
+
+  const passwordReset = parsePasswordResetCommand(text);
+  if (passwordReset) {
+    if (!isNixoraOwner(owner.id)) {
+      return { reply: 'Account passwords केवल verified Owner ही reset कर सकता है।' };
+    }
+    if (!passwordReset.target) {
+      return { reply: 'Password Reset करने के लिए exact UID (OWN-/USR- से शुरू होने वाली ID) या @username बताइए। पुराने password को retrieve नहीं किया जा सकता।' };
+    }
+
+    let targetUserId = userIdFromAccountUid(passwordReset.target);
+    if (!targetUserId && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(passwordReset.target)) {
+      targetUserId = passwordReset.target.toLowerCase();
+    }
+
+    let targetUser: User | DirectoryUser | null = null;
+    if (targetUserId === owner.id) {
+      targetUser = owner;
+    } else if (targetUserId) {
+      const members = await getRegisteredMembers(owner.id);
+      targetUser = members.find((member) => member.id === targetUserId) || null;
+    } else {
+      const resolved = await resolveReply(owner.id, passwordReset.target);
+      if ('reply' in resolved) return { reply: resolved.reply };
+      targetUser = resolved.user;
+      targetUserId = resolved.user.id;
+    }
+
+    if (!targetUser || !targetUserId) {
+      return { reply: 'इस UID या username से कोई registered account नहीं मिला। Account Details में UID जाँचें और दोबारा बताइए।' };
+    }
+
+    try {
+      const reset = await resetAccountPasswordForOwner(owner.id, targetUserId, 'owner-ai');
+      return {
+        reply: [
+          'Password Reset सफल हो गया।',
+          'UID: ' + reset.uid,
+          'Username: @' + reset.username,
+          'Temporary Password: ' + reset.temporaryPassword,
+          'Expiry: 30 मिनट',
+          'यूजर को यह password सुरक्षित तरीके से भेजें। पहली successful login पर उसे अपना नया permanent password सेट करना होगा।',
+          'पुराना password और पहले के login sessions अब काम नहीं करेंगे।',
+        ].join('\\n'),
+      };
+    } catch (error) {
+      return { reply: error instanceof Error ? error.message : 'Password Reset पूरा नहीं हो पाया।' };
+    }
+  }
 
   const call = parseCallCommand(text);
   if (call) {
