@@ -15,11 +15,11 @@ import {
   type NixoraAlertPreferences,
 } from './alert-settings';
 
-type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean };
+type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean; accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed' };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
-type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added' };
-type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
+type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
+type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number; active:number; restricted:number; suspended:number; removed:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 const AI_ID = 'nixora-ai-agent';
 
 // Every consumer (selected chat and background auto-reply listener) must request
@@ -132,6 +132,7 @@ export default function App() {
   const [membersIndexing, setMembersIndexing] = useState(false);
   const [membersSearch, setMembersSearch] = useState('');
   const [membersStatus, setMembersStatus] = useState<'all' | 'added' | 'not-added'>('all');
+  const [membersModerationFilter, setMembersModerationFilter] = useState<'all' | 'active' | 'restricted' | 'suspended' | 'removed'>('all');
   const [membersPageNumber, setMembersPageNumber] = useState(1);
   const [memberActionBusy, setMemberActionBusy] = useState('');
   const [voiceListening, setVoiceListening] = useState(false);
@@ -349,6 +350,7 @@ export default function App() {
         const query = new URLSearchParams({
           q: membersSearch,
           status: membersStatus,
+          accountStatus: membersModerationFilter,
           page: String(membersPageNumber),
           pageSize: '30',
         });
@@ -366,7 +368,7 @@ export default function App() {
     void loadMembers();
     const refreshTimer = window.setInterval(() => { void loadMembers(); }, 6000);
     return () => { cancelled = true; window.clearInterval(refreshTimer); };
-  }, [membersPage, user?.id, user?.mustChangePassword, canManageRules, membersSearch, membersStatus, membersPageNumber]);
+  }, [membersPage, user?.id, user?.mustChangePassword, canManageRules, membersSearch, membersStatus, membersModerationFilter, membersPageNumber]);
 
   useEffect(() => {
     if (!user || user.mustChangePassword) return;
