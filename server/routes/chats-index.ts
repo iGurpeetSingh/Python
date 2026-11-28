@@ -47,9 +47,9 @@ export default async function handler(req: any, res: any) {
         const other = otherId ? await getJson<User>('user:' + otherId) : null;
         if (other) chats.push({
           id, kind: 'dm', title: other.displayName, username: other.username, userId: other.id, avatarUrl: other.avatarUrl || '',
-          agentEnabled: typeof convo.agentEnabledByUser?.[me.id] === 'boolean'
+          agentEnabled: owner && (typeof convo.agentEnabledByUser?.[me.id] === 'boolean'
             ? convo.agentEnabledByUser[me.id]
-            : convo.agentEnabled !== false,
+            : convo.agentEnabled !== false),
           lastMessage: convo.lastMessage || '',
         });
       }
