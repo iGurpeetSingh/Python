@@ -14,11 +14,11 @@ type CallSignal = {
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
 };
-type Options = { chatTargets: ChatTarget[]; selectedChatId: string; myUserId: string; callerName: string };
+type Options = { chatTargets: ChatTarget[]; selectedChatId: string; myUserId: string };
 export type IncomingCallInvite = { chatId: string; callId: string; mode: CallMode; fromUserId: string; callerName: string; sdp: RTCSessionDescriptionInit };
 const GOOGLE_STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-export function usePeerCall({ chatTargets, selectedChatId, myUserId, callerName }: Options) {
+export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) {
   const [status, setStatusState] = useState<CallStatus>('idle');
   const [mode, setMode] = useState<CallMode>('voice');
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
