@@ -18,6 +18,15 @@ type DiagnosticCheck = {
   detail: string;
 };
 
+type DiagnosticActivity = {
+  active: boolean;
+  line: string;
+  status: 'idle' | 'running' | 'complete' | 'error';
+  updatedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+};
+
 type CodeFixState = {
   enabled: boolean;
   updatedAt: number;
@@ -28,10 +37,22 @@ type CodeFixState = {
   lastChecks: DiagnosticCheck[];
   lastHealthDigest: string;
   reportDelivered: boolean;
+  activity: DiagnosticActivity;
 };
 
 function stateKey(userId: string) {
   return STATE_PREFIX + userId;
+}
+
+function idleActivity(): DiagnosticActivity {
+  const now = Date.now();
+  return { active: false, line: 'SYSTEM STANDBY — WAITING FOR WORK', status: 'idle', updatedAt: now, startedAt: null, finishedAt: null };
+}
+
+async function persistActivity(userId: string, state: CodeFixState, activity: DiagnosticActivity): Promise<CodeFixState> {
+  const next = { ...state, activity, updatedAt: Date.now() };
+  await setJson(stateKey(userId), next);
+  return next;
 }
 
 function defaultState(): CodeFixState {
@@ -45,6 +66,7 @@ function defaultState(): CodeFixState {
     lastChecks: [],
     lastHealthDigest: '',
     reportDelivered: false,
+    activity: idleActivity(),
   };
 }
 
@@ -76,6 +98,7 @@ function buildReport(checks: DiagnosticCheck[], analysis: string, enabled: boole
     'Cloudflare AI Review:',
     analysis || (aiError ? 'AI review unavailable: ' + aiError : 'AI review not run.'),
     '',
+    'Source-code analysis: NOT RUN. This diagnostic does not clone or inspect repository files, dependencies, tests, or build output.',
     'Code changes: NONE. This version checks runtime configuration and storage connectivity only.',
     'Auto-fix: Not enabled yet. A GitHub write integration, isolated build/test runner, and verified patch workflow are still required.',
     'Monitoring scope: Scans run while the Nixora browser session is open. Closing the app stops browser-triggered scans.',
@@ -152,7 +175,15 @@ async function deliverToPersonalGuri(userId: string, report: string) {
 
 async function runDiagnostic(userId: string, previous: CodeFixState, silent: boolean) {
   const scanAt = Date.now();
+  const startedAt = previous.activity?.startedAt || scanAt;
+  let working = previous;
+  const progress = async (line: string) => {
+    working = await persistActivity(userId, working, {
+      active: true, line, status: 'running', updatedAt: Date.now(), startedAt, finishedAt: null,
+    });
+  };
   const checks: DiagnosticCheck[] = [];
+  await progress('Checking Redis storage connectivity');
   const check = (id: string, label: string, status: DiagnosticCheck['status'], detail: string) => {
     checks.push({ id, label, status, detail });
   };
@@ -164,6 +195,7 @@ async function runDiagnostic(userId: string, previous: CodeFixState, silent: boo
     check('storage', 'Upstash Redis', 'warning', error instanceof Error ? error.message.slice(0, 180) : 'Storage check failed');
   }
 
+  await progress('Checking AI, messaging, GitHub and sandbox integrations');
   const env = integrations();
   check('cloudflare', 'Cloudflare Workers AI', env.cloudflareAiConfigured ? 'ok' : 'missing',
     env.cloudflareAiConfigured ? 'Account ID and API token are configured for this environment' : 'CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is missing');
@@ -179,13 +211,18 @@ async function runDiagnostic(userId: string, previous: CodeFixState, silent: boo
   const digest = JSON.stringify(checks.map(({ id, status, detail }) => ({ id, status, detail })));
   const changed = digest !== previous.lastHealthDigest;
   if (silent && !changed) {
-    const unchanged: CodeFixState = { ...previous, lastScanAt: scanAt, lastChecks: checks, updatedAt: scanAt };
+    const finishedAt = Date.now();
+    const unchanged: CodeFixState = {
+      ...working, lastScanAt: scanAt, lastChecks: checks, updatedAt: finishedAt,
+      activity: { active: false, line: 'DIAGNOSTIC COMPLETE — NO CONFIGURATION CHANGES', status: 'complete', updatedAt: finishedAt, startedAt, finishedAt },
+    };
     await setJson(stateKey(userId), unchanged);
     return { state: unchanged, skippedReport: true };
   }
 
   let analysis = '';
   let aiError = '';
+  await progress('Requesting Cloudflare Workers AI diagnostic review');
   try {
     analysis = await reviewWithWorkersAI(checks);
   } catch (error) {
@@ -194,8 +231,18 @@ async function runDiagnostic(userId: string, previous: CodeFixState, silent: boo
 
   const hasWarning = checks.some((item) => item.status !== 'ok');
   const report = buildReport(checks, analysis, previous.enabled, scanAt, aiError);
+  await progress('Delivering diagnostic report to Personal Guri');
+  const finishedAt = Date.now();
+  const activity: DiagnosticActivity = {
+    active: false,
+    line: aiError ? 'DIAGNOSTIC COMPLETE — AI REVIEW UNAVAILABLE' : hasWarning ? 'DIAGNOSTIC COMPLETE — ATTENTION REQUIRED' : 'DIAGNOSTIC COMPLETE — CONFIGURATION CHECKS PASSED',
+    status: aiError ? 'error' : 'complete',
+    updatedAt: finishedAt,
+    startedAt,
+    finishedAt,
+  };
   const next: CodeFixState = {
-    ...previous,
+    ...working,
     lastScanAt: scanAt,
     lastStatus: aiError ? 'error' : hasWarning ? 'warning' : 'healthy',
     lastReport: report,
@@ -204,6 +251,7 @@ async function runDiagnostic(userId: string, previous: CodeFixState, silent: boo
     lastHealthDigest: digest,
     updatedAt: scanAt,
     reportDelivered: false,
+    activity,
   };
 
   try {
@@ -234,9 +282,10 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
   if (req.method === 'GET') {
     if (!await enforceRateLimit(req, res, { scope: 'code-fix-status', identity: owner.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
     try {
-      const state = await getJson<CodeFixState>(stateKey(owner.id)) || defaultState();
+      const stored = await getJson<CodeFixState>(stateKey(owner.id));
+      const state = stored ? { ...stored, activity: stored.activity || idleActivity() } : defaultState();
       res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ state, integrations: integrations() });
+      return res.status(200).json({ state, activity: state.activity, integrations: integrations() });
     } catch {
       return res.status(503).json({ error: 'Code Fix status storage is temporarily unavailable.' });
     }
@@ -254,27 +303,47 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
 
   const action = String(req.body.action || '');
   try {
-    const state = await getJson<CodeFixState>(stateKey(owner.id)) || defaultState();
+    const stored = await getJson<CodeFixState>(stateKey(owner.id));
+    const state = stored ? { ...stored, activity: stored.activity || idleActivity() } : defaultState();
     if (action === 'enable' || action === 'disable') {
-      const next = { ...state, enabled: action === 'enable', updatedAt: Date.now() };
+      const now = Date.now();
+      const activity = action === 'disable'
+        ? { active: false, line: 'MONITORING DISABLED — SYSTEM IDLE', status: 'complete' as const, updatedAt: now, startedAt: state.activity.startedAt, finishedAt: now }
+        : state.activity;
+      const next = { ...state, enabled: action === 'enable', activity, updatedAt: now };
       await setJson(stateKey(owner.id), next);
       res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ state: next, integrations: integrations() });
+      return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
     }
     if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable or scan.' });
 
     const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
-    if (lock !== 'OK') return res.status(202).json({ state, integrations: integrations(), skippedReport: true, busy: true });
+    if (lock !== 'OK') return res.status(202).json({ state, activity: state.activity, integrations: integrations(), skippedReport: true, busy: true });
 
     try {
-      const result = await runDiagnostic(owner.id, state, req.body.silent === true);
+      const startedAt = Date.now();
+      const scanState = await persistActivity(owner.id, state, {
+        active: true, line: 'Starting diagnostic scan', status: 'running', updatedAt: startedAt, startedAt, finishedAt: null,
+      });
+      const result = await runDiagnostic(owner.id, scanState, req.body.silent === true);
       res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ ...result, integrations: integrations() });
+      return res.status(200).json({ ...result, activity: result.state.activity, integrations: integrations() });
     } finally {
       try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
     }
   } catch (error) {
     console.error('Agent New Code Fix request failed', error);
-    return res.status(503).json({ error: error instanceof Error ? error.message : 'Agent New Code Fix is temporarily unavailable.' });
+    const message = error instanceof Error ? error.message : 'Agent New Code Fix is temporarily unavailable.';
+    try {
+      const stored = await getJson<CodeFixState>(stateKey(owner.id));
+      if (stored) {
+        const now = Date.now();
+        const activity: DiagnosticActivity = { active: false, line: 'DIAGNOSTIC ERROR — ' + message.slice(0, 120), status: 'error', updatedAt: now, startedAt: stored.activity?.startedAt || null, finishedAt: now };
+        const failed = { ...stored, activity, updatedAt: now };
+        await setJson(stateKey(owner.id), failed);
+        return res.status(503).json({ error: message, state: failed, activity, integrations: integrations() });
+      }
+    } catch { /* preserve the original diagnostic failure */ }
+    return res.status(503).json({ error: message, activity: idleActivity(), integrations: integrations() });
   }
 }
