@@ -717,6 +717,7 @@ export default function App() {
   };
 
   const createPrivateChat = async () => {
+    if (!user) return;
     if (user.accountStatus === 'restricted') {
       setSearchError('इस account पर read-only restriction है। नई private chat शुरू नहीं की जा सकती।');
       return;
@@ -893,6 +894,7 @@ export default function App() {
   };
 
   const sendMessage = async (messageOverride?: string, fromVoice = false) => {
+    if (!user) return;
     if (user.accountStatus === 'restricted') {
       setNotice('इस account पर read-only restriction है। आप messages पढ़ सकते हैं, लेकिन भेज नहीं सकते।');
       return;
@@ -947,6 +949,7 @@ export default function App() {
   };
 
   const startAgentVoiceInput = () => {
+    if (!user) return;
     if (user.accountStatus === 'restricted') {
       setNotice('इस account पर Guri AI voice commands उपलब्ध नहीं हैं।');
       return;
