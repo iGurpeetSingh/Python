@@ -4,6 +4,7 @@ import { currentUser } from '../../server/lib/auth.js';
 import { getJson, redis } from '../../server/lib/store.js';
 import { sendPushToUser } from '../../server/lib/push.js';
 import { isNixoraOwner } from '../../server/lib/owner.js';
+import { executeGuriMemberCommand } from '../../server/lib/agent-tools.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../../server/lib/security.js';
 
 export const config = { maxDuration: 25 };
@@ -50,7 +51,36 @@ async function handleDmAutoReply(user: any, chatId: string, serial: string, res:
     if (lock !== 'OK') return res.status(200).json({ ok: true, duplicate: true });
     locked = true;
 
+    const memberToolResult = await executeGuriMemberCommand(user, text, realtime);
+    if (memberToolResult) {
+      await room.messages.send({
+        text: memberToolResult.reply,
+        metadata: {
+          senderName: 'Guri AI',
+          agent: true,
+          sourceSerial: serial,
+          agentAction: 'member-control',
+        },
+      });
+      try {
+        await sendPushToUser(user.id, {
+          title: 'Guri AI',
+          body: memberToolResult.reply.slice(0, 160),
+          url: '/?chat=' + encodeURIComponent('agent:' + user.id),
+          tag: 'nixora-agent-' + user.id,
+        });
+      } catch (pushError) {
+        console.error('Guri member command push notification error', pushError);
+      }
+      await redis(['SET', lockKey, 'done', 'EX', 604800]);
+      return res.status(200).json({ ok: true, replied: true, action: memberToolResult.action || null });
+    }
+
     const context = history.items
+      .filter((message: any) => message.serial !== serial)
+      .slice(0, 12)
+      .reverse()
+      .map((message: any) => ({
       .filter((message: any) => String(message.serial) !== serial)
       .slice(0, 12)
       .reverse()
