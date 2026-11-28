@@ -180,6 +180,17 @@ export default function App() {
     try { window.localStorage.setItem('nixora-theme', 'lavender'); } catch { /* fixed theme still works */ }
   }, []);
 
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handlePushMessage = (event: MessageEvent) => {
+      const payload = event.data?.payload;
+      if (event.data?.type !== 'nixora-push' || !payload || payload.kind === 'incoming-call') return;
+      playNixoraNotificationSound(alertPreferencesRef.current);
+    };
+    navigator.serviceWorker.addEventListener('message', handlePushMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handlePushMessage);
+  }, []);
+
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
   const visibleHomeChats = useMemo(() => chats.filter((chat) => {
     const query = homeQuery.trim().toLowerCase();
@@ -391,7 +402,6 @@ export default function App() {
           const item = toMessage(event.message, clientId, otherName, selectedId);
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
-          if (item.type === 'other') playNixoraNotificationSound(alertPreferencesRef.current);
           const activeChat = selectedChatRef.current;
           if (activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
             void api('/api/agent/reply', {
