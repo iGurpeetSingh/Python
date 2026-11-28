@@ -160,6 +160,30 @@ export async function executeGuriMemberCommand(
     };
   }
 
+  const asksLoginActivity = /(login|log in|लॉगिन)/iu.test(text)
+    && /(कौन|किसने|आज|अभी|recent|latest|last|सबसे नया|किया|हुआ|हुए|activity|कब)/iu.test(text);
+  if (asksLoginActivity) {
+    const allMembers = await getRegisteredMembers(owner.id);
+    const loggedIn = allMembers
+      .filter((member) => typeof member.lastLoginAt === 'number' && member.lastLoginAt > 0)
+      .sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayLogins = loggedIn.filter((member) => (member.lastLoginAt || 0) >= todayStart.getTime());
+    const selected = /आज|today/i.test(text) ? todayLogins : loggedIn;
+    const rows = selected.slice(0, 20).map((member, index) =>
+      (index + 1) + '. ' + member.displayName + ' — @' + member.username +
+      ' · ' + new Date(member.lastLoginAt || 0).toLocaleString('en-IN'),
+    );
+    return {
+      reply: (/आज|today/i.test(text) ? 'आज login करने वाले members' : 'हाल के successful logins') +
+        ':\\n' + (rows.length ? rows.join('\\n') : 'इस समय tracked login record नहीं मिला।') +
+        '\\n\\nआज के logins: ' + todayLogins.length +
+        '\\nकुल tracked members with login: ' + loggedIn.length +
+        '\\nNote: पुराने accounts का पिछला login history उपलब्ध नहीं था; नए successful logins से tracking शुरू हुई है।',
+    };
+  }
+
   const asksNew = /(new|नए|नया|हाल ही|recent|latest|आज register|आज जुड़|अभी जुड़)/iu.test(text)
     && /(member|members|user|users|मेंबर|मेम्बर|यूज़र|लोग|बंदा|बंदे|registered|register|रजिस्टर)/iu.test(text);
   const asksNotAdded = /(not added|अभी तक add नहीं|add नहीं हुए|जो add नहीं|बाकी members|बाकी मेंबर)/iu.test(text);
