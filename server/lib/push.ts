@@ -14,6 +14,10 @@ export type PushPayload = {
   url?: string;
   tag?: string;
   urgency?: 'very-low' | 'low' | 'normal' | 'high';
+  kind?: 'message' | 'incoming-call';
+  callId?: string;
+  chatId?: string;
+  mode?: 'voice' | 'video';
 };
 
 const subscriptionKey = (userId: string) => 'user:' + userId + ':push-subscriptions';
