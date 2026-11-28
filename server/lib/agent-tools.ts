@@ -4,6 +4,7 @@ import { getMemberDirectory, getRegisteredMembers, type DirectoryUser } from './
 import { ensurePrivateChat } from './private-chat.js';
 
 export type GuriAgentAction =
+  | { type: 'refresh_chats' }
   | { type: 'start_call'; chatId: string; mode: 'voice' | 'video'; username: string; displayName: string };
 
 export type GuriAgentToolResult = { reply: string; action?: GuriAgentAction } | null;
@@ -142,6 +143,7 @@ export async function executeGuriMemberCommand(
     return {
       reply: 'आपका message "' + send.message + '" ' + resolved.user.displayName + ' (@' + resolved.user.username + ') को भेज दिया गया है।' +
         (privateChat.created ? ' नई private chat भी बना दी गई है।' : ''),
+      action: { type: 'refresh_chats' },
     };
   }
 
@@ -154,6 +156,7 @@ export async function executeGuriMemberCommand(
       reply: privateChat.created
         ? resolved.user.displayName + ' (@' + resolved.user.username + ') को आपकी Nixora friend list में add कर दिया है।'
         : resolved.user.displayName + ' (@' + resolved.user.username + ') पहले से आपकी friend list में हैं।',
+      action: { type: 'refresh_chats' },
     };
   }
 
