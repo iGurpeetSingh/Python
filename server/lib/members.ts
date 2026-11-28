@@ -161,9 +161,15 @@ export async function getMemberDirectory(
   const normalizedFriends = new Set([...friends].filter((id) => allUsers.some((member) => member.id === id)));
   const addedFriends = normalizedFriends.size;
   const now = Date.now();
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const newToday = allUsers.filter((member) => member.createdAt >= todayStart.getTime()).length;
+  const indiaDateParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(now));
+  const indiaDate = Object.fromEntries(indiaDateParts.map((part) => [part.type, part.value]));
+  const todayStart = Date.parse(indiaDate.year + '-' + indiaDate.month + '-' + indiaDate.day + 'T00:00:00+05:30');
+  const newToday = allUsers.filter((member) => member.createdAt >= todayStart && member.createdAt <= now).length;
   const newThisWeek = allUsers.filter((member) => member.createdAt >= now - 7 * 24 * 60 * 60 * 1000).length;
 
   const query = String(options.search || '').trim().toLowerCase().replace(/^@/, '');
