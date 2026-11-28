@@ -147,12 +147,12 @@ function parseMemberModerationCommand(text: string): MemberModerationCommand | n
   const action = patterns.find((candidate) => hasModerationAction(text, candidate.pattern));
   if (!action) return null;
 
-  const uid = text.match(/\b(?:OWN|USR)-[a-f0-9 ]{32}\b/i);
+  const uid = text.match(/\b(?:OWN|USR)-[a-f0-9]{32}\b/i);
   const uuid = text.match(/\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b/i);
   const username = text.match(/@([a-z0-9_]{3,20})/i);
-  const namedTarget = text.match(/(?:username|user\\s*name|यूजरनेम)\\s*[:=]?\\s*([a-z0-9_]{3,20})/i);
+  const namedTarget = text.match(/(?:username|user\s*name|यूजरनेम)\s*[:=]?\s*([a-z0-9_]{3,20})/i);
   const target = uid?.[0] || uuid?.[0] || username?.[1] || namedTarget?.[1] || '';
-  const reasonMatch = text.match(/(?:reason|कारण|वजह)\\s*[:=]?\\s*(.{3,200})$/iu);
+  const reasonMatch = text.match(/(?:reason|कारण|वजह)\s*[:=]?\s*(.{3,200})$/iu);
   const reason = reasonMatch?.[1]?.trim().replace(/[.!?।]+$/g, '').slice(0, 200)
     || 'Owner-requested ' + action.status + ' action via Guri AI.';
   return { target, status: action.status, reason };
