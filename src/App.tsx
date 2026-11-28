@@ -655,6 +655,19 @@ export default function App() {
     setAlertPreferences((current) => {
       const next = { ...current, ...patch };
       saveNixoraAlertPreferences(next);
+      if (typeof patch.vibration === 'boolean' && user && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => {
+          if (!subscription) return;
+          return api('/api/profile', {
+            method: 'POST',
+            body: JSON.stringify({
+              pushAction: 'preferences',
+              endpoint: subscription.endpoint,
+              preferences: { vibration: next.vibration },
+            }),
+          });
+        }).catch((error) => setNotice(error instanceof Error ? 'Vibration preference sync नहीं हुई: ' + error.message : 'Vibration preference sync नहीं हुई।'));
+      }
       return next;
     });
   };
@@ -1122,6 +1135,7 @@ export default function App() {
         </div>
         <div className="nx-appbar-actions">
           {!selectedChat && <button className={'nx-icon-button nx-search-toggle ' + (homeSearchOpen ? 'active' : '')} type="button" aria-label="Search conversations" title="Search conversations" onClick={() => { setHomeSearchOpen((open) => !open); setHomeQuery(''); }}><Search size={19}/></button>}
+          <button className="nx-icon-button nx-alert-settings-trigger" type="button" aria-label="Notification and call settings" title="Notification and call settings" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/></button>
           <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); setMobileActionsOpen(false); }}>
             <Avatar src={user.avatarUrl} name={user.displayName}/>
           </button>
