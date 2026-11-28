@@ -29,6 +29,9 @@ export default async function handler(req: any, res: any) {
     if (!Number(user.temporaryPasswordUsedAt)) {
       return res.status(403).json({ error: 'Log in with the temporary password before choosing a new password.' });
     }
+    if (Number(user.temporaryPasswordExpiresAt || 0) < Date.now()) {
+      return res.status(401).json({ error: 'Temporary password expired. Ask the Nixora owner to reset it again.' });
+    }
 
     const password = String(req.body.password || '');
     if (password.length < 8 || password.length > 128) {
