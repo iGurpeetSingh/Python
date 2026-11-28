@@ -1,9 +1,9 @@
-import { currentUser, User } from '../server/lib/auth.js';
-import { getJson } from '../server/lib/store.js';
-import { getMemberDirectory } from '../server/lib/members.js';
-import { ensurePrivateChat } from '../server/lib/private-chat.js';
-import { isNixoraOwner } from '../server/lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
+import { currentUser, User } from '../lib/auth.js';
+import { getJson } from '../lib/store.js';
+import { getMemberDirectory } from '../lib/members.js';
+import { ensurePrivateChat } from '../lib/private-chat.js';
+import { isNixoraOwner } from '../lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
   if (!await enforceRateLimit(req, res, { scope: 'members-directory-ip', limit: 60, windowSeconds: 60 })) return;
