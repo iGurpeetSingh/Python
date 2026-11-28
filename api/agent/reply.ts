@@ -6,6 +6,7 @@ import { sendPushToUser } from '../../server/lib/push.js';
 import { isNixoraOwner } from '../../server/lib/owner.js';
 import { executeGuriMemberCommand } from '../../server/lib/agent-tools.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../../server/lib/security.js';
+import { handleAgentCodeFix } from '../../server/lib/agent-code-fix.js';
 
 export const config = { maxDuration: 25 };
 
@@ -173,6 +174,8 @@ export default async function handler(req: any, res: any) {
   }
   if (!user) return res.status(401).json({ error: 'Please log in again.' });
   if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Guri AI commands और replies उपलब्ध नहीं हैं।' });
+  const routeMode = new URL(req.url || '/', 'https://nixora.local').searchParams.get('mode');
+  if (routeMode === 'code-fix') return handleAgentCodeFix(user, req, res);
   if (!checkBodySize(req, res, 2048) || !isPlainObject(req.body)) {
     if (!res.headersSent) res.status(400).json({ error: 'Invalid Personal AI request.' });
     return;
