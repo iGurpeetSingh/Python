@@ -3135,3 +3135,26 @@
 @media (prefers-reduced-motion: reduce) {
   .nx-call-round-button { transition: none; }
 }
+
+.nx-call-audio-output {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.nx-call-avatar-rings.is-ringing .ring-one {
+  animation: nx-call-ring-pulse 2.4s ease-out infinite;
+}
+.nx-call-avatar-rings.is-ringing .ring-two {
+  animation: nx-call-ring-pulse 2.4s ease-out .45s infinite;
+}
+@keyframes nx-call-ring-pulse {
+  0% { transform: scale(.94); opacity: .8; }
+  75%, 100% { transform: scale(1.08); opacity: .08; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-call-avatar-rings.is-ringing .ring-one,
+  .nx-call-avatar-rings.is-ringing .ring-two { animation: none; }
+}
