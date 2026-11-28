@@ -60,12 +60,15 @@ function romanizeHindiName(value: string): string {
     .replace(/ph/g, 'f')
     .replace(/chh/g, 'ch')
     .replace(/sh/g, 's')
-    .replace(/(.)\\1+/g, '$1')
     .replace(/a$/g, '');
 }
 
 const normalizeName = (value: string) => romanizeHindiName(value)
   .toLocaleLowerCase()
+  .replace(/ee/g, 'i')
+  .replace(/oo/g, 'u')
+  .replace(/aa/g, 'a')
+  .replace(/ph/g, 'f')
   .replace(/^@/, '')
   .replace(/[^a-z0-9]/g, '');
 
