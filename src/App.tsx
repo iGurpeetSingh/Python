@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, MoreHorizontal, Move, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
@@ -733,6 +733,7 @@ export default function App() {
     avatarCropDragRef.current = null;
     avatarCropImageRef.current = null;
     setAvatarImageSize(null);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
     if (avatarObjectUrlRef.current) {
       URL.revokeObjectURL(avatarObjectUrlRef.current);
       avatarObjectUrlRef.current = null;
@@ -792,7 +793,7 @@ export default function App() {
     }
   };
 
-  const handleAvatarCropPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleAvatarCropPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!avatarImageSize || avatarEditorOpen === false) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
