@@ -1,0 +1,193 @@
+import { createChatClient } from '@ably/chat';
+import type { User } from './auth.js';
+import { getMemberDirectory, getRegisteredMembers, type DirectoryUser } from './members.js';
+import { ensurePrivateChat } from './private-chat.js';
+
+export type GuriAgentAction =
+  | { type: 'start_call'; chatId: string; mode: 'voice' | 'video'; username: string; displayName: string };
+
+export type GuriAgentToolResult = { reply: string; action?: GuriAgentAction } | null;
+
+const cleanCommand = (value: string) => value
+  .trim()
+  .replace(/^(?:hey\s+)?guri[,:\s-]*/i, '')
+  .replace(/^(?:please\s+)/i, '')
+  .trim();
+
+const normalizeName = (value: string) => value.toLocaleLowerCase().replace(/^@/, '').replace(/[^\p{L}\p{N}]/gu, '');
+
+async function resolveMember(ownerId: string, rawQuery: string): Promise<
+  | { user: DirectoryUser }
+  | { matches: DirectoryUser[] }
+  | { missing: true }
+> {
+  const query = rawQuery.trim().replace(/^@/, '').replace(/[,.!?।]+$/g, '').trim();
+  if (!query) return { missing: true };
+  const members = await getRegisteredMembers(ownerId);
+  const usernameMatches = members.filter((member) => member.username.toLowerCase() === query.toLowerCase());
+  if (usernameMatches.length === 1) return { user: usernameMatches[0] };
+  const exactNameMatches = members.filter((member) => normalizeName(member.displayName) === normalizeName(query));
+  if (exactNameMatches.length === 1) return { user: exactNameMatches[0] };
+  if (exactNameMatches.length > 1) return { matches: exactNameMatches.slice(0, 8) };
+  const partial = members.filter((member) =>
+    member.username.toLowerCase().includes(query.toLowerCase()) ||
+    normalizeName(member.displayName).includes(normalizeName(query)),
+  );
+  if (partial.length === 1) return { user: partial[0] };
+  if (partial.length > 1) return { matches: partial.slice(0, 8) };
+  return { missing: true };
+}
+
+function renderChoices(members: DirectoryUser[]): string {
+  return members.map((member, index) => (index + 1) + '. ' + member.displayName + ' — @' + member.username).join('\n');
+}
+
+async function resolveReply(ownerId: string, query: string): Promise<
+  | { user: DirectoryUser }
+  | { reply: string }
+> {
+  const result = await resolveMember(ownerId, query);
+  if ('user' in result) return result;
+  if ('matches' in result) {
+    return { reply: 'इस नाम से कई members मिले हैं। कृपया exact username बताइए:\n' + renderChoices(result.matches) };
+  }
+  return { reply: 'इस नाम से कोई registered member नहीं मिला। Members Page पर username जाँचें या exact username बताइए।' };
+}
+
+function parseCallCommand(text: string): { target: string; mode: 'voice' | 'video' } | null {
+  const match = text.match(/^(.+?)\s+ko\s+(?:(video|वीडियो|voice|वॉइस)\s*)?call(?:\s+(?:karo|kar do|lagao|laga do|करो|कर दो|लगाओ|लगा दो))?$/iu);
+  if (!match) return null;
+  const requested = (match[2] || '').toLowerCase();
+  return { target: match[1].trim(), mode: requested.includes('video') || requested.includes('वीडियो') ? 'video' : 'voice' };
+}
+
+function parseAddFriendCommand(text: string): string | null {
+  const patterns = [
+    /^(.+?)\s+ko\s+(?:friend|फ्रेंड)\s+(?:add|एड)(?:\s+(?:karo|kar do|करो|कर दो))?$/iu,
+    /^(?:friend|फ्रेंड)\s+(?:add|एड)(?:\s+(?:karo|kar do|करो|कर दो))?\s+(.+)$/iu,
+    /^(?:add\s+friend)\s+(.+)$/iu,
+    /^(.+?)\s+ko\s+(?:apna\s+)?friend\s+banao$/iu,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    const target = match?.[1]?.trim();
+    if (target) return target;
+  }
+  return null;
+}
+
+function parseSendMessageCommand(text: string): { target: string; message: string } | null {
+  const match = text.match(/^(.+?)\s+ko\s+(.+?)\s+(?:bhejo|bhej\s+do|bhej\s+dena|bhejdo|send(?:\s+(?:it|message))?|likho|likh\s+do|likh\s+kar\s+bhejo)$/iu);
+  if (!match) return null;
+  const target = match[1].trim();
+  const message = match[2].trim().replace(/^["'“”‘’]|["'“”‘’]$/g, '');
+  if (!target || !message || message.length > 1200) return null;
+  return { target, message };
+}
+
+function renderMemberSummary(
+  counts: { totalRegistered: number; addedFriends: number; notAdded: number; newToday: number; newThisWeek: number },
+): string {
+  return [
+    'Nixora Member Report:',
+    '• Total registered members: ' + counts.totalRegistered,
+    '• Added friends: ' + counts.addedFriends,
+    '• Not added yet: ' + counts.notAdded,
+    '• New registrations today: ' + counts.newToday,
+    '• New registrations in the last 7 days: ' + counts.newThisWeek,
+  ].join('\n');
+}
+
+export async function executeGuriMemberCommand(
+  owner: User,
+  rawText: string,
+  realtime: any,
+): Promise<GuriAgentToolResult> {
+  const text = cleanCommand(rawText);
+  const low = text.toLocaleLowerCase();
+
+  const call = parseCallCommand(text);
+  if (call) {
+    const resolved = await resolveReply(owner.id, call.target);
+    if ('reply' in resolved) return { reply: resolved.reply };
+    const chat = await ensurePrivateChat(owner, resolved.user as User);
+    return {
+      reply: resolved.user.displayName + ' के लिए ' + (call.mode === 'video' ? 'video' : 'voice') + ' call शुरू कर रही हूँ। फोन और camera/microphone permission तैयार रखें।',
+      action: {
+        type: 'start_call',
+        chatId: chat.id,
+        mode: call.mode,
+        username: resolved.user.username,
+        displayName: resolved.user.displayName,
+      },
+    };
+  }
+
+  const send = parseSendMessageCommand(text);
+  if (send) {
+    const resolved = await resolveReply(owner.id, send.target);
+    if ('reply' in resolved) return { reply: resolved.reply };
+    const privateChat = await ensurePrivateChat(owner, resolved.user as User);
+    const chatClient = createChatClient(realtime);
+    const room = await chatClient.rooms.get('nixora:dm:' + privateChat.id);
+    await room.messages.send({
+      text: send.message,
+      metadata: {
+        senderName: 'Guri AI',
+        agent: true,
+        agentAction: 'member-message',
+        source: 'owner-command',
+      },
+    });
+    return {
+      reply: 'आपका message "' + send.message + '" ' + resolved.user.displayName + ' (@' + resolved.user.username + ') को भेज दिया गया है।' +
+        (privateChat.created ? ' नई private chat भी बना दी गई है।' : ''),
+    };
+  }
+
+  const addTarget = parseAddFriendCommand(text);
+  if (addTarget) {
+    const resolved = await resolveReply(owner.id, addTarget);
+    if ('reply' in resolved) return { reply: resolved.reply };
+    const privateChat = await ensurePrivateChat(owner, resolved.user as User);
+    return {
+      reply: privateChat.created
+        ? resolved.user.displayName + ' (@' + resolved.user.username + ') को आपकी Nixora friend list में add कर दिया है।'
+        : resolved.user.displayName + ' (@' + resolved.user.username + ') पहले से आपकी friend list में हैं।',
+    };
+  }
+
+  const asksNew = /(new|नए|नया|हाल ही|recent|latest|आज register|आज जुड़|अभी जुड़)/iu.test(text)
+    && /(member|members|user|users|मेंबर|मेम्बर|यूज़र|लोग|register|रजिस्टर)/iu.test(text);
+  const asksNotAdded = /(not added|अभी तक add नहीं|add नहीं हुए|जो add नहीं|बाकी members|बाकी मेंबर)/iu.test(text);
+  const asksAdded = /(added friends|friend list|friends list|मेरे दोस्त|मेरी friend|फ्रेंड लिस्ट|जो add हैं|added member)/iu.test(text);
+  const asksCount = /(कितने|कितना|total|count|संख्या|गिनती|how many|number of)/iu.test(text)
+    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|लोग|दोस्त)/iu.test(text);
+  const asksList = /(list|सूची|दिखाओ|बताओ|कौन-कौन|नाम बताओ|members बताओ|members दिखाओ)/iu.test(text)
+    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|लोग|दोस्त|register|रजिस्टर)/iu.test(text);
+
+  if (asksNew || asksNotAdded || asksAdded || asksCount || asksList) {
+    const status = asksNotAdded ? 'not-added' : asksAdded ? 'added' : 'all';
+    const directory = await getMemberDirectory(owner.id, { status, page: 1, pageSize: 30 });
+    if (asksCount && !asksList && !asksNew) {
+      const counts = directory.counts;
+      const selected = asksNotAdded ? 'अभी add नहीं हुए members: ' + counts.notAdded
+        : asksAdded ? 'Added friends: ' + counts.addedFriends
+        : 'Total registered members: ' + counts.totalRegistered;
+      return { reply: selected + '\n' + renderMemberSummary(counts) };
+    }
+    const rows = directory.members.slice(0, 20).map((member, index) =>
+      (index + 1) + '. ' + member.displayName + ' — @' + member.username +
+      (member.friendStatus === 'added' ? ' (Added)' : ' (Not added)'),
+    );
+    const heading = asksNew ? 'Recently registered members' : asksNotAdded ? 'Members not added yet' : asksAdded ? 'Your added friends' : 'Registered Nixora members';
+    return {
+      reply: heading + ':\n' + (rows.length ? rows.join('\n') : 'इस category में अभी कोई member नहीं मिला।') +
+        '\n\n' + renderMemberSummary(directory.counts) +
+        (directory.indexing ? '\nपुराने accounts की directory अभी index हो रही है। कुछ seconds बाद फिर पूछें।' : '') +
+        (directory.hasMore ? '\nयह पहली 20 entries हैं। पूरी list के लिए कहें: "अगले members दिखाओ" या Members Page खोलें।' : ''),
+    };
+  }
+
+  return null;
+}
