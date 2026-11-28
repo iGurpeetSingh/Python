@@ -80,14 +80,7 @@ function NixoraLoader({ theme, message }: { theme: 'dark' | 'lavender'; message:
   return (
     <div className={'nx-loader-screen' + (theme === 'lavender' ? ' is-lavender' : '')} role="status" aria-live="polite" aria-label={message}>
       <div className="nx-loader-content">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" className="pl" aria-hidden="true" focusable="false">
-          <circle strokeDashoffset="-376.4" strokeDasharray="377 377" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="8" stroke="var(--nx-loader-ring-1)" fill="none" r="60" cy="64" cx="64" className="pl__ring1" />
-          <circle strokeDashoffset="-329.3" strokeDasharray="329.9 329.9" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="7" stroke="var(--nx-loader-ring-2)" fill="none" r="52.5" cy="64" cx="64" className="pl__ring2" />
-          <circle strokeDashoffset="-288.6" strokeDasharray="289 289" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="6" stroke="var(--nx-loader-ring-3)" fill="none" r="46" cy="64" cx="64" className="pl__ring3" />
-          <circle strokeDashoffset="-254" strokeDasharray="254.5 254.5" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="5" stroke="var(--nx-loader-ring-4)" fill="none" r="40.5" cy="64" cx="64" className="pl__ring4" />
-          <circle strokeDashoffset="-225.8" strokeDasharray="226.2 226.2" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="4" stroke="var(--nx-loader-ring-5)" fill="none" r="36" cy="64" cx="64" className="pl__ring5" />
-          <circle strokeDashoffset="-203.9" strokeDasharray="204.2 204.2" strokeLinecap="round" transform="rotate(-90 64 64)" strokeWidth="3" stroke="var(--nx-loader-ring-6)" fill="none" r="32.5" cy="64" cx="64" className="pl__ring6" />
-        </svg>
+        <div className="nx-triangle-loader" aria-hidden="true" />
         <div className="nx-loader-copy">
           <b>Nixora</b>
           <span>{message}</span>
