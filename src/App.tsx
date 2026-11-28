@@ -1262,7 +1262,7 @@ export default function App() {
               </div>
             ) : (
               <div className="nx-call-profile-area">
-                <div className="nx-call-avatar-rings" aria-hidden="true">
+                <div className={'nx-call-avatar-rings' + (peerCall.status === 'ringing' || peerCall.status === 'calling' ? ' is-ringing' : '')} aria-hidden="true">
                   <span className="ring ring-one"/>
                   <span className="ring ring-two"/>
                   <span className="ring ring-three"/>
