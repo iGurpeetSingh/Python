@@ -85,7 +85,7 @@ self.addEventListener('push', (event) => {
       tag: String(data.tag || (isCall ? 'nixora-incoming-call' : 'nixora-message')),
       renotify: true,
       silent: false,
-      vibrate: isCall ? [0, 420, 180, 420, 180, 650] : [0, 160],
+      vibrate: data.vibrationEnabled === false ? [] : isCall ? [0, 420, 180, 420, 180, 650] : [0, 160],
       requireInteraction: isCall,
       data: {
         url: data.url || '/',
