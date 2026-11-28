@@ -196,8 +196,8 @@ export async function executeGuriMemberCommand(
     };
   }
 
-  const asksNew = /(new|नए|नया|हाल ही|recent|latest|आज register|आज जुड़|अभी जुड़)/iu.test(text)
-    && /(member|members|user|users|मेंबर|मेम्बर|यूज़र|लोग|बंदा|बंदे|registered|register|रजिस्टर)/iu.test(text);
+  const asksNew = /(new|नए|नया|नए सदस्य|हाल ही|recent|latest|आज register|आज जुड़|अभी जुड़)/iu.test(text)
+    && /(member|members|user|users|मेंबर|मेम्बर|यूज़र|यूजर|लोग|बंदा|बंदे|सदस्य|registered|register|रजिस्टर)/iu.test(text);
   const asksNotAdded = /(not added|अभी तक add नहीं|add नहीं हुए|जो add नहीं|बाकी members|बाकी मेंबर)/iu.test(text);
   const asksAdded = /(added friends|friend list|friends list|मेरे दोस्त|मेरी friend|फ्रेंड लिस्ट|जो add हैं|added member)/iu.test(text);
   const asksCount = /(कितने|कितना|कितनी|total|count|संख्या|गिनती|how many|number of)/iu.test(text)
