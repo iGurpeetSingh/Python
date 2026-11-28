@@ -33,6 +33,9 @@ export default async function handler(req: any, res: any) {
     if (user.mustChangePassword === true && Number(user.temporaryPasswordExpiresAt || 0) < Date.now()) {
       return res.status(401).json({ error: 'Temporary password expired. Please ask the Nixora owner to reset it again.' });
     }
+    if (user.mustChangePassword === true && Number(user.temporaryPasswordUsedAt || 0) > 0) {
+      return res.status(401).json({ error: 'Temporary password has already been used. Continue password setup in your existing session or ask the owner for a new reset.' });
+    }
 
     const deviceToken = getOrCreateDeviceToken(req, res);
     let boundAccountId = await getDeviceAccountId(deviceToken);
