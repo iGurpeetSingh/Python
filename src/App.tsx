@@ -2,7 +2,17 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent
 import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
-import { usePeerCall } from './usePeerCall';
+import { usePeerCall, type IncomingCallInvite } from './usePeerCall';
+import {
+  audioFileToDataUrl,
+  loadNixoraAlertPreferences,
+  playNixoraNotificationSound,
+  saveNixoraAlertPreferences,
+  startNixoraRingtone,
+  stopNixoraVibration,
+  vibrateNixoraCall,
+  type NixoraAlertPreferences,
+} from './alert-settings';
 
 type User = { id: string; username: string; displayName: string; avatarUrl?: string };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
@@ -140,6 +150,12 @@ export default function App() {
   const [reactionToolbarTarget, setReactionToolbarTarget] = useState('');
   const [notificationStatus, setNotificationStatus] = useState<'off' | 'on' | 'denied' | 'unsupported'>('off');
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [alertSettingsOpen, setAlertSettingsOpen] = useState(false);
+  const [alertPreferences, setAlertPreferences] = useState<NixoraAlertPreferences>(() => loadNixoraAlertPreferences());
+  const alertPreferencesRef = useRef(alertPreferences);
+  alertPreferencesRef.current = alertPreferences;
+  const alertNotificationFileRef = useRef<HTMLInputElement>(null);
+  const alertRingtoneFileRef = useRef<HTMLInputElement>(null);
   const [canManageRules, setCanManageRules] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesText, setRulesText] = useState('');
@@ -178,6 +194,7 @@ export default function App() {
     chatTargets: chats.filter((chat) => chat.kind === 'dm' && chat.userId).map((chat) => ({ chatId: chat.id, userId: chat.userId || '' })),
     selectedChatId: selectedChat?.kind === 'dm' ? selectedChat.id : '',
     myUserId: user?.id || '',
+    callerName: user?.displayName || 'Nixora Contact',
   });
   const callChat = chats.find((chat) => chat.id === peerCall.chatId);
   const backgroundDmTargetsKey = JSON.stringify(
@@ -210,6 +227,41 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [peerCall.status]);
+
+  useEffect(() => {
+    if (peerCall.status !== 'ringing') {
+      stopNixoraVibration();
+      return;
+    }
+    const stopRingtone = startNixoraRingtone(alertPreferences);
+    vibrateNixoraCall(alertPreferences.vibration);
+    return () => {
+      stopRingtone();
+      stopNixoraVibration();
+    };
+  }, [peerCall.status, alertPreferences]);
+
+  useEffect(() => {
+    if (!user || !chats.length || peerCall.status !== 'idle') return;
+    const callId = new URLSearchParams(window.location.search).get('incomingCall');
+    if (!callId) return;
+    let cancelled = false;
+    api<{ invitation: IncomingCallInvite }>('/api/calls?callId=' + encodeURIComponent(callId))
+      .then(({ invitation }) => {
+        if (cancelled) return;
+        if (peerCall.restoreIncomingCall(invitation)) {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete('incomingCall');
+          window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search + nextUrl.hash);
+        } else {
+          setNotice('यह incoming call अब उपलब्ध नहीं है। दोबारा call करवाएँ।');
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setNotice(error instanceof Error ? error.message : 'Incoming call restore नहीं हो पाई।');
+      });
+    return () => { cancelled = true; };
+  }, [user?.id, chats.length, peerCall.status, peerCall.restoreIncomingCall]);
 
   const callDurationLabel = String(Math.floor(callSeconds / 60)).padStart(2, '0') + ':' + String(callSeconds % 60).padStart(2, '0');
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
@@ -340,6 +392,7 @@ export default function App() {
           const item = toMessage(event.message, clientId, otherName, selectedId);
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
+          if (item.type === 'other') playNixoraNotificationSound(alertPreferencesRef.current);
           const activeChat = selectedChatRef.current;
           if (activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
             void api('/api/agent/reply', {
@@ -587,6 +640,38 @@ export default function App() {
     if (notificationBusy) return;
     if (notificationStatus === 'on') void disablePushNotifications();
     else void enablePushNotifications();
+  };
+
+  const updateAlertPreferences = (patch: Partial<NixoraAlertPreferences>) => {
+    setAlertPreferences((current) => {
+      const next = { ...current, ...patch };
+      saveNixoraAlertPreferences(next);
+      return next;
+    });
+  };
+
+  const uploadAlertSound = async (kind: 'notification' | 'ringtone', file?: File) => {
+    if (!file) return;
+    try {
+      const dataUrl = await audioFileToDataUrl(file);
+      if (kind === 'notification') {
+        updateAlertPreferences({ notificationSound: 'custom', customNotificationSound: dataUrl });
+      } else {
+        updateAlertPreferences({ ringtone: 'custom', customRingtone: dataUrl });
+      }
+      setNotice(kind === 'notification' ? 'Custom notification sound सेव हो गया।' : 'Custom ringtone सेव हो गई।');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Audio file सेव नहीं हो पाई।');
+    }
+  };
+
+  const previewRingtone = () => {
+    const stop = startNixoraRingtone(alertPreferences);
+    if (alertPreferences.vibration) vibrateNixoraCall(true);
+    window.setTimeout(() => {
+      stop();
+      stopNixoraVibration();
+    }, 3200);
   };
 
   const savePersonalRules = async (nextRules = rulesText) => {
@@ -1033,6 +1118,7 @@ export default function App() {
           </button>
           <button className="nx-icon-button nx-more-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
+            <button type="button" role="menuitem" onClick={() => { setAlertSettingsOpen(true); setMobileActionsOpen(false); }}><Bell size={17}/> Notification & call settings</button>
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
             <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out'}</button>
@@ -1206,12 +1292,75 @@ export default function App() {
           <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>
           <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
             <button type="button" className="active" onClick={() => { setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
-            <button type="button" disabled={notificationBusy || notificationStatus === 'unsupported'} onClick={togglePushNotifications}><Bell size={19}/><span>Alerts</span></button>
+            <button type="button" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/><span>Alerts</span></button>
             <button type="button" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}><UserCircle size={19}/><span>Profile</span></button>
             {canManageRules && <button type="button" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/><span>Settings</span></button>}
           </nav>
         </main>
       )}
+
+      {alertSettingsOpen && <div className="nx-modal-backdrop nx-alert-settings-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setAlertSettingsOpen(false); }}>
+        <section className="nx-alert-settings-modal" role="dialog" aria-modal="true" aria-labelledby="nx-alert-settings-title">
+          <button className="nx-modal-close" type="button" onClick={() => setAlertSettingsOpen(false)} aria-label="Close alert settings"><X size={18}/></button>
+          <span className="nx-settings-kicker">NIXORA ALERTS</span>
+          <h2 id="nx-alert-settings-title">Notification & call settings</h2>
+          <p className="nx-alert-settings-intro">अपनी message sound, incoming call ringtone और vibration सेट करें। ये preferences इसी device पर सेव होंगी।</p>
+
+          <div className="nx-alert-setting-row">
+            <div className="nx-alert-setting-copy"><b>Custom notification sound</b><small>नया private message आने पर बजेगी</small></div>
+            <div className="nx-alert-setting-controls">
+              <select aria-label="Notification sound" value={alertPreferences.notificationSound} onChange={(event) => updateAlertPreferences({ notificationSound: event.target.value as NixoraAlertPreferences['notificationSound'] })}>
+                <option value="chime">Nixora chime</option><option value="bell">Classic bell</option><option value="soft">Soft tone</option>
+                <option value="custom" disabled={!alertPreferences.customNotificationSound}>Uploaded sound</option>
+              </select>
+              <input ref={alertNotificationFileRef} type="file" accept="audio/*" hidden onChange={(event) => { void uploadAlertSound('notification', event.target.files?.[0]); event.currentTarget.value = ''; }}/>
+              <button type="button" className="nx-alert-secondary" onClick={() => alertNotificationFileRef.current?.click()}>Upload</button>
+              <button type="button" className="nx-alert-test" onClick={() => playNixoraNotificationSound(alertPreferences)}>Test</button>
+            </div>
+          </div>
+
+          <div className="nx-alert-setting-row">
+            <div className="nx-alert-setting-copy"><b>Incoming call ringtone</b><small>Voice और video call आने पर बजेगी</small></div>
+            <div className="nx-alert-setting-controls">
+              <select aria-label="Incoming call ringtone" value={alertPreferences.ringtone} onChange={(event) => updateAlertPreferences({ ringtone: event.target.value as NixoraAlertPreferences['ringtone'] })}>
+                <option value="classic">Classic ring</option><option value="digital">Digital ring</option><option value="gentle">Gentle ring</option>
+                <option value="custom" disabled={!alertPreferences.customRingtone}>Uploaded ringtone</option>
+              </select>
+              <input ref={alertRingtoneFileRef} type="file" accept="audio/*" hidden onChange={(event) => { void uploadAlertSound('ringtone', event.target.files?.[0]); event.currentTarget.value = ''; }}/>
+              <button type="button" className="nx-alert-secondary" onClick={() => alertRingtoneFileRef.current?.click()}>Upload</button>
+              <button type="button" className="nx-alert-test" onClick={previewRingtone}>Test</button>
+            </div>
+          </div>
+
+          <div className="nx-alert-setting-row">
+            <div className="nx-alert-setting-copy"><b>Background incoming call alert</b><small>App बंद या background में होने पर system notification</small></div>
+            <div className="nx-alert-setting-controls">
+              <span className={'nx-alert-status ' + (notificationStatus === 'on' ? 'active' : notificationStatus === 'denied' ? 'blocked' : '')}>
+                {notificationStatus === 'on' ? 'Enabled' : notificationStatus === 'denied' ? 'Permission blocked' : notificationStatus === 'unsupported' ? 'Use Chrome PWA' : 'Not enabled'}
+              </span>
+              <button type="button" className="nx-alert-test" disabled={notificationBusy || notificationStatus === 'unsupported'} onClick={togglePushNotifications}>
+                {notificationBusy ? 'Please wait…' : notificationStatus === 'on' ? 'Turn off' : 'Enable'}
+              </button>
+            </div>
+          </div>
+
+          <div className="nx-alert-setting-row">
+            <div className="nx-alert-setting-copy"><b>Call vibration</b><small>Incoming call पर vibration pattern</small></div>
+            <label className="nx-alert-switch">
+              <input type="checkbox" checked={alertPreferences.vibration} onChange={(event) => updateAlertPreferences({ vibration: event.target.checked })}/>
+              <span/>
+            </label>
+          </div>
+
+          <div className="nx-alert-settings-note">
+            <Bell size={15}/>
+            <span>Background notification की sound और vibration Android/phone की notification settings से भी नियंत्रित होती हैं। Custom uploaded audio app खुला होने पर बजेगी; browser push notification के लिए Android में Nixora/Chrome notification sound भी Allow रखें।</span>
+          </div>
+          <div className="nx-alert-settings-footer">
+            <button type="button" className="nx-primary" onClick={() => setAlertSettingsOpen(false)}>Done</button>
+          </div>
+        </section>
+      </div>}
 
       {profileOpen && <div className="nx-modal-backdrop" role="presentation" onClick={(event)=>{if(event.target===event.currentTarget)setProfileOpen(false);}}>
         <section className="nx-profile-modal" role="dialog" aria-modal="true" aria-labelledby="nx-profile-title">
