@@ -337,7 +337,7 @@ export default function App() {
           page: String(membersPageNumber),
           pageSize: '30',
         });
-        const result = await api<MemberDirectoryResponse>('/api/members?' + query.toString());
+        const result = await api<MemberDirectoryResponse>('/api/chats?action=members&' + query.toString());
         if (cancelled) return;
         setMembers(result.members);
         setMemberCounts(result.counts);
