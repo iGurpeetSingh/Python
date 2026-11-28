@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { addToSet, redis, setJson } from '../lib/store.js';
 import { hashPassword, publicUser, setSession, User } from '../lib/auth.js';
 import { isNixoraOwner } from '../lib/owner.js';
+import { recordMemberIndex } from '../lib/members.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
@@ -31,7 +32,8 @@ export default async function handler(req: any, res: any) {
 
     const pass = hashPassword(password);
     const user: User = { id, username, displayName: displayName || username, passwordHash: pass.salt + ':' + pass.hash, createdAt: Date.now() };
-    await setJson('user:' + id, user);
+    await setJson('user:' + id, { ...user, lastLoginAt: user.createdAt });
+    await recordMemberIndex(id, user.createdAt);
     // Personal AI Agent is provisioned only for the configured owner account.
     if (isNixoraOwner(id)) {
       await addToSet('user:' + id + ':chats', 'agent:' + id);
