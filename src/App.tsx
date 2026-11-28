@@ -1488,14 +1488,29 @@ export default function App() {
             <article><span>Not added</span><b>{memberCounts.notAdded.toLocaleString('en-IN')}</b><small>Registered, not connected</small></article>
             <article><span>New today</span><b>{memberCounts.newToday.toLocaleString('en-IN')}</b><small>New registrations today</small></article>
           </section>
+          <section className="nx-members-access-overview" aria-label="Account moderation counts">
+            <article><span>Active</span><b>{memberCounts.active.toLocaleString('en-IN')}</b></article>
+            <article><span>Restricted</span><b>{memberCounts.restricted.toLocaleString('en-IN')}</b></article>
+            <article><span>Suspended</span><b>{memberCounts.suspended.toLocaleString('en-IN')}</b></article>
+            <article><span>Removed</span><b>{memberCounts.removed.toLocaleString('en-IN')}</b></article>
+          </section>
           <section className="nx-members-directory">
             <div className="nx-members-tools">
               <label className="nx-members-search"><Search size={17}/><input value={membersSearch} onChange={(event) => { setMembersSearch(event.target.value); setMembersPageNumber(1); }} placeholder="Search member name or username…"/></label>
-              <div className="nx-members-filters" role="tablist" aria-label="Filter members">
+              <div className="nx-members-filters" role="tablist" aria-label="Filter friends">
                 <button type="button" className={membersStatus === 'all' ? 'active' : ''} onClick={() => { setMembersStatus('all'); setMembersPageNumber(1); }}>All</button>
                 <button type="button" className={membersStatus === 'added' ? 'active' : ''} onClick={() => { setMembersStatus('added'); setMembersPageNumber(1); }}>Added</button>
                 <button type="button" className={membersStatus === 'not-added' ? 'active' : ''} onClick={() => { setMembersStatus('not-added'); setMembersPageNumber(1); }}>Not added</button>
               </div>
+              <label className="nx-members-access-filter">Account access
+                <select value={membersModerationFilter} onChange={(event) => { setMembersModerationFilter(event.target.value as typeof membersModerationFilter); setMembersPageNumber(1); }} aria-label="Filter account access">
+                  <option value="all">All accounts</option>
+                  <option value="active">Active</option>
+                  <option value="restricted">Restricted</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="removed">Removed</option>
+                </select>
+              </label>
             </div>
             {membersIndexing && <div className="nx-members-index-status"><RefreshCw size={14}/> पुराने accounts का directory index तैयार हो रहा है। यह background में आगे बढ़ेगा।</div>}
             {membersLoading && members.length === 0 ? (
@@ -1507,8 +1522,24 @@ export default function App() {
                     <span className="nx-member-avatar"><Avatar src={member.avatarUrl} name={member.displayName}/></span>
                     <span className="nx-member-main"><b>{member.displayName}</b><small>@{member.username}</small><small>Registered {new Date(member.createdAt).toLocaleDateString('en-IN')} · {member.lastLoginAt ? 'Last login ' + new Date(member.lastLoginAt).toLocaleDateString('en-IN') : 'No login recorded'}</small></span>
                     <span className={'nx-member-status ' + (member.friendStatus === 'added' ? 'added' : 'not-added')}>{member.friendStatus === 'added' ? 'Added' : 'Not added'}</span>
-                    {member.friendStatus === 'not-added' && <button type="button" className="nx-member-add" disabled={Boolean(memberActionBusy)} onClick={() => void addMemberFriend(member)}>{memberActionBusy === member.id ? 'Adding…' : <><UserPlus size={15}/> Add friend</>}</button>}
+                    <span className={'nx-member-access-status ' + member.accountStatus}>{member.accountStatus === 'active' ? 'Active' : member.accountStatus === 'restricted' ? 'Restricted' : member.accountStatus === 'suspended' ? 'Suspended' : 'Removed'}</span>
+                    {member.accountStatus !== 'active' && member.moderationReason && <span className="nx-member-reason" title={member.moderationReason}>Reason: {member.moderationReason}</span>}
+                    {member.friendStatus === 'not-added' && member.accountStatus === 'active' && <button type="button" className="nx-member-add" disabled={Boolean(memberActionBusy)} onClick={() => void addMemberFriend(member)}>{memberActionBusy === member.id ? 'Adding…' : <><UserPlus size={15}/> Add friend</>}</button>}
                     {member.friendStatus === 'added' && <span className="nx-member-check"><CheckCheck size={16}/></span>}
+                    <div className="nx-member-admin-actions" aria-label={'Admin actions for @' + member.username}>
+                      {member.accountStatus === 'active' ? <>
+                        <button type="button" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'restricted')}>Restrict</button>
+                        <button type="button" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'restricted', 'Suspected fake or duplicate account')}>Flag fake / duplicate</button>
+                        <button type="button" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'suspended')}>Suspend</button>
+                        <button type="button" className="remove" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'removed')}>Remove</button>
+                      </> : member.accountStatus === 'removed' ? (
+                        <button type="button" className="restore" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'active')}>Restore member</button>
+                      ) : <>
+                        <button type="button" className="restore" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'active')}>Restore access</button>
+                        {member.accountStatus === 'restricted' && <button type="button" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'suspended')}>Suspend</button>}
+                        <button type="button" className="remove" disabled={Boolean(memberActionBusy)} onClick={() => void changeMemberAccess(member, 'removed')}>Remove</button>
+                      </>}
+                    </div>
                   </article>
                 ))}
               </div>
