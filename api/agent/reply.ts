@@ -51,36 +51,7 @@ async function handleDmAutoReply(user: any, chatId: string, serial: string, res:
     if (lock !== 'OK') return res.status(200).json({ ok: true, duplicate: true });
     locked = true;
 
-    const memberToolResult = await executeGuriMemberCommand(user, text, realtime);
-    if (memberToolResult) {
-      await room.messages.send({
-        text: memberToolResult.reply,
-        metadata: {
-          senderName: 'Guri AI',
-          agent: true,
-          sourceSerial: serial,
-          agentAction: 'member-control',
-        },
-      });
-      try {
-        await sendPushToUser(user.id, {
-          title: 'Guri AI',
-          body: memberToolResult.reply.slice(0, 160),
-          url: '/?chat=' + encodeURIComponent('agent:' + user.id),
-          tag: 'nixora-agent-' + user.id,
-        });
-      } catch (pushError) {
-        console.error('Guri member command push notification error', pushError);
-      }
-      await redis(['SET', lockKey, 'done', 'EX', 604800]);
-      return res.status(200).json({ ok: true, replied: true, action: memberToolResult.action || null });
-    }
-
     const context = history.items
-      .filter((message: any) => message.serial !== serial)
-      .slice(0, 12)
-      .reverse()
-      .map((message: any) => ({
       .filter((message: any) => String(message.serial) !== serial)
       .slice(0, 12)
       .reverse()
@@ -144,7 +115,7 @@ async function handleDmAutoReply(user: any, chatId: string, serial: string, res:
       metadata: { senderName: 'Guri AI', agent: true, sourceSerial: serial, agentAction: 'continue' },
     });
     await redis(['SET', lockKey, 'done', 'EX', 604800]);
-    return res.status(200).json({ ok: true, replied: true });
+    return res.status(200).json({ ok: true, replied: true, reply: answer });
   } catch (error) {
     if (locked) {
       try { await redis(['DEL', lockKey]); } catch { /* allow webhook/client retry */ }
@@ -243,6 +214,36 @@ export default async function handler(req: any, res: any) {
     const result = await redis(['SET', lockKey, 'processing', 'NX', 'EX', 60]);
     if (result !== 'OK') return res.status(200).json({ ok: true, duplicate: true });
     locked = true;
+
+    const memberToolResult = await executeGuriMemberCommand(user, text, realtime);
+    if (memberToolResult) {
+      await room.messages.send({
+        text: memberToolResult.reply,
+        metadata: {
+          senderName: 'Guri AI',
+          agent: true,
+          sourceSerial: serial,
+          agentAction: 'member-control',
+        },
+      });
+      try {
+        await sendPushToUser(user.id, {
+          title: 'Guri AI',
+          body: memberToolResult.reply.slice(0, 160),
+          url: '/?chat=' + encodeURIComponent('agent:' + user.id),
+          tag: 'nixora-agent-' + user.id,
+        });
+      } catch (pushError) {
+        console.error('Guri member command push notification error', pushError);
+      }
+      await redis(['SET', lockKey, 'done', 'EX', 604800]);
+      return res.status(200).json({
+        ok: true,
+        replied: true,
+        reply: memberToolResult.reply,
+        action: memberToolResult.action || null,
+      });
+    }
 
     const context = history.items
       .filter((message: any) => message.serial !== serial)
