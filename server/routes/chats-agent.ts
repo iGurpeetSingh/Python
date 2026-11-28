@@ -1,6 +1,7 @@
 import { currentUser } from '../lib/auth.js';
 import { getJson, setJson } from '../lib/store.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
+import { isNixoraOwner } from '../lib/owner.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'PATCH') {
@@ -16,6 +17,7 @@ export default async function handler(req: any, res: any) {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'Please log in.' });
     if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Chat AI settings नहीं बदली जा सकतीं।' });
+    if (!isNixoraOwner(user.id)) return res.status(403).json({ error: 'Guri AI Agent settings केवल Owner बदल सकता है।' });
     const chatId = String(req.body?.chatId || '');
     const enabled = req.body?.enabled;
     if (!/^[a-f0-9]{32}$/.test(chatId) || typeof enabled !== 'boolean') {
