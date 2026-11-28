@@ -18,7 +18,7 @@ import {
 type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean; accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed' };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
-type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
+type DirectoryMember = { id:string; uid:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
 type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number; active:number; restricted:number; suspended:number; removed:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 const AI_ID = 'nixora-ai-agent';
 
@@ -1509,7 +1509,7 @@ export default function App() {
           </section>
           <section className="nx-members-directory">
             <div className="nx-members-tools">
-              <label className="nx-members-search"><Search size={17}/><input value={membersSearch} onChange={(event) => { setMembersSearch(event.target.value); setMembersPageNumber(1); }} placeholder="Search member name or username…"/></label>
+              <label className="nx-members-search"><Search size={17}/><input value={membersSearch} onChange={(event) => { setMembersSearch(event.target.value); setMembersPageNumber(1); }} placeholder="Search name, username or UID…"/></label>
               <div className="nx-members-filters" role="tablist" aria-label="Filter friends">
                 <button type="button" className={membersStatus === 'all' ? 'active' : ''} onClick={() => { setMembersStatus('all'); setMembersPageNumber(1); }}>All</button>
                 <button type="button" className={membersStatus === 'added' ? 'active' : ''} onClick={() => { setMembersStatus('added'); setMembersPageNumber(1); }}>Added</button>
@@ -1533,7 +1533,7 @@ export default function App() {
                 {members.map((member) => (
                   <article className="nx-member-row" key={member.id}>
                     <span className="nx-member-avatar"><Avatar src={member.avatarUrl} name={member.displayName}/></span>
-                    <span className="nx-member-main"><b>{member.displayName}</b><small>@{member.username}</small><small>Registered {new Date(member.createdAt).toLocaleDateString('en-IN')} · {member.lastLoginAt ? 'Last login ' + new Date(member.lastLoginAt).toLocaleDateString('en-IN') : 'No login recorded'}</small></span>
+                    <span className="nx-member-main"><b>{member.displayName}</b><small>@{member.username} · {member.uid}</small><small>Registered {new Date(member.createdAt).toLocaleDateString('en-IN')} · {member.lastLoginAt ? 'Last login ' + new Date(member.lastLoginAt).toLocaleDateString('en-IN') : 'No login recorded'}</small></span>
                     <span className={'nx-member-status ' + (member.friendStatus === 'added' ? 'added' : 'not-added')}>{member.friendStatus === 'added' ? 'Added' : 'Not added'}</span>
                     <span className={'nx-member-access-status ' + member.accountStatus}>{member.accountStatus === 'active' ? 'Active' : member.accountStatus === 'restricted' ? 'Restricted' : member.accountStatus === 'suspended' ? 'Suspended' : 'Removed'}</span>
                     {member.accountStatus !== 'active' && member.moderationReason && <span className="nx-member-reason" title={member.moderationReason}>Reason: {member.moderationReason}</span>}
