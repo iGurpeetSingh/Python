@@ -3158,3 +3158,845 @@
   .nx-call-avatar-rings.is-ringing .ring-one,
   .nx-call-avatar-rings.is-ringing .ring-two { animation: none; }
 }
+
+
+/* Single fixed Nixora rose theme — matching the supplied mobile chat references. */
+.nixora-app.nx-workspace.nx-theme-lavender {
+  --nx-pink: #bd4f91;
+  --nx-pink-deep: #9f3d7c;
+  --nx-pink-light: #f8e8f1;
+  --nx-pink-border: #ead2e0;
+  --nx-ink: #332b35;
+  --nx-muted: #988a97;
+  background: #fffafd;
+  color: var(--nx-ink);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar {
+  z-index: 30;
+  flex-basis: 62px;
+  min-height: 62px;
+  padding: 0 clamp(15px, 3vw, 30px);
+  border-bottom: 1px solid #f1e4ec;
+  background: rgba(255, 252, 254, .96);
+  box-shadow: 0 2px 12px rgba(118, 58, 92, .035);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand { gap: 9px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand .nx-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #d36aab, #a84386);
+  color: #fff;
+  font-size: 17px;
+  box-shadow: 0 5px 13px rgba(187, 79, 145, .2);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand b {
+  color: #4b3547;
+  font-size: 17px;
+  letter-spacing: -.035em;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand small {
+  color: #a88da0;
+  font-size: 7px;
+  letter-spacing: .16em;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-actions { gap: 8px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-icon-button,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-profile-button {
+  width: 37px;
+  height: 37px;
+  flex-basis: 37px;
+  border: 1px solid #f0e0e9;
+  border-radius: 50%;
+  background: #fff4fa;
+  color: #a95788;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-icon-button:hover,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-icon-button.active {
+  border-color: #dca8c7;
+  background: #f8e8f1;
+  color: #a63f7e;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-profile-button {
+  overflow: hidden;
+  border: 2px solid #e9c5d9;
+  background: #bd4f91;
+  color: #fff;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-profile-button img { object-fit: cover; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-mobile-actions-menu {
+  top: calc(100% + 9px);
+  border-color: #efdce7;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 14px 38px rgba(91, 52, 78, .16);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-mobile-actions-menu button { color: #594958; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-mobile-actions-menu button:hover { background: #fff0f7; color: #a33f7a; }
+
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-page {
+  width: min(780px, 100%);
+  padding: clamp(20px, 4vw, 34px) clamp(16px, 3vw, 28px) 34px;
+  background: #fffafd;
+  scrollbar-width: none;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-page::-webkit-scrollbar,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-chat-page .nx-message-scroll::-webkit-scrollbar { display: none; }
+.nx-reference-home-intro {
+  align-items: center;
+  margin-bottom: 18px;
+}
+.nx-reference-home-intro .nx-home-eyebrow {
+  margin-bottom: 5px;
+  color: #b26b99;
+  font-size: 8px;
+  letter-spacing: .18em;
+}
+.nx-reference-home-intro h1 {
+  color: #3c3040;
+  font-size: clamp(23px, 3vw, 29px);
+  letter-spacing: -.04em;
+  font-weight: 820;
+}
+.nx-reference-home-intro p {
+  margin-top: 5px;
+  color: #9b8d9b;
+  font-size: 11px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-chat-count {
+  padding: 8px 11px;
+  border: 1px solid #efdce8;
+  background: #fff3f9;
+  color: #aa4e86;
+  font-size: 10px;
+}
+.nx-local-search {
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 13px;
+  padding: 0 12px;
+  border: 1px solid #edd8e4;
+  border-radius: 13px;
+  background: #fff;
+  color: #aa6691;
+  box-shadow: 0 3px 12px rgba(142, 66, 109, .045);
+}
+.nx-local-search:focus-within { border-color: #d99fc2; box-shadow: 0 0 0 3px rgba(189, 79, 145, .08); }
+.nx-local-search input {
+  width: 100%;
+  min-width: 0;
+  height: 41px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #483b48;
+  font: inherit;
+  font-size: 12px;
+}
+.nx-local-search input::placeholder { color: #b4a5b1; }
+.nx-local-search button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f8eaf2;
+  color: #a8568b;
+}
+.nx-home-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 1px 0 13px;
+  scrollbar-width: none;
+}
+.nx-home-filter-row::-webkit-scrollbar { display: none; }
+.nx-home-filter-row button {
+  min-height: 31px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  border: 1px solid #ead9e4;
+  border-radius: 999px;
+  background: #fff;
+  color: #8e7a8a;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nx-home-filter-row button span {
+  color: #b29eaf;
+  font-size: 9px;
+  font-weight: 750;
+}
+.nx-home-filter-row button.active {
+  border-color: #bd4f91;
+  background: #bd4f91;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(189, 79, 145, .16);
+}
+.nx-home-filter-row button.active span { color: rgba(255,255,255,.8); }
+.nx-new-chat-panel {
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid #f0dce8;
+  border-radius: 15px;
+  background: #fff7fb;
+}
+.nx-new-chat-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 1px 9px;
+  color: #64485f;
+  font-size: 11px;
+  font-weight: 800;
+}
+.nx-new-chat-title button {
+  width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f8e7f0;
+  color: #a34e82;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search {
+  min-height: 45px;
+  padding: 4px;
+  border-color: #edd8e4;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: none;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search-field { color: #b06c98; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search-field input {
+  height: 35px;
+  color: #453846;
+  font-size: 11px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search-field input::placeholder { color: #b5a8b4; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search > button,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-new-chat-panel .nx-home-search-result > button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #cb65a1, #a84687);
+  color: #fff;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-search-result {
+  border-color: #efd9e7;
+  background: #fff;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-search-user b,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-chat-copy b { color: #433643; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-search-user small,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-chat-copy small { color: #9b8a99; }
+.nx-reference-chat-section { margin-top: 2px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-section-heading { margin-bottom: 8px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-section-heading h2 {
+  color: #483849;
+  font-size: 14px;
+  font-weight: 820;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-section-heading p {
+  margin-top: 3px;
+  color: #a496a3;
+  font-size: 10px;
+}
+.nx-home-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid #f4eaf0;
+}
+.nx-home-chat-row {
+  width: 100%;
+  min-width: 0;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 4px;
+  border: 0;
+  border-bottom: 1px solid #f2e9ef;
+  border-radius: 0;
+  background: transparent;
+  color: #433644;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease;
+}
+.nx-home-chat-row:hover,
+.nx-home-chat-row:focus-visible { background: #fff5fa; outline: none; }
+.nx-home-row-avatar {
+  position: relative;
+  width: 45px;
+  height: 45px;
+  flex: 0 0 45px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #f0dce8;
+  border-radius: 50%;
+  background: #f7eaf1;
+  color: #a84c84;
+  font-size: 16px;
+  font-weight: 800;
+}
+.nx-home-row-avatar img,
+.nx-home-row-avatar .nx-avatar-image,
+.nx-home-row-avatar > span {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.nx-home-row-avatar.ai {
+  border-color: #e4d6ef;
+  background: #f0eafa;
+  color: #8765b0;
+}
+.nx-home-row-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.nx-home-row-copy b {
+  overflow: hidden;
+  color: #443642;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-home-row-copy small {
+  overflow: hidden;
+  color: #998d9a;
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-home-row-trailing {
+  min-width: 35px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #c4a4b7;
+}
+.nx-home-row-tag {
+  padding: 4px 7px;
+  border: 1px solid #e6d9ef;
+  border-radius: 999px;
+  background: #f7f1fb;
+  color: #8e6aac;
+  font-size: 8px;
+  font-weight: 850;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-empty {
+  min-height: 190px;
+  border-color: #ecd9e6;
+  background: #fff8fc;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-empty > span {
+  background: #f8e8f1;
+  color: #b24f8d;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-empty b { color: #4b3b49; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-home-empty p { color: #9d8c9b; }
+.nx-mobile-bottom-nav { display: none; }
+.nx-home-fab { display: none; }
+
+/* Chat conversation follows the second reference: rose outgoing bubbles and white incoming bubbles. */
+.nixora-app.nx-workspace.nx-theme-lavender .nx-chat-page {
+  width: min(860px, 100%);
+  background: #fff;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header {
+  min-height: 68px;
+  border-bottom: 1px solid #f0e5ec;
+  background: #fff;
+}
+.nx-reference-chat-header { gap: 10px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-back-home {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff5fa;
+  color: #a24b80;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-large-avatar {
+  width: 39px;
+  height: 39px;
+  flex: 0 0 39px;
+  border: 1px solid #efdce7;
+  border-radius: 50%;
+  background: #be4e90;
+  color: #fff;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-large-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-conversation-name {
+  min-width: 0;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-conversation-name b {
+  overflow: hidden;
+  color: #453745;
+  font-size: 13px;
+  font-weight: 820;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-conversation-name small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #9b8a98;
+  font-size: 9px;
+}
+.nx-chat-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: #d6b9cb;
+}
+.nx-chat-status-dot.online { background: #34ad86; box-shadow: 0 0 0 3px rgba(52, 173, 134, .1); }
+.nx-reference-chat-header .nx-head-actions { gap: 5px; }
+.nx-reference-chat-header .nx-call-actions { gap: 5px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-call-action {
+  width: 33px;
+  height: 33px;
+  flex-basis: 33px;
+  border: 1px solid #eedce7;
+  border-radius: 50%;
+  background: #fff6fb;
+  color: #a74780;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-call-action:hover {
+  border-color: #dca9c6;
+  background: #f9eaf2;
+  color: #98386f;
+}
+.nx-chat-more-wrap { position: relative; }
+.nx-chat-more-button {
+  width: 33px;
+  height: 33px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #eedce7;
+  border-radius: 50%;
+  background: #fff6fb;
+  color: #a74780;
+}
+.nx-chat-more-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: 185px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid #efdce8;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(92, 45, 76, .16);
+}
+.nx-chat-more-menu button,
+.nx-chat-more-menu > span {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #674e62;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: left;
+}
+.nx-chat-more-menu button { cursor: pointer; }
+.nx-chat-more-menu button:hover { background: #fff1f7; color: #a3427d; }
+.nx-chat-more-menu > span { color: #9b8294; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-room-notice {
+  min-height: 28px;
+  border-bottom: 1px solid #f5ebf1;
+  color: #a18e9d;
+  font-size: 9px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-scroll {
+  gap: 15px;
+  padding: 20px 16px 24px;
+  background:
+    radial-gradient(circle at 50% 0, rgba(243, 225, 236, .18), transparent 42%),
+    #fff;
+  scrollbar-width: none;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-empty-chat { color: #988796; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-empty-chat b { color: #594558; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-empty-chat p { color: #a494a2; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-empty-icon {
+  background: #f9eaf2;
+  color: #b64e8c;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-row { max-width: min(84%, 620px); gap: 7px; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-avatar {
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  border-radius: 50%;
+  border: 1px solid #efdde8;
+  background: #fff5fa;
+  color: #a64b81;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-meta {
+  color: #9f8f9d;
+  font-size: 9px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-meta span { color: #aa9aa7; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-bubble {
+  padding: 10px 13px;
+  border: 1px solid #ead5e2;
+  border-radius: 15px 15px 15px 4px;
+  background: #fff;
+  color: #4e414d;
+  box-shadow: 0 2px 8px rgba(104, 60, 88, .035);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-message-row.mine .nx-bubble {
+  border-color: transparent;
+  border-radius: 15px 15px 4px 15px;
+  background: linear-gradient(135deg, #ce69a6, #ae4c91);
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(181, 78, 144, .16);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-bubble.bot {
+  border-color: #e6d8ed;
+  background: #fbf8ff;
+  color: #5c4c66;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-delivery {
+  color: #b75a92;
+  font-size: 9px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-reaction-chip,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-reaction-list button {
+  border-color: #ecd6e3;
+  background: #fff5fa;
+  color: #a54c82;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-composer {
+  padding: 9px 10px max(9px, env(safe-area-inset-bottom));
+  border-top: 1px solid #f1e5ed;
+  background: rgba(255, 252, 254, .98);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box {
+  min-height: 51px;
+  height: auto;
+  padding: 5px 6px 5px 10px;
+  gap: 4px;
+  border: 1px solid #efdce8;
+  border-radius: 999px;
+  background: #fff7fb;
+  box-shadow: 0 3px 11px rgba(120, 57, 94, .05);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box:focus-within {
+  border-color: #dba4c4;
+  box-shadow: 0 0 0 3px rgba(189, 79, 145, .07);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box input {
+  min-width: 0;
+  min-height: 40px;
+  color: #493b48;
+  font-size: 12px;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box input::placeholder { color: #a897a6; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-attach-trigger,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-emoji-trigger {
+  width: 33px;
+  height: 35px;
+  flex: 0 0 33px;
+  border-radius: 50%;
+  color: #9e6d8d;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-attach-trigger:hover,
+.nixora-app.nx-workspace.nx-theme-lavender .nx-emoji-trigger:hover {
+  background: #f6e5ef;
+  color: #a2407c;
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-send {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #cf66a5, #a94788);
+  color: #fff;
+  box-shadow: 0 5px 12px rgba(174, 65, 133, .2);
+}
+.nixora-app.nx-workspace.nx-theme-lavender .nx-send:disabled { opacity: .42; }
+.nixora-app.nx-workspace.nx-theme-lavender .nx-notice {
+  border-color: #f0dce8;
+  background: #fff4f9;
+  color: #825a75;
+}
+
+/* Bottom navigation and screen sizing are mobile-only. */
+@media (max-width: 680px) {
+  .nixora-app.nx-workspace.nx-theme-lavender {
+    width: 100%;
+    height: 100dvh;
+    height: 100svh;
+    min-height: 0;
+    overflow: hidden;
+    background: #fffafd;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-appbar {
+    min-height: 56px;
+    flex-basis: 56px;
+    padding-left: max(13px, env(safe-area-inset-left));
+    padding-right: max(13px, env(safe-area-inset-right));
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand .nx-logo {
+    width: 31px;
+    height: 31px;
+    flex-basis: 31px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand b { font-size: 16px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-brand small { font-size: 6px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-appbar-actions { gap: 6px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-icon-button,
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-profile-button {
+    width: 33px;
+    height: 33px;
+    flex-basis: 33px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-home-page {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px 15px calc(106px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .nx-reference-home-intro { margin-bottom: 13px; }
+  .nx-reference-home-intro h1 { font-size: 24px; }
+  .nx-reference-home-intro p { font-size: 10px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-chat-count {
+    gap: 5px;
+    padding: 7px 9px;
+    font-size: 9px;
+  }
+  .nx-home-filter-row { gap: 6px; padding-bottom: 10px; }
+  .nx-home-filter-row button { min-height: 29px; padding: 0 11px; font-size: 9px; }
+  .nx-home-chat-row {
+    min-height: 70px;
+    gap: 10px;
+    padding: 9px 2px;
+  }
+  .nx-home-row-avatar { width: 42px; height: 42px; flex-basis: 42px; }
+  .nx-home-row-copy { gap: 4px; }
+  .nx-home-row-copy b { font-size: 11px; }
+  .nx-home-row-copy small { font-size: 9px; }
+  .nx-home-row-trailing { min-width: 25px; }
+  .nx-mobile-bottom-nav {
+    position: fixed;
+    left: 50%;
+    bottom: max(9px, env(safe-area-inset-bottom));
+    z-index: 45;
+    width: min(330px, calc(100vw - 36px));
+    min-height: 55px;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 2px;
+    padding: 5px 7px;
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 999px;
+    background: linear-gradient(105deg, #bb5595, #9f4b8e);
+    box-shadow: 0 9px 24px rgba(150, 59, 119, .24);
+    transform: translateX(-50%);
+  }
+  .nx-mobile-bottom-nav button {
+    min-width: 0;
+    min-height: 43px;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 3px 2px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(255, 255, 255, .8);
+    font: inherit;
+    font-size: 8px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .nx-mobile-bottom-nav button.active {
+    background: rgba(255, 255, 255, .16);
+    color: #fff;
+  }
+  .nx-mobile-bottom-nav button:disabled { opacity: .4; cursor: not-allowed; }
+  .nx-home-fab {
+    position: fixed;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: calc(max(9px, env(safe-area-inset-bottom)) + 68px);
+    z-index: 46;
+    width: 47px;
+    height: 47px;
+    display: grid;
+    place-items: center;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #d36eae, #a84588);
+    color: #fff;
+    box-shadow: 0 7px 18px rgba(170, 67, 132, .24);
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender.nx-chat-open .nx-appbar { display: none; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-chat-page {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    flex: 1 1 auto;
+    padding: 0 0 env(safe-area-inset-bottom);
+    overflow: hidden;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header {
+    min-height: calc(58px + env(safe-area-inset-top));
+    padding: max(8px, env(safe-area-inset-top)) 12px 7px;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .nx-reference-chat-header .nx-back-home {
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+    flex: 0 0 30px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-large-avatar {
+    width: 35px;
+    height: 35px;
+    flex-basis: 35px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-conversation-name b { font-size: 11px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-conversation-name small { font-size: 8px; }
+  .nx-reference-chat-header .nx-head-actions { gap: 4px; }
+  .nx-reference-chat-header .nx-call-actions { gap: 4px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-call-action,
+  .nx-chat-more-button { width: 30px; height: 30px; flex-basis: 30px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-room-notice { display: none; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-message-scroll {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 14px 12px 18px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: 13px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-message-row {
+    max-width: 88%;
+    gap: 5px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-message-avatar { display: none; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-message-body {
+    max-width: calc(100vw - 44px);
+    gap: 3px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-message-meta { font-size: 8px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-bubble {
+    padding: 9px 11px;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-composer {
+    width: 100%;
+    flex: 0 0 auto;
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box {
+    min-height: 48px;
+    border-radius: 999px;
+    padding: 4px 5px 4px 8px;
+    gap: 2px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box input {
+    min-height: 38px;
+    font-size: 11px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-attach-trigger,
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-emoji-trigger {
+    width: 30px;
+    height: 34px;
+    flex-basis: 30px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-send {
+    width: 37px;
+    height: 37px;
+    flex-basis: 37px;
+  }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-call-screen { width: 100%; }
+}
+@media (max-width: 380px) {
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-home-page { padding-left: 11px; padding-right: 11px; }
+  .nx-reference-home-intro h1 { font-size: 22px; }
+  .nx-home-filter-row button { padding: 0 9px; }
+  .nx-home-chat-row { min-height: 66px; gap: 8px; }
+  .nx-home-row-avatar { width: 39px; height: 39px; flex-basis: 39px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header { padding-left: 8px; padding-right: 8px; gap: 6px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-detail-header .nx-large-avatar { width: 32px; height: 32px; flex-basis: 32px; }
+  .nx-reference-chat-header .nx-call-actions { gap: 2px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-call-action,
+  .nx-chat-more-button { width: 28px; height: 28px; flex-basis: 28px; }
+  .nixora-app.nx-workspace.nx-theme-lavender .nx-compose-box input { font-size: 10px; }
+}
+@media (min-width: 681px) {
+  .nx-home-fab { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-home-chat-row,
+  .nx-mobile-bottom-nav button { transition: none; }
+}
