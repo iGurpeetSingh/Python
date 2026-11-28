@@ -22,6 +22,7 @@ type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegist
 type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
 type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean };
 type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
+type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 
 const AI_ID = 'nixora-ai-agent';
 
@@ -179,6 +180,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentCodeFixOpen, setAgentCodeFixOpen] = useState(false);
   const [agentCodeFixStatus, setAgentCodeFixStatus] = useState<AgentCodeFixState | null>(null);
+  const [agentCodeFixActivity, setAgentCodeFixActivity] = useState<AgentCodeFixActivity>({
+    active:false, line:'SYSTEM STANDBY — WAITING FOR WORK', status:'idle', updatedAt:0, startedAt:null, finishedAt:null,
+  });
+  const [agentCodeFixTerminalText, setAgentCodeFixTerminalText] = useState('SYSTEM STANDBY — WAITING FOR WORK');
   const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<AgentCodeFixIntegrations | null>(null);
   const [agentCodeFixBusy, setAgentCodeFixBusy] = useState('');
   const [agentCodeFixError, setAgentCodeFixError] = useState('');
@@ -309,21 +314,38 @@ export default function App() {
     if (!canManageRules || agentCodeFixBusy) return;
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
+    if (action === 'scan' || action === 'enable') {
+      setAgentCodeFixActivity({
+        active:true, line:action === 'enable' ? 'Starting monitoring' : 'Starting diagnostic scan',
+        status:'running', updatedAt:Date.now(), startedAt:Date.now(), finishedAt:null,
+      });
+    } else {
+      setAgentCodeFixActivity({
+        active:false, line:'Monitoring paused — system idle',
+        status:'idle', updatedAt:Date.now(), startedAt:null, finishedAt:Date.now(),
+      });
+    }
     try {
-      const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
+      const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
         method: 'POST', body: JSON.stringify({ action }),
       });
       setAgentCodeFixStatus(result.state);
+      if (result.activity) setAgentCodeFixActivity(result.activity);
       setAgentCodeFixIntegrations(result.integrations);
       if (result.busy) setNotice('Agent अभी पिछला diagnostic पूरा कर रहा है।');
       if (action === 'enable') {
-        const firstScan = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
+        const firstScan = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan' }),
         });
         setAgentCodeFixStatus(firstScan.state);
+        if (firstScan.activity) setAgentCodeFixActivity(firstScan.activity);
         setAgentCodeFixIntegrations(firstScan.integrations);
       }
     } catch (error) {
+      setAgentCodeFixActivity({
+        active:false, line:'Diagnostic request failed — inspect the error',
+        status:'error', updatedAt:Date.now(), startedAt:null, finishedAt:Date.now(),
+      });
       setAgentCodeFixError(error instanceof Error ? error.message : 'Agent action पूरा नहीं हो पाया।');
     } finally {
       setAgentCodeFixBusy('');
@@ -337,10 +359,11 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix')
+    api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix')
       .then((result) => {
         if (cancelled) return;
         setAgentCodeFixStatus(result.state);
+        if (result.activity) setAgentCodeFixActivity(result.activity);
         setAgentCodeFixIntegrations(result.integrations);
       })
       .catch((error) => {
@@ -350,6 +373,50 @@ export default function App() {
   }, [user?.id, canManageRules]);
 
   useEffect(() => {
+    if (!agentCodeFixOpen || !canManageRules || !agentCodeFixActivity.active) return;
+    let cancelled = false;
+    let loading = false;
+    const refreshActivity = async () => {
+      if (cancelled || loading) return;
+      loading = true;
+      try {
+        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix');
+        if (!cancelled) {
+          setAgentCodeFixStatus(result.state);
+          if (result.activity) setAgentCodeFixActivity(result.activity);
+          setAgentCodeFixIntegrations(result.integrations);
+        }
+      } catch {
+        // Keep the last real phase on a transient status-poll failure.
+      } finally {
+        loading = false;
+      }
+    };
+    const timer = window.setInterval(() => { void refreshActivity(); }, 1200);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [agentCodeFixOpen, canManageRules, agentCodeFixActivity.active]);
+
+  useEffect(() => {
+    const line = agentCodeFixActivity.line || '';
+    if (!line) {
+      setAgentCodeFixTerminalText('');
+      return;
+    }
+    if (agentCodeFixActivity.status === 'idle') {
+      setAgentCodeFixTerminalText(line);
+      return;
+    }
+    let position = 0;
+    setAgentCodeFixTerminalText('');
+    const timer = window.setInterval(() => {
+      position = Math.min(line.length, position + 1);
+      setAgentCodeFixTerminalText(line.slice(0, position));
+      if (position >= line.length) window.clearInterval(timer);
+    }, 27);
+    return () => window.clearInterval(timer);
+  }, [agentCodeFixActivity.line, agentCodeFixActivity.status]);
+
+  useEffect(() => {
     if (!user || !canManageRules || !agentCodeFixStatus?.enabled) return;
     let cancelled = false;
     let scanning = false;
@@ -357,11 +424,16 @@ export default function App() {
       if (cancelled || scanning || document.visibilityState !== 'visible') return;
       scanning = true;
       try {
-        const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
+        setAgentCodeFixActivity({
+          active:true, line:'Starting scheduled diagnostic',
+          status:'running', updatedAt:Date.now(), startedAt:Date.now(), finishedAt:null,
+        });
+        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan', silent: true }),
         });
         if (!cancelled) {
           setAgentCodeFixStatus(result.state);
+          if (result.activity) setAgentCodeFixActivity(result.activity);
           setAgentCodeFixIntegrations(result.integrations);
         }
       } catch (error) {
@@ -1405,20 +1477,11 @@ export default function App() {
             </div>
           </div>
 
-          <section className="nx-codefix-monitor" aria-label="Agent activity visualizer">
-            <div className="nx-codefix-matrix" aria-hidden="true">
-              <span>01001101 10100110 01101001 11001010 010101</span>
-              <span>10110100 01001110 11001001 00110101 101010</span>
-              <span>00101101 11010010 10100111 01011010 001011</span>
-              <span>11001010 00110101 10101100 01001110 110100</span>
-              <span>01010110 11001001 00101101 10110100 010011</span>
-              <span>10100111 01011010 00101101 11010010 101001</span>
-            </div>
-            <div className="nx-codefix-scanline" aria-hidden="true"/>
-            <div className="nx-codefix-monitor-copy">
-              <span className="nx-codefix-live-dot"/>
-              <b>DIAGNOSTIC VISUALIZER</b>
-              <small>Green data stream remains animated even when the Agent is OFF.</small>
+          <section className={'nx-codefix-monitor ' + (agentCodeFixActivity.active ? 'is-active' : '')} aria-label="Agent activity terminal">
+            <div className="nx-codefix-terminal" aria-live="polite" aria-atomic="true">
+              <span className="nx-codefix-terminal-prefix">NIXORA /&gt;</span>
+              <span className="nx-codefix-terminal-line">{agentCodeFixTerminalText}</span>
+              {agentCodeFixActivity.active && <span className="nx-codefix-terminal-cursor" aria-hidden="true"/>}
             </div>
           </section>
 
