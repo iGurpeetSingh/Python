@@ -183,9 +183,9 @@ export default async function handler(req: any, res: any) {
 
   const serial = String(req.body?.serial || '').trim();
   if (!serial || serial.length > 256) return res.status(400).json({ error: 'Invalid message reference.' });
+  if (!isNixoraOwner(user.id)) return res.status(403).json({ error: 'Guri AI Agent is available only to the owner account.' });
   const dmChatId = String(req.body?.chatId || '').trim();
   if (dmChatId) return handleDmAutoReply(user, dmChatId, serial, res);
-  if (!isNixoraOwner(user.id)) return res.status(403).json({ error: 'Personal AI Agent is available only to the owner account.' });
 
   const key = process.env.ABLY_API_KEY;
   if (!key) return res.status(503).json({ error: 'Ably is not configured.' });
