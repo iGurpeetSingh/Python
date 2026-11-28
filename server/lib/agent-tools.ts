@@ -81,7 +81,7 @@ async function resolveMember(ownerId: string, rawQuery: string): Promise<
 > {
   const query = rawQuery.trim().replace(/^@/, '').replace(/[,.!?।]+$/g, '').trim();
   if (!query) return { missing: true };
-  const members = await getRegisteredMembers(ownerId);
+  const members = (await getRegisteredMembers(ownerId)).filter((member) => !member.accountStatus || member.accountStatus === 'active');
   const usernameMatches = members.filter((member) => member.username.toLowerCase() === query.toLowerCase());
   if (usernameMatches.length === 1) return { user: usernameMatches[0] };
   const exactNameMatches = members.filter((member) => normalizeName(member.displayName) === normalizeName(query));
