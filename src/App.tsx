@@ -316,14 +316,14 @@ export default function App() {
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
     try {
-      const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/code-fix', {
+      const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
         method: 'POST', body: JSON.stringify({ action }),
       });
       setAgentCodeFixStatus(result.state);
       setAgentCodeFixIntegrations(result.integrations);
       if (result.busy) setNotice('Agent अभी पिछला diagnostic पूरा कर रहा है।');
       if (action === 'enable') {
-        const firstScan = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
+        const firstScan = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan' }),
         });
         setAgentCodeFixStatus(firstScan.state);
@@ -442,7 +442,7 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix')
+    api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix')
       .then((result) => {
         if (cancelled) return;
         setAgentCodeFixStatus(result.state);
@@ -462,7 +462,7 @@ export default function App() {
       if (cancelled || scanning || document.visibilityState !== 'visible') return;
       scanning = true;
       try {
-        const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
+        const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan', silent: true }),
         });
         if (!cancelled) {
