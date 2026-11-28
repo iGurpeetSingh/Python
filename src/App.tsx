@@ -1291,6 +1291,7 @@ export default function App() {
         <div className="nx-appbar-actions">
           {!selectedChat && !membersPage && <button className={'nx-icon-button nx-search-toggle ' + (homeSearchOpen ? 'active' : '')} type="button" aria-label="Search conversations" title="Search conversations" onClick={() => { setHomeSearchOpen((open) => !open); setHomeQuery(''); }}><Search size={19}/></button>}
           {canManageRules && <button className={'nx-icon-button nx-members-top-trigger ' + (membersPage ? 'active' : '')} type="button" aria-label="Open Members" title="Members" onClick={() => { setMembersPage((open) => !open); setSelectedId(''); setMembersPageNumber(1); setNotice(''); }}><Users size={19}/></button>}
+          {canManageRules && <button className="nx-icon-button nx-desktop-action" type="button" aria-label="Account Details" title="Account Details" onClick={() => { setAccountDetailsPage(true); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setNotice(''); }}><ShieldCheck size={19}/></button>}
           <button className="nx-icon-button nx-alert-settings-trigger" type="button" aria-label="Notification and call settings" title="Notification and call settings" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/></button>
           <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); setMobileActionsOpen(false); }}>
             <Avatar src={user.avatarUrl} name={user.displayName}/>
