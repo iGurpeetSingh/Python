@@ -2,7 +2,7 @@ import { createChatClient } from '@ably/chat';
 import type { User } from './auth.js';
 import { getMemberDirectory, getRegisteredMembers, type DirectoryUser } from './members.js';
 import { ensurePrivateChat } from './private-chat.js';
-import { accountUid, resetAccountPasswordForOwner, userIdFromAccountUid } from './account-security.js';
+import { resetAccountPasswordForOwner, userIdFromAccountUid } from './account-security.js';
 import { isNixoraOwner } from './owner.js';
 
 export type GuriAgentAction =
