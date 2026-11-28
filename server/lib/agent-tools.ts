@@ -117,7 +117,7 @@ function stripNegatedModerationActions(text: string): string {
   const actions = '(?:remove|removed|delete|deleted|suspend|suspended|restrict|restricted|restore|unrestrict|activate|reactivate|हटाओ|हटाना|डिलीट|सस्पेंड|रिस्ट्रिक्ट|रिस्टोर|बहाल)';
   return text
     .replace(new RegExp('\\b(?:do\\s+not|don\\x27t|dont|never)\\s+' + actions + '(?:\\s+(?:or|and)\\s+' + actions + ')*', 'giu'), ' ')
-    .replace(new RegExp(actions + '(?:\\s*(?:या|ya|and|or|\\/)\\s*' + actions + ')*\\s+(?:मत|नहीं|ना)\\s*(?:करना|करो|करें)?', 'giu'), ' ');
+    .replace(new RegExp(actions + '(?:\\s*(?:या|ya|and|or|\\/)\\s*' + actions + ')*\\s+(?:मत|नहीं|ना|mat|nahi|nahin|not)\\s*(?:करना|करो|करें|karna|karo)?', 'giu'), ' ');
 }
 
 function hasModerationAction(text: string, pattern: string): boolean {
