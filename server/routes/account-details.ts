@@ -6,8 +6,9 @@ import { isNixoraOwner } from '../lib/owner.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 type StoredAccount = User & { lastLoginAt?: number; passwordChangedAt?: number };
+type AccountSummary = { id: string; username: string; displayName: string; createdAt: number; lastLoginAt?: number };
 
-function publicAccount(user: StoredAccount) {
+function publicAccount(user: AccountSummary) {
   return {
     id: user.id,
     username: user.username,
