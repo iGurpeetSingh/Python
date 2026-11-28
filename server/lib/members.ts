@@ -33,6 +33,10 @@ export type MemberDirectoryResult = {
     notAdded: number;
     newToday: number;
     newThisWeek: number;
+    active: number;
+    restricted: number;
+    suspended: number;
+    removed: number;
   };
   indexing: boolean;
   page: number;
