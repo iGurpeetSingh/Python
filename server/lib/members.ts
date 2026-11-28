@@ -141,7 +141,7 @@ export async function getRegisteredMembers(ownerId: string): Promise<DirectoryUs
   if (!memberIds.length) return [];
   const rawUsers = await redis(['MGET', ...memberIds.map((id) => 'user:' + id)]);
   if (!Array.isArray(rawUsers)) return [];
-  return rawUsers.map(parseUser).filter((user): user is DirectoryUser => Boolean(user) && user.id !== ownerId)
+  return rawUsers.map(parseUser).filter((user): user is DirectoryUser => Boolean(user && user.id !== ownerId))
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
