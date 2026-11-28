@@ -7,6 +7,9 @@ export type DirectoryUser = {
   createdAt: number;
   lastLoginAt?: number;
   avatarUrl?: string;
+  accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed';
+  moderationReason?: string;
+  moderatedAt?: number;
 };
 
 export type MemberDirectoryItem = {
@@ -17,6 +20,9 @@ export type MemberDirectoryItem = {
   createdAt: number;
   lastLoginAt: number | null;
   friendStatus: 'added' | 'not-added';
+  accountStatus: 'active' | 'restricted' | 'suspended' | 'removed';
+  moderationReason: string;
+  moderatedAt: number | null;
 };
 
 export type MemberDirectoryResult = {
@@ -55,6 +61,9 @@ function parseUser(value: unknown): DirectoryUser | null {
       createdAt: Number(parsed.createdAt),
       lastLoginAt: Number.isFinite(Number(parsed.lastLoginAt)) ? Number(parsed.lastLoginAt) : undefined,
       avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : '',
+      accountStatus: parsed.accountStatus === 'restricted' || parsed.accountStatus === 'suspended' || parsed.accountStatus === 'removed' ? parsed.accountStatus : 'active',
+      moderationReason: typeof parsed.moderationReason === 'string' ? parsed.moderationReason.slice(0, 200) : '',
+      moderatedAt: Number.isFinite(Number(parsed.moderatedAt)) ? Number(parsed.moderatedAt) : undefined,
     };
   } catch {
     return null;
@@ -133,7 +142,10 @@ async function getFriendIds(ownerId: string): Promise<Set<string>> {
   return friends;
 }
 
-export async function getRegisteredMembers(ownerId: string): Promise<DirectoryUser[]> {
+export async function getRegisteredMembers(
+  ownerId: string,
+  options: { includeRemoved?: boolean } = {},
+): Promise<DirectoryUser[]> {
   await backfillMemberIndexBatch();
   const ids = await redis(['ZREVRANGE', MEMBER_INDEX_KEY, 0, 9999]);
   if (!Array.isArray(ids) || !ids.length) return [];
@@ -141,19 +153,20 @@ export async function getRegisteredMembers(ownerId: string): Promise<DirectoryUs
   if (!memberIds.length) return [];
   const rawUsers = await redis(['MGET', ...memberIds.map((id) => 'user:' + id)]);
   if (!Array.isArray(rawUsers)) return [];
-  return rawUsers.map(parseUser).filter((user): user is DirectoryUser => Boolean(user && user.id !== ownerId))
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return rawUsers.map(parseUser).filter((user): user is DirectoryUser =>
+    Boolean(user && user.id !== ownerId && (options.includeRemoved || user.accountStatus !== 'removed')),
+  ).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function getMemberDirectory(
   ownerId: string,
-  options: { search?: string; status?: 'all' | 'added' | 'not-added'; page?: number; pageSize?: number } = {},
+  options: { search?: string; status?: 'all' | 'added' | 'not-added'; accountStatus?: 'all' | 'active' | 'restricted' | 'suspended' | 'removed'; page?: number; pageSize?: number } = {},
 ): Promise<MemberDirectoryResult> {
   const [indexing, rawTotal, friends, allUsers] = await Promise.all([
     backfillMemberIndexBatch(),
     redis(['ZCARD', MEMBER_INDEX_KEY]),
     getFriendIds(ownerId),
-    getRegisteredMembers(ownerId),
+    getRegisteredMembers(ownerId, { includeRemoved: true }),
   ]);
 
   const totalFromIndex = Math.max(0, Number(rawTotal || 0) - (await redis(['ZSCORE', MEMBER_INDEX_KEY, ownerId]) !== null ? 1 : 0));
@@ -174,7 +187,10 @@ export async function getMemberDirectory(
 
   const query = String(options.search || '').trim().toLowerCase().replace(/^@/, '');
   const status = options.status || 'all';
+  const accountStatus = options.accountStatus || 'all';
   const filtered = allUsers.filter((member) => {
+    const memberStatus = member.accountStatus || 'active';
+    if (accountStatus !== 'all' && memberStatus !== accountStatus) return false;
     const isAdded = normalizedFriends.has(member.id);
     if (status === 'added' && !isAdded) return false;
     if (status === 'not-added' && isAdded) return false;
@@ -194,6 +210,9 @@ export async function getMemberDirectory(
       createdAt: member.createdAt,
       lastLoginAt: member.lastLoginAt || null,
       friendStatus: normalizedFriends.has(member.id) ? 'added' : 'not-added',
+      accountStatus: member.accountStatus || 'active',
+      moderationReason: member.moderationReason || '',
+      moderatedAt: member.moderatedAt || null,
     })),
     counts: {
       totalRegistered,
@@ -201,6 +220,10 @@ export async function getMemberDirectory(
       notAdded: Math.max(0, totalRegistered - addedFriends),
       newToday,
       newThisWeek,
+      active: allUsers.filter((member) => (member.accountStatus || 'active') === 'active').length,
+      restricted: allUsers.filter((member) => member.accountStatus === 'restricted').length,
+      suspended: allUsers.filter((member) => member.accountStatus === 'suspended').length,
+      removed: allUsers.filter((member) => member.accountStatus === 'removed').length,
     },
     indexing,
     page,
