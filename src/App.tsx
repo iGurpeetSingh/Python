@@ -273,7 +273,7 @@ export default function App() {
   }, [peerCall.status, alertPreferences]);
 
   useEffect(() => {
-    if (!user || !chats.length || peerCall.status !== 'idle') return;
+    if (!user || user.mustChangePassword || !chats.length || peerCall.status !== 'idle') return;
     const params = new URLSearchParams(window.location.search);
     const callId = params.get('incomingCall');
     if (!callId) return;
@@ -319,7 +319,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       setCanManageRules(false);
       setRulesText('');
       return;
@@ -369,7 +369,7 @@ export default function App() {
   }, [membersPage, user?.id, canManageRules, membersSearch, membersStatus, membersPageNumber]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.mustChangePassword) return;
     let cancelled = false;
     const refresh = async () => {
       try {
@@ -399,7 +399,7 @@ export default function App() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.mustChangePassword) return;
     let cancelled = false;
     if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
       setNotificationStatus('unsupported');
@@ -425,7 +425,7 @@ export default function App() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user || !selectedId) return;
+    if (!user || user.mustChangePassword || !selectedId) return;
     let cancelled = false;
     let room: any;
     let messageSub: any;
@@ -1291,7 +1291,7 @@ export default function App() {
     return <NixoraLoader theme={theme} message="सुरक्षित कनेक्शन जाँचा जा रहा है…" />;
   }
 
-  if (!user) {
+  if (!user || user.mustChangePassword) {
     return (
       <>
       <div className="nx-auth-page">
