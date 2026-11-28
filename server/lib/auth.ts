@@ -118,7 +118,10 @@ export function setSession(res: any, userId: string, sessionVersion = 0) {
 export function clearSession(res: any) {
   appendCookie(res, COOKIE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' + (process.env.VERCEL ? '; Secure' : ''));
 }
-export async function currentUser(req: any): Promise<User | null> {
+export async function currentUser(
+  req: any,
+  options: { allowPasswordChangeRequired?: boolean } = {},
+): Promise<User | null> {
   const cookies = String(req.headers?.cookie || '').split(';').map((x: string) => x.trim());
   const item = cookies.find((x: string) => x.startsWith(COOKIE + '='));
   if (!item) return null;
@@ -138,6 +141,7 @@ export async function currentUser(req: any): Promise<User | null> {
     const tokenVersion = Number.isInteger(parsed.sv) ? Number(parsed.sv) : 0;
     const currentVersion = Math.max(0, Math.floor(Number(user.sessionVersion) || 0));
     if (tokenVersion !== currentVersion) return null;
+    if (!options.allowPasswordChangeRequired && user.mustChangePassword === true) return null;
     return user;
   } catch { return null; }
 }
