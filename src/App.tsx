@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Users, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall, type IncomingCallInvite } from './usePeerCall';
@@ -17,6 +17,8 @@ import {
 type User = { id: string; username: string; displayName: string; avatarUrl?: string };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
+type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added' };
+type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 const AI_ID = 'nixora-ai-agent';
 
 // Every consumer (selected chat and background auto-reply listener) must request
@@ -115,6 +117,17 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedId, setSelectedId] = useState('');
+  const [membersPage, setMembersPage] = useState(false);
+  const [members, setMembers] = useState<DirectoryMember[]>([]);
+  const [memberCounts, setMemberCounts] = useState<MemberDirectoryResponse['counts']>({ totalRegistered:0, addedFriends:0, notAdded:0, newToday:0, newThisWeek:0 });
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersIndexing, setMembersIndexing] = useState(false);
+  const [membersSearch, setMembersSearch] = useState('');
+  const [membersStatus, setMembersStatus] = useState<'all' | 'added' | 'not-added'>('all');
+  const [membersPageNumber, setMembersPageNumber] = useState(1);
+  const [memberActionBusy, setMemberActionBusy] = useState('');
+  const [voiceListening, setVoiceListening] = useState(false);
+  const voiceRecognitionRef = useRef<any>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [connection, setConnection] = useState('Connecting');
@@ -311,6 +324,34 @@ export default function App() {
       .finally(() => { if (!cancelled) setRulesLoading(false); });
     return () => { cancelled = true; };
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!membersPage || !user || !canManageRules) return;
+    let cancelled = false;
+    const loadMembers = async () => {
+      try {
+        setMembersLoading(true);
+        const query = new URLSearchParams({
+          q: membersSearch,
+          status: membersStatus,
+          page: String(membersPageNumber),
+          pageSize: '30',
+        });
+        const result = await api<MemberDirectoryResponse>('/api/members?' + query.toString());
+        if (cancelled) return;
+        setMembers(result.members);
+        setMemberCounts(result.counts);
+        setMembersIndexing(result.indexing);
+      } catch (error) {
+        if (!cancelled) setNotice(error instanceof Error ? error.message : 'Members list load नहीं हो पाई।');
+      } finally {
+        if (!cancelled) setMembersLoading(false);
+      }
+    };
+    void loadMembers();
+    const refreshTimer = window.setInterval(() => { void loadMembers(); }, 6000);
+    return () => { cancelled = true; window.clearInterval(refreshTimer); };
+  }, [membersPage, user?.id, canManageRules, membersSearch, membersStatus, membersPageNumber]);
 
   useEffect(() => {
     if (!user) return;
@@ -736,8 +777,8 @@ export default function App() {
     }
   };
 
-  const sendMessage = async () => {
-    const text = draft.trim();
+  const sendMessage = async (messageOverride?: string, fromVoice = false) => {
+    const text = (typeof messageOverride === 'string' ? messageOverride : draft).trim();
     const room = roomRef.current;
     if (!text || !room || sending || connection !== 'Connected') return;
     setSending(true);
@@ -751,12 +792,29 @@ export default function App() {
       });
       if (selectedChat?.kind === 'agent') {
         try {
-          await api('/api/agent/reply', {
+          const agentResult = await api<{
+            reply?: string;
+            action?: { type:'start_call'; chatId:string; mode:'voice'|'video'; username:string; displayName:string } | null;
+          }>('/api/agent/reply', {
             method: 'POST',
             body: JSON.stringify({ serial: sentMessage.serial }),
           });
+          if (fromVoice && agentResult.reply && 'speechSynthesis' in window) {
+            const utterance = new SpeechSynthesisUtterance(agentResult.reply);
+            utterance.lang = 'hi-IN';
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(utterance);
+          }
+          if (agentResult.action?.type === 'start_call') {
+            const latest = await api<{ chats:Chat[] }>('/api/chats');
+            await (pubsubClient as any).auth.authorize();
+            chatSignature.current = latest.chats.map((chat) => chat.id).sort().join('|');
+            setChats(latest.chats);
+            await new Promise((resolve) => window.setTimeout(resolve, 500));
+            await peerCall.startCall(agentResult.action.mode, agentResult.action.chatId);
+          }
         } catch (error) {
-          setNotice('मैसेज भेज दिया गया, लेकिन AI जवाब नहीं दे पाया: ' + (error instanceof Error ? error.message : 'कृपया दोबारा कोशिश करें।'));
+          setNotice('मैसेज भेज दिया गया, लेकिन Guri का action पूरा नहीं हो पाया: ' + (error instanceof Error ? error.message : 'कृपया दोबारा कोशिश करें।'));
         }
       }
     } catch (error) {
@@ -764,6 +822,83 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : 'Message could not be sent.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const startAgentVoiceInput = () => {
+    if (voiceListening) {
+      voiceRecognitionRef.current?.stop?.();
+      setVoiceListening(false);
+      return;
+    }
+    const voiceWindow = window as Window & {
+      SpeechRecognition?: new () => any;
+      webkitSpeechRecognition?: new () => any;
+    };
+    const Recognition = voiceWindow.SpeechRecognition || voiceWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setNotice('इस browser में voice recognition उपलब्ध नहीं है। Latest Chrome या Nixora Android app आज़माएँ।');
+      return;
+    }
+    try {
+      const recognition = new Recognition();
+      voiceRecognitionRef.current = recognition;
+      recognition.lang = 'hi-IN';
+      recognition.interimResults = false;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 4;
+      recognition.onstart = () => setVoiceListening(true);
+      recognition.onerror = (event: any) => {
+        setVoiceListening(false);
+        voiceRecognitionRef.current = null;
+        if (event?.error !== 'no-speech' && event?.error !== 'aborted') {
+          setNotice('Voice command समझ नहीं आई। दोबारा बोलें।');
+        }
+      };
+      recognition.onend = () => {
+        setVoiceListening(false);
+        voiceRecognitionRef.current = null;
+      };
+      recognition.onresult = (event: any) => {
+        const transcript = String(event.results?.[0]?.[0]?.transcript || '').trim();
+        if (!transcript) {
+          setNotice('आवाज़ से कोई command नहीं मिली। दोबारा कोशिश करें।');
+          return;
+        }
+        setDraft(transcript);
+        void sendMessage(transcript, true);
+      };
+      recognition.start();
+    } catch (error) {
+      setVoiceListening(false);
+      voiceRecognitionRef.current = null;
+      setNotice(error instanceof Error ? error.message : 'Voice input शुरू नहीं हो पाया।');
+    }
+  };
+
+  const addMemberFriend = async (member: DirectoryMember) => {
+    if (member.friendStatus === 'added' || memberActionBusy) return;
+    setMemberActionBusy(member.id);
+    try {
+      const result = await api<{ added:boolean; created:boolean; chat:{ id:string } }>('/api/members', {
+        method: 'POST',
+        body: JSON.stringify({ username: member.username }),
+      });
+      setMembers((current) => current.map((item) => item.id === member.id ? { ...item, friendStatus:'added' } : item));
+      setMemberCounts((current) => ({
+        ...current,
+        addedFriends: result.created ? current.addedFriends + 1 : current.addedFriends,
+        notAdded: result.created ? Math.max(0, current.notAdded - 1) : current.notAdded,
+      }));
+      const latest = await api<{ chats:Chat[] }>('/api/chats');
+      await (pubsubClient as any).auth.authorize();
+      chatSignature.current = latest.chats.map((chat) => chat.id).sort().join('|');
+      setChats(latest.chats);
+      setNotice(result.created ? member.displayName + ' को friend list में add कर दिया।' : member.displayName + ' पहले से added हैं।');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Friend add नहीं हो पाया।');
+    } finally {
+      setMemberActionBusy('');
     }
   };
 
@@ -1137,7 +1272,8 @@ export default function App() {
           <span className="nx-appbar-wordmark"><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
         </div>
         <div className="nx-appbar-actions">
-          {!selectedChat && <button className={'nx-icon-button nx-search-toggle ' + (homeSearchOpen ? 'active' : '')} type="button" aria-label="Search conversations" title="Search conversations" onClick={() => { setHomeSearchOpen((open) => !open); setHomeQuery(''); }}><Search size={19}/></button>}
+          {!selectedChat && !membersPage && <button className={'nx-icon-button nx-search-toggle ' + (homeSearchOpen ? 'active' : '')} type="button" aria-label="Search conversations" title="Search conversations" onClick={() => { setHomeSearchOpen((open) => !open); setHomeQuery(''); }}><Search size={19}/></button>}
+          {canManageRules && <button className={'nx-icon-button nx-members-top-trigger ' + (membersPage ? 'active' : '')} type="button" aria-label="Open Members" title="Members" onClick={() => { setMembersPage((open) => !open); setSelectedId(''); setMembersPageNumber(1); setNotice(''); }}><Users size={19}/></button>}
           <button className="nx-icon-button nx-alert-settings-trigger" type="button" aria-label="Notification and call settings" title="Notification and call settings" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/></button>
           <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); setMobileActionsOpen(false); }}>
             <Avatar src={user.avatarUrl} name={user.displayName}/>
@@ -1182,6 +1318,65 @@ export default function App() {
             </div>
             <div className="nx-settings-footnote"><ShieldCheck size={15}/> आपके Personal Rules दूसरे यूज़र्स को नहीं दिखेंगे। Security और privacy के मूल नियम हमेशा प्राथमिकता में रहेंगे।</div>
           </div>
+        </main>
+      ) : membersPage ? (
+        <main className="nx-members-page">
+          <section className="nx-members-heading">
+            <div>
+              <span className="nx-home-eyebrow">NIXORA DIRECTORY</span>
+              <h1>Members</h1>
+              <p>Registered accounts और आपकी friend list का overview। Private messages यहाँ access नहीं होते।</p>
+            </div>
+            <button type="button" className="nx-members-refresh" onClick={() => setMembersPageNumber((page) => page)} disabled={membersLoading}><RefreshCw size={16}/><span>Refresh</span></button>
+          </section>
+          <section className="nx-members-stats">
+            <article><span>Total registered</span><b>{memberCounts.totalRegistered.toLocaleString('en-IN')}</b><small>All Nixora accounts</small></article>
+            <article><span>Added friends</span><b>{memberCounts.addedFriends.toLocaleString('en-IN')}</b><small>Your private connections</small></article>
+            <article><span>Not added</span><b>{memberCounts.notAdded.toLocaleString('en-IN')}</b><small>Registered, not connected</small></article>
+            <article><span>New today</span><b>{memberCounts.newToday.toLocaleString('en-IN')}</b><small>New registrations today</small></article>
+          </section>
+          <section className="nx-members-directory">
+            <div className="nx-members-tools">
+              <label className="nx-members-search"><Search size={17}/><input value={membersSearch} onChange={(event) => { setMembersSearch(event.target.value); setMembersPageNumber(1); }} placeholder="Search member name or username…"/></label>
+              <div className="nx-members-filters" role="tablist" aria-label="Filter members">
+                <button type="button" className={membersStatus === 'all' ? 'active' : ''} onClick={() => { setMembersStatus('all'); setMembersPageNumber(1); }}>All</button>
+                <button type="button" className={membersStatus === 'added' ? 'active' : ''} onClick={() => { setMembersStatus('added'); setMembersPageNumber(1); }}>Added</button>
+                <button type="button" className={membersStatus === 'not-added' ? 'active' : ''} onClick={() => { setMembersStatus('not-added'); setMembersPageNumber(1); }}>Not added</button>
+              </div>
+            </div>
+            {membersIndexing && <div className="nx-members-index-status"><RefreshCw size={14}/> पुराने accounts का directory index तैयार हो रहा है। यह background में आगे बढ़ेगा।</div>}
+            {membersLoading && members.length === 0 ? (
+              <div className="nx-members-empty"><RefreshCw size={20}/> Loading members…</div>
+            ) : members.length ? (
+              <div className="nx-members-list">
+                {members.map((member) => (
+                  <article className="nx-member-row" key={member.id}>
+                    <span className="nx-member-avatar"><Avatar src={member.avatarUrl} name={member.displayName}/></span>
+                    <span className="nx-member-main"><b>{member.displayName}</b><small>@{member.username}</small><small>Registered {new Date(member.createdAt).toLocaleDateString('en-IN')} · {member.lastLoginAt ? 'Last login ' + new Date(member.lastLoginAt).toLocaleDateString('en-IN') : 'No login recorded'}</small></span>
+                    <span className={'nx-member-status ' + (member.friendStatus === 'added' ? 'added' : 'not-added')}>{member.friendStatus === 'added' ? 'Added' : 'Not added'}</span>
+                    {member.friendStatus === 'not-added' && <button type="button" className="nx-member-add" disabled={Boolean(memberActionBusy)} onClick={() => void addMemberFriend(member)}>{memberActionBusy === member.id ? 'Adding…' : <><UserPlus size={15}/> Add friend</>}</button>}
+                    {member.friendStatus === 'added' && <span className="nx-member-check"><CheckCheck size={16}/></span>}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="nx-members-empty"><Users size={24}/><b>No members found</b><span>Search बदलें या दूसरा filter चुनें।</span></div>
+            )}
+            <div className="nx-members-pagination">
+              <span>Page {membersPageNumber} · Showing {members.length} members</span>
+              <div>
+                <button type="button" disabled={membersPageNumber <= 1 || membersLoading} onClick={() => setMembersPageNumber((page) => Math.max(1, page - 1))}>Previous</button>
+                <button type="button" disabled={!members.length || members.length < 30 || membersLoading} onClick={() => setMembersPageNumber((page) => page + 1)}>Next</button>
+              </div>
+            </div>
+          </section>
+          {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+          <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
+            <button type="button" onClick={() => { setMembersPage(false); setSelectedId(''); }}><Home size={19}/><span>Chats</span></button>
+            <button type="button" className="active" onClick={() => setMembersPage(true)}><Users size={19}/><span>Members</span></button>
+            <button type="button" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/><span>Alerts</span></button>
+            <button type="button" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}><UserCircle size={19}/><span>Profile</span></button>
+          </nav>
         </main>
       ) : selectedChat ? (
         <main className="nx-chat-page">
@@ -1252,6 +1447,7 @@ export default function App() {
               </>}
               <button type="button" className="nx-emoji-trigger" aria-label="Open emoji picker" onClick={()=>setEmojiOpen((open)=>!open)}><Smile size={20}/></button>
               <input value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} placeholder={connection === 'Connected' ? 'अपना मैसेज लिखें…' : 'Connecting…'} disabled={connection !== 'Connected' || sending}/>
+              {selectedChat.kind === 'agent' && <button type="button" className={'nx-voice-command ' + (voiceListening ? 'listening' : '')} aria-label={voiceListening ? 'Stop voice command' : 'Speak to Guri'} title={voiceListening ? 'Listening… tap to stop' : 'Speak to Guri'} onClick={startAgentVoiceInput} disabled={connection !== 'Connected' || sending}>{voiceListening ? <MicOff size={19}/> : <Mic size={19}/>}</button>}
               <button className="nx-send" aria-label="Send message" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={18}/></button>
             </div>
           </div>
@@ -1317,7 +1513,8 @@ export default function App() {
           {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
           <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>
           <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
-            <button type="button" className="active" onClick={() => { setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
+            <button type="button" className="active" onClick={() => { setMembersPage(false); setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
+            {canManageRules && <button type="button" onClick={() => { setMembersPage(true); setSelectedId(''); setMembersPageNumber(1); }}><Users size={19}/><span>Members</span></button>}
             <button type="button" onClick={() => setAlertSettingsOpen(true)}><Bell size={19}/><span>Alerts</span></button>
             <button type="button" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}><UserCircle size={19}/><span>Profile</span></button>
             {canManageRules && <button type="button" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/><span>Settings</span></button>}
