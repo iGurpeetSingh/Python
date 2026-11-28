@@ -1,6 +1,6 @@
 import { getJson, setJson } from '../lib/store.js';
 import { recordMemberIndex } from '../lib/members.js';
-import { publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
+import { bindDeviceToAccount, getDeviceAccountId, getOrCreateDeviceToken, publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
 import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
@@ -29,6 +29,28 @@ export default async function handler(req: any, res: any) {
     );
     if (!user || !valid) {
       return res.status(401).json({ error: 'Username or password is incorrect.' });
+    }
+
+    const deviceToken = getOrCreateDeviceToken(req, res);
+    let boundAccountId = await getDeviceAccountId(deviceToken);
+    if (boundAccountId && boundAccountId !== user.id) {
+      const boundUser = await getJson<User>('user:' + boundAccountId);
+      return res.status(409).json({
+        error: boundUser?.username
+          ? 'यह browser @' + boundUser.username + ' account से linked है। उसी account से Login करें।'
+          : 'यह browser पहले से दूसरे Nixora account से linked है। उसी account से Login करें।',
+        code: 'DEVICE_ACCOUNT_MISMATCH',
+      });
+    }
+    if (!boundAccountId) {
+      await bindDeviceToAccount(deviceToken, user.id);
+      boundAccountId = await getDeviceAccountId(deviceToken);
+      if (boundAccountId !== user.id) {
+        return res.status(409).json({
+          error: 'यह browser दूसरे Nixora account से linked है। उसी account से Login करें।',
+          code: 'DEVICE_ACCOUNT_MISMATCH',
+        });
+      }
     }
 
     await clearRateLimit(req, 'login-failed', username).catch((error) => {
