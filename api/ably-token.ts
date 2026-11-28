@@ -32,14 +32,17 @@ export default async function handler(req: any, res: any) {
     const user = await currentUser(req);
     if (!user) return res.status(401).send('Login required.');
     const ids = await getSet('user:' + user.id + ':chats');
+    const readOnly = user.accountStatus === 'restricted';
+    const readPermissions = ['subscribe', 'history', 'annotation-subscribe'];
+    const writePermissions = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     const capability: Record<string, string[]> = {};
     if (isNixoraOwner(user.id)) {
-      capability['nixora:agent:' + user.id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
+      capability['nixora:agent:' + user.id] = readOnly ? readPermissions : writePermissions;
     }
     for (const id of ids) {
       if (/^[a-f0-9]{32}$/.test(id)) {
-        capability['nixora:dm:' + id] = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
-        capability['nixora:rtc:' + id] = ['publish', 'subscribe'];
+        capability['nixora:dm:' + id] = readOnly ? readPermissions : writePermissions;
+        if (!readOnly) capability['nixora:rtc:' + id] = ['publish', 'subscribe'];
       }
     }
     res.setHeader('Cache-Control', 'no-store, private');
