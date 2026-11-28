@@ -1,4 +1,4 @@
-const CACHE = 'nixora-v3';
+const CACHE = 'nixora-v4';
 const CORE_ASSETS = ['/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -69,7 +69,13 @@ self.addEventListener('push', (event) => {
     }
     const isCall = data.kind === 'incoming-call';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (windows.some((client) => client.visibilityState === 'visible' && client.focused)) return;
+    const focusedWindows = windows.filter((client) => client.visibilityState === 'visible' && client.focused);
+    if (focusedWindows.length) {
+      for (const client of focusedWindows) {
+        client.postMessage({ type: 'nixora-push', payload: data });
+      }
+      return;
+    }
 
     const title = String(data.title || 'Nixora').slice(0, 80);
     const options = {
