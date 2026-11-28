@@ -319,6 +319,67 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // Keep the open workspace synchronized with Owner-side moderation and
+  // session-version changes. A changed security version invalidates old cookies.
+  useEffect(() => {
+    if (!user || user.mustChangePassword) return;
+    let cancelled = false;
+    let checking = false;
+
+    const verifySession = async () => {
+      if (checking || cancelled) return;
+      checking = true;
+      try {
+        const result = await api<{
+          authenticated: boolean;
+          user?: User;
+        }>('/api/session');
+        if (cancelled) return;
+
+        if (!result.authenticated || !result.user || result.user.id !== user.id) {
+          voiceRecognitionRef.current?.stop?.();
+          void peerCall.endCall().catch(() => undefined);
+          setUser(null);
+          setChats([]);
+          setSelectedId('');
+          setMessages([]);
+          setDraft('');
+          setMode('login');
+          setUsername(user.username);
+          setPassword('');
+          setAuthError('आपका session Owner द्वारा बदला गया है या account access बंद किया गया है। कृपया Owner से संपर्क करें और फिर Login करें।');
+          setRegistrationAllowed(false);
+          setBoundUsername(user.username);
+          setCanManageRules(false);
+          setRulesText('');
+          setMembersPage(false);
+          setAccountDetailsPage(false);
+          setSettingsOpen(false);
+          setProfileOpen(false);
+          setMobileActionsOpen(false);
+          return;
+        }
+
+        if (
+          result.user.accountStatus !== user.accountStatus
+          || result.user.mustChangePassword !== user.mustChangePassword
+        ) {
+          setUser(result.user);
+        }
+      } catch {
+        // A temporary network problem must not sign out an otherwise valid user.
+      } finally {
+        checking = false;
+      }
+    };
+
+    const timer = window.setInterval(() => { void verifySession(); }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user?.id, user?.mustChangePassword, user?.accountStatus]);
+
   useEffect(() => {
     if (!user || user.mustChangePassword) {
       setCanManageRules(false);
