@@ -18,7 +18,7 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const user = await currentUser(req);
+    const user = await currentUser(req, { allowPasswordChangeRequired: true });
     if (!user) return res.status(401).json({ error: 'Your login session is no longer valid. Please log in again.' });
     if (!await enforceRateLimit(req, res, { scope: 'password-change-ip', limit: 20, windowSeconds: 900 })) return;
     if (!await enforceRateLimit(req, res, { scope: 'password-change-user', identity: user.id, keyMode: 'identity', limit: 5, windowSeconds: 900 })) return;
