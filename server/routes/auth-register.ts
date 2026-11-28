@@ -86,7 +86,7 @@ export default async function handler(req: any, res: any) {
       throw new Error('This browser has already been linked to another Nixora account.');
     }
 
-    setSession(res, userId);
+    setSession(res, userId, Number(user.sessionVersion) || 0);
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({ user: publicUser(user) });
   } catch (error) {
