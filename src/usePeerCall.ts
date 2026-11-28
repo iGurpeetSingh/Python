@@ -14,10 +14,11 @@ type CallSignal = {
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
 };
-type Options = { chatTargets: ChatTarget[]; selectedChatId: string; myUserId: string };
+type Options = { chatTargets: ChatTarget[]; selectedChatId: string; myUserId: string; callerName: string };
+export type IncomingCallInvite = { chatId: string; callId: string; mode: CallMode; fromUserId: string; callerName: string; sdp: RTCSessionDescriptionInit };
 const GOOGLE_STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) {
+export function usePeerCall({ chatTargets, selectedChatId, myUserId, callerName }: Options) {
   const [status, setStatusState] = useState<CallStatus>('idle');
   const [mode, setMode] = useState<CallMode>('voice');
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -172,13 +173,59 @@ export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) 
       const peer = await makePeer(callId, callMode, stream);
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
-      await publish({ type: 'offer', callId, mode: callMode, sdp: peer.localDescription || offer });
+      const localOffer = peer.localDescription || offer;
+      await publish({ type: 'offer', callId, mode: callMode, sdp: localOffer });
+      void fetch('/api/calls', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'ring', chatId: target.chatId, targetUserId: target.userId, callId, mode: callMode, offer: localOffer }),
+      }).then(async (response) => {
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          console.warn('Nixora background call alert was not sent:', result.error || response.status);
+        }
+      }).catch((notifyError) => console.warn('Nixora background call alert could not be requested:', notifyError));
     } catch (callError) {
       const message = callError instanceof Error ? callError.message : 'Could not start the call. Check microphone/camera permissions.';
       clearCall();
       setError(message);
     }
   }, [clearCall, makePeer, myUserId, publish, selectedChatId, updateStatus]);
+
+  const clearPendingInvitation = useCallback((callId: string, chatId: string) => {
+    if (!callId || !chatId) return;
+    void fetch('/api/calls', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clear', callId, chatId }),
+    }).catch(() => undefined);
+  }, []);
+
+  const restoreIncomingCall = useCallback((invitation: IncomingCallInvite): boolean => {
+    const target = targetsRef.current.find((item) => item.chatId === invitation.chatId && item.userId === invitation.fromUserId);
+    if (!target || statusRef.current !== 'idle' || !invitation.sdp?.sdp) return false;
+    const signal: CallSignal = {
+      type: 'offer',
+      callId: invitation.callId,
+      mode: invitation.mode,
+      from: target.userId,
+      to: myUserId,
+      sdp: invitation.sdp,
+    };
+    activeChatIdRef.current = target.chatId;
+    activeRemoteUserRef.current = target.userId;
+    callIdRef.current = invitation.callId;
+    modeRef.current = invitation.mode;
+    incomingRef.current = signal;
+    setChatId(target.chatId);
+    setTurnConfigured(null);
+    setMode(invitation.mode);
+    setIncoming({ callId: invitation.callId, mode: invitation.mode });
+    updateStatus('ringing');
+    return true;
+  }, [myUserId, updateStatus]);
 
   const acceptCall = useCallback(async () => {
     const offer = incomingRef.current;
@@ -198,6 +245,7 @@ export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) 
       const answer = await peer.createAnswer();
       await peer.setLocalDescription(answer);
       await publish({ type: 'answer', callId: offer.callId, mode: offer.mode, sdp: peer.localDescription || answer });
+      clearPendingInvitation(offer.callId, activeChatIdRef.current);
       updateStatus('connecting');
     } catch (callError) {
       const message = callError instanceof Error ? callError.message : 'Could not accept the call. Check microphone/camera permissions.';
@@ -205,23 +253,25 @@ export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) 
       clearCall();
       setError(message);
     }
-  }, [clearCall, flushPendingIce, makePeer, publish, updateStatus]);
+  }, [clearCall, clearPendingInvitation, flushPendingIce, makePeer, publish, updateStatus]);
 
   const rejectCall = useCallback(async () => {
     const offer = incomingRef.current;
     if (offer) {
       try { await publish({ type: 'reject', callId: offer.callId, mode: offer.mode }); } catch { /* best effort */ }
+      clearPendingInvitation(offer.callId, activeChatIdRef.current);
     }
     clearCall();
-  }, [clearCall, publish]);
+  }, [clearCall, clearPendingInvitation, publish]);
 
   const endCall = useCallback(async () => {
     const callId = callIdRef.current;
     if (callId && statusRef.current !== 'idle') {
       try { await publish({ type: 'end', callId, mode: modeRef.current }); } catch { /* best effort */ }
+      clearPendingInvitation(callId, activeChatIdRef.current);
     }
     clearCall();
-  }, [clearCall, publish]);
+  }, [clearCall, clearPendingInvitation, publish]);
 
   const toggleMute = useCallback(() => {
     const tracks = localRef.current?.getAudioTracks() || [];
@@ -335,6 +385,6 @@ export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) 
 
   return {
     status, mode, localStream, remoteStream, incoming, muted, cameraOn, error, chatId, turnConfigured,
-    startCall, acceptCall, rejectCall, endCall, toggleMute, toggleCamera, switchCamera,
+    startCall, acceptCall, rejectCall, endCall, restoreIncomingCall, toggleMute, toggleCamera, switchCamera,
   };
 }
