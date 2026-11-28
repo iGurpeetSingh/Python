@@ -28,3 +28,23 @@ export async function getSet(key: string): Promise<string[]> {
   const value = await redis(['SMEMBERS', key]);
   return Array.isArray(value) ? value.map(String) : [];
 }
+
+/**
+ * Replace a JSON record only when it still matches the version just read.
+ * This prevents a concurrent password reset from being overwritten by a
+ * stale login or password-change request.
+ */
+export async function compareAndSetJson<T>(key: string, expected: T, next: unknown): Promise<boolean> {
+  const expectedJson = JSON.stringify(expected);
+  const nextJson = JSON.stringify(next);
+  if (expectedJson === undefined || nextJson === undefined) {
+    throw new Error('Account update could not be serialized.');
+  }
+  const script = [
+    "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
+    "redis.call('SET', KEYS[1], ARGV[2])",
+    "return 1",
+  ].join('\\n');
+  const result = await redis(['EVAL', script, 1, key, expectedJson, nextJson]);
+  return Number(result) === 1;
+}
