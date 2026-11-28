@@ -656,24 +656,23 @@ export default function App() {
   };
 
   const updateAlertPreferences = (patch: Partial<NixoraAlertPreferences>) => {
-    setAlertPreferences((current) => {
-      const next = { ...current, ...patch };
-      saveNixoraAlertPreferences(next);
-      if (typeof patch.vibration === 'boolean' && user && 'serviceWorker' in navigator) {
-        void navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => {
-          if (!subscription) return;
-          return api('/api/profile', {
-            method: 'POST',
-            body: JSON.stringify({
-              pushAction: 'preferences',
-              endpoint: subscription.endpoint,
-              preferences: { vibration: next.vibration },
-            }),
-          });
-        }).catch((error) => setNotice(error instanceof Error ? 'Vibration preference sync नहीं हुई: ' + error.message : 'Vibration preference sync नहीं हुई।'));
-      }
-      return next;
-    });
+    const next = { ...alertPreferencesRef.current, ...patch };
+    alertPreferencesRef.current = next;
+    setAlertPreferences(next);
+    saveNixoraAlertPreferences(next);
+    if (typeof patch.vibration === 'boolean' && user && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => {
+        if (!subscription) return;
+        return api('/api/profile', {
+          method: 'POST',
+          body: JSON.stringify({
+            pushAction: 'preferences',
+            endpoint: subscription.endpoint,
+            preferences: { vibration: next.vibration },
+          }),
+        });
+      }).catch((error) => setNotice(error instanceof Error ? 'Vibration preference sync नहीं हुई: ' + error.message : 'Vibration preference sync नहीं हुई।'));
+    }
   };
 
   const uploadAlertSound = async (kind: 'notification' | 'ringtone', file?: File) => {
