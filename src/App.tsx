@@ -880,7 +880,7 @@ export default function App() {
     if (member.friendStatus === 'added' || memberActionBusy) return;
     setMemberActionBusy(member.id);
     try {
-      const result = await api<{ added:boolean; created:boolean; chat:{ id:string } }>('/api/members', {
+      const result = await api<{ added:boolean; created:boolean; chat:{ id:string } }>('/api/chats?action=members', {
         method: 'POST',
         body: JSON.stringify({ username: member.username }),
       });
