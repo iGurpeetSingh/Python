@@ -15,7 +15,7 @@ export default async function handler(req: any, res: any) {
     const index = await getJson<{ id: string }>('username:' + rawQuery);
     if (!index || index.id === me.id) return res.status(200).json({ users: [] });
     const user = await getJson<User>('user:' + index.id);
-    return res.status(200).json({ users: user ? [publicUser(user)] : [] });
+    return res.status(200).json({ users: user && (!user.accountStatus || user.accountStatus === 'active') ? [publicUser(user)] : [] });
   } catch {
     return res.status(503).json({ error: 'User search is temporarily unavailable.' });
   }
