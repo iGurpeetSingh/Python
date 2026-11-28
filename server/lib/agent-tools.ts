@@ -2,7 +2,8 @@ import { createChatClient } from '@ably/chat';
 import type { User } from './auth.js';
 import { getMemberDirectory, getRegisteredMembers, type DirectoryUser } from './members.js';
 import { ensurePrivateChat } from './private-chat.js';
-import { resetAccountPasswordForOwner, userIdFromAccountUid } from './account-security.js';
+import { moderateAccountForOwner, resetAccountPasswordForOwner, userIdFromAccountUid, type AccountModerationStatus } from './account-security.js';
+import { getJson } from './store.js';
 import { isNixoraOwner } from './owner.js';
 
 export type GuriAgentAction =
@@ -112,6 +113,51 @@ async function resolveReply(ownerId: string, query: string): Promise<
   return { reply: 'इस नाम से कोई registered member नहीं मिला। Members Page पर username जाँचें या exact username बताइए।' };
 }
 
+function stripNegatedModerationActions(text: string): string {
+  const actions = '(?:remove|removed|delete|deleted|suspend|suspended|restrict|restricted|restore|unrestrict|activate|reactivate|हटाओ|हटाना|डिलीट|सस्पेंड|रिस्ट्रिक्ट|रिस्टोर|बहाल)';
+  return text
+    .replace(new RegExp('\\b(?:do\\s+not|don\\x27t|dont|never)\\s+' + actions + '(?:\\s+(?:or|and)\\s+' + actions + ')*', 'giu'), ' ')
+    .replace(new RegExp(actions + '(?:\\s*(?:या|ya|and|or|\\/)\\s*' + actions + ')*\\s+(?:मत|नहीं|ना)\\s*(?:करना|करो|करें)?', 'giu'), ' ');
+}
+
+function hasModerationAction(text: string, pattern: string): boolean {
+  const cleaned = stripNegatedModerationActions(text);
+  const expression = new RegExp(pattern, 'iu');
+  const match = cleaned.match(expression);
+  if (!match) return false;
+  const after = cleaned.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 36);
+  // "Restore करने का विकल्प" is a description of a future capability, not a request to restore now.
+  if (/^\s*(?:करने\s+का\s+विकल्प|करने\s+का\s+option|option\s+to|available\s+to)/iu.test(after)) return false;
+  return true;
+}
+
+type MemberModerationCommand = {
+  target: string;
+  status: AccountModerationStatus;
+  reason: string;
+};
+
+function parseMemberModerationCommand(text: string): MemberModerationCommand | null {
+  const patterns: Array<{ status: AccountModerationStatus; pattern: string }> = [
+    { status: 'active', pattern: '(?:restore|unrestrict|reactivate|reinstate|activate|बहाल|रिस्टोर|पुनः\\s*सक्रिय)' },
+    { status: 'removed', pattern: '(?:remove(?:d)?|delete(?:d)?|soft\\s*remove|हटाओ|हटाना|निकालो|डिलीट)' },
+    { status: 'suspended', pattern: '(?:suspend(?:ed)?|suspension|निलंबित|सस्पेंड)' },
+    { status: 'restricted', pattern: '(?:restrict(?:ed|ion)?|सीमित|प्रतिबंधित|रिस्ट्रिक्ट)' },
+  ];
+  const action = patterns.find((candidate) => hasModerationAction(text, candidate.pattern));
+  if (!action) return null;
+
+  const uid = text.match(/\\b(?:OWN|USR)-[a-f0-9]{32}\\b/i);
+  const uuid = text.match(/\\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\b/i);
+  const username = text.match(/@([a-z0-9_]{3,20})/i);
+  const namedTarget = text.match(/(?:username|user\\s*name|यूजरनेम)\\s*[:=]?\\s*([a-z0-9_]{3,20})/i);
+  const target = uid?.[0] || uuid?.[0] || username?.[1] || namedTarget?.[1] || '';
+  const reasonMatch = text.match(/(?:reason|कारण|वजह)\\s*[:=]?\\s*(.{3,200})$/iu);
+  const reason = reasonMatch?.[1]?.trim().replace(/[.!?।]+$/g, '').slice(0, 200)
+    || 'Owner-requested ' + action.status + ' action via Guri AI.';
+  return { target, status: action.status, reason };
+}
+
 function parsePasswordResetCommand(text: string): { target: string } | null {
   const hasPassword = /(password|passcode|पासवर्ड)/iu.test(text);
   const hasResetVerb = /(reset|update|change|बदल|अपडेट|रीसेट|बना\s+दो|बना\s+दीजिए)/iu.test(text);
@@ -187,6 +233,76 @@ export async function executeGuriMemberCommand(
 ): Promise<GuriAgentToolResult> {
   const text = cleanCommand(rawText);
   const low = text.toLocaleLowerCase();
+
+  const moderation = parseMemberModerationCommand(text);
+  if (moderation) {
+    if (!isNixoraOwner(owner.id)) {
+      return { reply: 'Member access केवल verified Owner ही manage कर सकता है।' };
+    }
+    if (!moderation.target) {
+      return { reply: 'Member action के लिए exact account UID (USR-...) या @username बताइए।' };
+    }
+
+    let targetUserId = userIdFromAccountUid(moderation.target);
+    let targetUser: User | null = null;
+    if (!targetUserId && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(moderation.target)) {
+      targetUserId = moderation.target.toLowerCase();
+    }
+    if (targetUserId) {
+      const stored = await getJson<User>('user:' + targetUserId);
+      if (stored?.id === targetUserId) targetUser = stored;
+    } else {
+      const query = moderation.target.replace(/^@/, '').trim();
+      const members = await getRegisteredMembers(owner.id, { includeRemoved: true });
+      const exactUsername = members.filter((member) => member.username.toLowerCase() === query.toLowerCase());
+      const exactName = members.filter((member) => normalizeName(member.displayName) === normalizeName(query));
+      const partial = members.filter((member) =>
+        member.username.toLowerCase().includes(query.toLowerCase()) ||
+        normalizeName(member.displayName).includes(normalizeName(query)),
+      );
+      const matches = exactUsername.length ? exactUsername : exactName.length ? exactName : partial;
+      if (matches.length > 1) {
+        return { reply: 'इस नाम से कई members मिले हैं। कृपया exact UID या username बताइए:\n' + renderChoices(matches.slice(0, 8)) };
+      }
+      if (matches.length === 1) {
+        targetUserId = matches[0].id;
+        const stored = await getJson<User>('user:' + targetUserId);
+        if (stored?.id === targetUserId) targetUser = stored;
+      }
+    }
+
+    if (!targetUser || !targetUserId) {
+      return { reply: 'इस UID या username से कोई registered account नहीं मिला। Members Page पर UID जाँचें और दोबारा बताइए।' };
+    }
+
+    try {
+      const updated = await moderateAccountForOwner(owner.id, targetUserId, moderation.status, moderation.reason);
+      const statusLabels: Record<AccountModerationStatus, string> = {
+        active: 'Active / Restored',
+        restricted: 'Restricted',
+        suspended: 'Suspended',
+        removed: 'Removed (soft removal)',
+      };
+      const explanation: Record<AccountModerationStatus, string> = {
+        active: 'Member का account access restore कर दिया गया है।',
+        restricted: 'Member login कर सकेगा और पुरानी chats पढ़ सकेगा, लेकिन नए messages, private chats, calls, image uploads और Guri AI access blocked रहेंगे।',
+        suspended: 'Member का login बंद है और पुराने sessions invalidate कर दिए गए हैं।',
+        removed: 'Member को soft-remove किया गया है। Account data और chat history delete नहीं की गई; Owner इसे restore कर सकता है।',
+      };
+      return {
+        reply: [
+          'Member access update सफल हुआ।',
+          'UID: USR-' + updated.userId.replace(/-/g, '').toUpperCase(),
+          'Member: ' + updated.displayName + ' (@' + updated.username + ')',
+          'New status: ' + statusLabels[moderation.status],
+          explanation[moderation.status],
+        ].join('\n'),
+        action: { type: 'refresh_chats' },
+      };
+    } catch (error) {
+      return { reply: error instanceof Error ? error.message : 'Member access update पूरा नहीं हो पाया।' };
+    }
+  }
 
   const passwordReset = parsePasswordResetCommand(text);
   if (passwordReset) {
