@@ -136,13 +136,13 @@ export function usePeerCall({ chatTargets, selectedChatId, myUserId }: Options) 
     return peer;
   }, [publish, updateStatus]);
 
-  const startCall = useCallback(async (callMode: CallMode) => {
+  const startCall = useCallback(async (callMode: CallMode, targetChatId?: string) => {
     if (!myUserId || statusRef.current !== 'idle') return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('इस browser में microphone/camera access उपलब्ध नहीं है। Android System WebView update करके दोबारा कोशिश करें।');
       return;
     }
-    const target = targetsRef.current.find((item) => item.chatId === selectedChatId);
+    const target = targetsRef.current.find((item) => item.chatId === (targetChatId || selectedChatId));
     if (!target) {
       setError('पहले उस व्यक्ति की private chat खोलें जिसे call करना है।');
       return;
