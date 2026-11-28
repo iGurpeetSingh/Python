@@ -167,9 +167,16 @@ export async function executeGuriMemberCommand(
     const loggedIn = allMembers
       .filter((member) => typeof member.lastLoginAt === 'number' && member.lastLoginAt > 0)
       .sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayLogins = loggedIn.filter((member) => (member.lastLoginAt || 0) >= todayStart.getTime());
+    const now = Date.now();
+    const indiaDateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date(now));
+    const indiaDate = Object.fromEntries(indiaDateParts.map((part) => [part.type, part.value]));
+    const todayStart = Date.parse(indiaDate.year + '-' + indiaDate.month + '-' + indiaDate.day + 'T00:00:00+05:30');
+    const todayLogins = loggedIn.filter((member) => (member.lastLoginAt || 0) >= todayStart && (member.lastLoginAt || 0) <= now);
     const selected = /आज|today/i.test(text) ? todayLogins : loggedIn;
     const rows = selected.slice(0, 20).map((member, index) =>
       (index + 1) + '. ' + member.displayName + ' — @' + member.username +
