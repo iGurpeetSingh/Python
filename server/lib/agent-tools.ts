@@ -15,7 +15,59 @@ const cleanCommand = (value: string) => value
   .replace(/^(?:please\s+)/i, '')
   .trim();
 
-const normalizeName = (value: string) => value.toLocaleLowerCase().replace(/^@/, '').replace(/[^\p{L}\p{N}]/gu, '');
+function romanizeHindiName(value: string): string {
+  const consonants: Record<string, string> = {
+    'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'n',
+    'च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'n',
+    'ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n',
+    'त':'t','थ':'th','द':'d','ध':'dh','न':'n',
+    'प':'p','फ':'ph','ब':'b','भ':'bh','म':'m',
+    'य':'y','र':'r','ल':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h',
+    'क़':'q','ख़':'kh','ग़':'g','ज़':'z','ड़':'r','ढ़':'rh','फ़':'f','य़':'y',
+  };
+  const vowels: Record<string, string> = {
+    'अ':'a','आ':'aa','इ':'i','ई':'ii','उ':'u','ऊ':'uu','ऋ':'ri',
+    'ए':'e','ऐ':'ai','ओ':'o','औ':'au','ऑ':'o','ऍ':'e',
+  };
+  const signs: Record<string, string> = {
+    'ा':'aa','ि':'i','ी':'ii','ु':'u','ू':'uu','ृ':'ri',
+    'े':'e','ै':'ai','ो':'o','ौ':'au','ॉ':'o','ॅ':'e',
+  };
+  const input = value.normalize('NFC');
+  let output = '';
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i];
+    if (consonants[char]) {
+      output += consonants[char] + 'a';
+    } else if (vowels[char]) {
+      output += vowels[char];
+    } else if (signs[char]) {
+      output = output.endsWith('a') ? output.slice(0, -1) + signs[char] : output + signs[char];
+    } else if (char === '्') {
+      output = output.endsWith('a') ? output.slice(0, -1) : output;
+    } else if (char === 'ं' || char === 'ँ') {
+      output += 'n';
+    } else if (char === 'ः') {
+      output += 'h';
+    } else if (char === '़' || char === 'ऽ' || char === '‍' || char === '‌') {
+      continue;
+    } else {
+      output += char;
+    }
+  }
+  return output
+    .replace(/aa|ii|uu/g, (match) => match[0])
+    .replace(/ph/g, 'f')
+    .replace(/chh/g, 'ch')
+    .replace(/sh/g, 's')
+    .replace(/(.)\\1+/g, '$1')
+    .replace(/a$/g, '');
+}
+
+const normalizeName = (value: string) => romanizeHindiName(value)
+  .toLocaleLowerCase()
+  .replace(/^@/, '')
+  .replace(/[^a-z0-9]/g, '');
 
 async function resolveMember(ownerId: string, rawQuery: string): Promise<
   | { user: DirectoryUser }
