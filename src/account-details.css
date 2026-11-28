@@ -37,10 +37,14 @@
 .nx-account-identity b { overflow:hidden; color:#3e3449; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .nx-account-identity span { color:#9a8ea2; font-size:10px; }
 .nx-account-status { padding:5px 8px; border-radius:20px; background:#f2f7f3; color:#548568; font-size:8px; font-weight:800; letter-spacing:.4px; }
-.nx-account-meta { display:grid; grid-template-columns:1fr 1.3fr 1.3fr; gap:12px; margin:14px 0; padding:12px 0; border-top:1px solid #f1edf3; border-bottom:1px solid #f1edf3; }
+.nx-account-meta { display:grid; grid-template-columns:1.8fr 1fr 1.3fr 1.5fr; gap:12px; margin:14px 0; padding:12px 0; border-top:1px solid #f1edf3; border-bottom:1px solid #f1edf3; }
 .nx-account-meta div { min-width:0; display:flex; flex-direction:column; gap:5px; }
 .nx-account-meta small, .nx-account-password-copy>small { color:#9c91a5; font-size:9px; font-weight:650; }
 .nx-account-meta b { overflow:hidden; color:#5b5064; font-size:10px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
+.nx-account-uid-field { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.nx-account-uid-field>span { min-width:0; display:flex; align-items:center; gap:5px; }
+.nx-account-uid-field>span b { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9px; letter-spacing:-.2px; }
+.nx-account-uid-copy { width:24px; height:24px; flex:0 0 24px; display:grid; place-items:center; border:1px solid #ece4ee; border-radius:7px; background:#fff; color:#856489; }
 .nx-account-password-row { display:flex; align-items:center; justify-content:space-between; gap:14px; }
 .nx-account-password-copy { min-width:0; display:flex; flex-direction:column; gap:5px; }
 .nx-account-password-value { min-height:30px; display:flex; align-items:center; gap:6px; }
@@ -69,6 +73,7 @@
   .nx-account-card { padding:12px; }
   .nx-account-meta { grid-template-columns:1fr 1fr; gap:10px; }
   .nx-account-meta div:last-child { grid-column:1 / -1; }
+  .nx-account-uid-field>span b { font-size:8px; }
   .nx-account-password-row { align-items:flex-start; flex-direction:column; gap:9px; }
   .nx-account-reset { width:100%; min-height:38px; }
 }
