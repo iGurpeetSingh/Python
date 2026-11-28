@@ -1,4 +1,4 @@
-import { getJson, setJson } from '../lib/store.js';
+import { compareAndSetJson, getJson } from '../lib/store.js';
 import { recordMemberIndex } from '../lib/members.js';
 import { bindDeviceToAccount, getDeviceAccountId, getOrCreateDeviceToken, publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
 import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../lib/security.js';
@@ -59,20 +59,40 @@ export default async function handler(req: any, res: any) {
       }
     }
 
+    // Re-read and atomically update the account. If an Owner reset the
+    // password while this login was being verified, never write the stale
+    // account snapshot back over the newer password hash or session version.
+    const latestUser = await getJson<User>('user:' + user.id);
+    if (!latestUser
+      || latestUser.passwordHash !== user.passwordHash
+      || Number(latestUser.sessionVersion || 0) !== Number(user.sessionVersion || 0)
+      || latestUser.mustChangePassword !== user.mustChangePassword) {
+      return res.status(409).json({ error: 'Account security details changed during login. Please use the latest password and try again.' });
+    }
+    if (latestUser.mustChangePassword === true && Number(latestUser.temporaryPasswordExpiresAt || 0) < Date.now()) {
+      return res.status(401).json({ error: 'Temporary password expired. Please ask the Nixora owner to reset it again.' });
+    }
+    if (latestUser.mustChangePassword === true && Number(latestUser.temporaryPasswordUsedAt || 0) > 0) {
+      return res.status(401).json({ error: 'Temporary password has already been used. Continue password setup in your existing session or ask the owner for a new reset.' });
+    }
+
     await clearRateLimit(req, 'login-failed', username).catch((error) => {
       console.error('Login rate-limit reset failed:', error);
     });
-    const lastLoginAt = Date.now();
+    const now = Date.now();
     const refreshedUser = {
-      ...user,
-      lastLoginAt,
-      ...(user.mustChangePassword === true ? { temporaryPasswordUsedAt: Date.now() } : {}),
+      ...latestUser,
+      lastLoginAt: now,
+      ...(latestUser.mustChangePassword === true ? { temporaryPasswordUsedAt: now } : {}),
     };
-    await setJson('user:' + user.id, refreshedUser);
+    const saved = await compareAndSetJson('user:' + user.id, latestUser, refreshedUser);
+    if (!saved) {
+      return res.status(409).json({ error: 'Account security details changed during login. Please use the latest password and try again.' });
+    }
     await recordMemberIndex(user.id, user.createdAt);
     setSession(res, user.id, Number(refreshedUser.sessionVersion) || 0);
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ user: publicUser(user) });
+    return res.status(200).json({ user: publicUser(refreshedUser) });
   } catch (error) {
     console.error('Login error', error);
     return res.status(503).json({ error: 'Account storage is not ready. Please try again later.' });
