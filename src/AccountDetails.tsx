@@ -4,6 +4,7 @@ import './account-details.css';
 
 type AccountRecord = {
   id: string;
+  uid: string;
   username: string;
   displayName: string;
   createdAt: number;
@@ -50,6 +51,7 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState('');
+  const [copiedUid, setCopiedUid] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -86,18 +88,27 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
     setSuccess('');
     setCopiedId('');
     try {
-      const result = await request<{ temporaryPassword: string }>(
+      const result = await request<{ temporaryPassword: string; uid: string; expiresAt: number }>(
         'POST',
         '/api/chats?action=account-details',
         { action: 'reset-password', userId: account.id },
       );
       setTemporaryPasswords((current) => ({ ...current, [account.id]: result.temporaryPassword }));
       setRevealed((current) => ({ ...current, [account.id]: false }));
-      setSuccess('@' + account.username + ' का नया temporary password बन गया है। इसे सुरक्षित तरीके से यूज़र तक पहुँचाएँ।');
+      setSuccess('@' + account.username + ' (' + account.uid + ') का नया temporary password बन गया है। यह 30 मिनट में expire होगा; पहली login पर यूज़र को permanent password सेट करना होगा।');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Password reset नहीं हो पाया।');
     } finally {
       setBusyId('');
+    }
+  }
+
+  async function copyUid(account: AccountRecord) {
+    try {
+      await navigator.clipboard.writeText(account.uid);
+      setCopiedUid(account.id);
+    } catch {
+      setError('UID copy नहीं हो पाई। इसे manually select करके copy करें।');
     }
   }
 
@@ -142,7 +153,7 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
           <input
             value={search}
             onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-            placeholder="Name या username से account खोजें…"
+            placeholder="UID, name या username से account खोजें…"
             aria-label="Search accounts"
           />
         </label>
@@ -172,6 +183,10 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
               </div>
 
               <div className="nx-account-meta">
+                <div className="nx-account-uid-field">
+                  <small>UID</small>
+                  <span><b>{account.uid}</b><button type="button" className="nx-account-uid-copy" onClick={() => void copyUid(account)} title="Copy UID" aria-label="Copy account UID">{copiedUid === account.id ? <Check size={13} /> : <Copy size={13} />}</button></span>
+                </div>
                 <div><small>Username</small><b>@{account.username}</b></div>
                 <div><small>Created</small><b>{formatDate(account.createdAt)}</b></div>
                 <div><small>Last login</small><b>{formatDate(account.lastLoginAt)}</b></div>
@@ -201,7 +216,7 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
                       </>
                     )}
                   </div>
-                  <span>{temporaryPassword ? 'Temporary password · इस स्क्रीन session में ही उपलब्ध' : 'Existing password recover नहीं किया जा सकता'}</span>
+                  <span>{temporaryPassword ? 'Temporary password · 30 मिनट में expire · पहली login पर बदलना जरूरी' : 'Existing password recover नहीं किया जा सकता'}</span>
                 </div>
                 <button
                   type="button"
