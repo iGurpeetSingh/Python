@@ -338,10 +338,10 @@ export default function App() {
       })
       .finally(() => { if (!cancelled) setRulesLoading(false); });
     return () => { cancelled = true; };
-  }, [user?.id]);
+  }, [user?.id, user?.mustChangePassword]);
 
   useEffect(() => {
-    if (!membersPage || !user || !canManageRules) return;
+    if (!membersPage || !user || user.mustChangePassword || !canManageRules) return;
     let cancelled = false;
     const loadMembers = async () => {
       try {
@@ -366,7 +366,7 @@ export default function App() {
     void loadMembers();
     const refreshTimer = window.setInterval(() => { void loadMembers(); }, 6000);
     return () => { cancelled = true; window.clearInterval(refreshTimer); };
-  }, [membersPage, user?.id, canManageRules, membersSearch, membersStatus, membersPageNumber]);
+  }, [membersPage, user?.id, user?.mustChangePassword, canManageRules, membersSearch, membersStatus, membersPageNumber]);
 
   useEffect(() => {
     if (!user || user.mustChangePassword) return;
@@ -522,10 +522,10 @@ export default function App() {
       }
       roomRef.current = null;
     };
-  }, [user?.id, selectedId]);
+  }, [user?.id, user?.mustChangePassword, selectedId]);
 
   useEffect(() => {
-    if (!user || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
+    if (!user || user.mustChangePassword || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
     let cancelled = false;
     const subscriptions: Array<{ room: any; messageSub: any }> = [];
 
@@ -581,7 +581,7 @@ export default function App() {
         void subscription.room.detach().catch(() => undefined);
       }
     };
-  }, [user?.id, backgroundDmTargetsKey]);
+  }, [user?.id, user?.mustChangePassword, backgroundDmTargetsKey]);
 
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault();
