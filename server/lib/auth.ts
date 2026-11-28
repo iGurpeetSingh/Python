@@ -1,7 +1,19 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { getJson, redis } from './store.js';
 
-export type User = { id: string; username: string; displayName: string; passwordHash: string; createdAt: number; avatarUrl?: string };
+export type User = {
+  id: string;
+  username: string;
+  displayName: string;
+  passwordHash: string;
+  createdAt: number;
+  avatarUrl?: string;
+  sessionVersion?: number;
+  mustChangePassword?: boolean;
+  temporaryPasswordExpiresAt?: number;
+  temporaryPasswordUsedAt?: number | null;
+  passwordChangedAt?: number;
+};
 const COOKIE = 'nixora_session';
 const MAX_AGE = 60 * 60 * 24 * 14;
 
@@ -94,8 +106,12 @@ export function verifyPassword(password: string, salt: string, expected: string)
   const target = Buffer.from(expected, 'hex');
   return actual.length === target.length && timingSafeEqual(actual, target);
 }
-export function setSession(res: any, userId: string) {
-  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: Math.floor(Date.now() / 1000) + MAX_AGE })).toString('base64url');
+export function setSession(res: any, userId: string, sessionVersion = 0) {
+  const payload = Buffer.from(JSON.stringify({
+    uid: userId,
+    sv: Math.max(0, Math.floor(Number(sessionVersion) || 0)),
+    exp: Math.floor(Date.now() / 1000) + MAX_AGE,
+  })).toString('base64url');
   const secure = process.env.VERCEL ? '; Secure' : '';
   appendCookie(res, COOKIE + '=' + payload + '.' + sign(payload) + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + MAX_AGE + secure);
 }
@@ -117,9 +133,20 @@ export async function currentUser(req: any): Promise<User | null> {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!parsed.uid || parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    return await getJson<User>('user:' + parsed.uid);
+    const user = await getJson<User>('user:' + parsed.uid);
+    if (!user) return null;
+    const tokenVersion = Number.isInteger(parsed.sv) ? Number(parsed.sv) : 0;
+    const currentVersion = Math.max(0, Math.floor(Number(user.sessionVersion) || 0));
+    if (tokenVersion !== currentVersion) return null;
+    return user;
   } catch { return null; }
 }
 export function publicUser(user: User) {
-  return { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl || '' };
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl || '',
+    mustChangePassword: user.mustChangePassword === true,
+  };
 }
