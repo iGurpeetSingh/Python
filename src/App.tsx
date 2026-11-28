@@ -396,7 +396,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(refreshTimer);
     };
-  }, [user?.id]);
+  }, [user?.id, user?.mustChangePassword]);
 
   useEffect(() => {
     if (!user || user.mustChangePassword) return;
@@ -422,7 +422,7 @@ export default function App() {
       if (!cancelled) setNotice(error instanceof Error ? error.message : 'Notification subscription could not be restored.');
     });
     return () => { cancelled = true; };
-  }, [user?.id]);
+  }, [user?.id, user?.mustChangePassword]);
 
   useEffect(() => {
     if (!user || user.mustChangePassword || !selectedId) return;
