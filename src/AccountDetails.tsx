@@ -79,6 +79,8 @@ export default function AccountDetailsPage({ onBack }: { onBack: () => void }) {
   }, [page, search, refreshKey]);
 
   async function resetPassword(account: AccountRecord) {
+    const confirmed = window.confirm('@' + account.username + ' का password reset करके नया temporary password बनाना है? पुराना password तुरंत काम करना बंद कर देगा।');
+    if (!confirmed) return;
     setBusyId(account.id);
     setError('');
     setSuccess('');
