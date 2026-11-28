@@ -4056,3 +4056,77 @@
 @media (max-width: 760px) {
   .nx-alert-settings-trigger { display: none; }
 }
+
+
+/* Nixora Members directory and Guri voice command */
+.nx-members-top-trigger.active,
+.nx-members-top-trigger:hover { color:#6f57b2; background:#f2eefb; }
+.nx-members-page {
+  width:min(1120px,100%); height:100%; min-height:0; margin:0 auto;
+  overflow-y:auto; padding:34px 34px 88px; color:#30283b; background:#faf9fc;
+}
+.nx-members-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; margin-bottom:24px; }
+.nx-members-heading h1 { margin:7px 0 5px; color:#30283b; font:800 29px 'Plus Jakarta Sans',sans-serif; letter-spacing:-.8px; }
+.nx-members-heading p { margin:0; color:#887e96; font-size:12px; line-height:1.6; }
+.nx-members-refresh { height:38px; padding:0 13px; display:flex; align-items:center; gap:8px; border:1px solid #e4ddeb; border-radius:10px; background:white; color:#745c9d; font-size:11px; font-weight:700; }
+.nx-members-refresh:disabled { opacity:.55; }
+.nx-members-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:20px; }
+.nx-members-stats article { min-width:0; display:flex; flex-direction:column; gap:7px; padding:17px; border:1px solid #ebe5f0; border-radius:15px; background:white; box-shadow:0 6px 22px rgba(57,39,76,.035); }
+.nx-members-stats article span { color:#8e849b; font-size:10px; font-weight:650; }
+.nx-members-stats article b { color:#342b42; font:800 25px 'Plus Jakarta Sans',sans-serif; font-variant-numeric:tabular-nums; }
+.nx-members-stats article small { color:#aaa1b3; font-size:9px; }
+.nx-members-directory { overflow:hidden; border:1px solid #eae4ef; border-radius:16px; background:white; }
+.nx-members-tools { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:15px; border-bottom:1px solid #f0ebf3; }
+.nx-members-search { width:min(370px,100%); height:39px; display:flex; align-items:center; gap:9px; padding:0 11px; border:1px solid #e6dfeb; border-radius:10px; color:#978ca3; background:#fcfbfd; }
+.nx-members-search input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:#453b52; font-size:11px; }
+.nx-members-search input::placeholder { color:#aaa1b3; }
+.nx-members-filters { display:flex; align-items:center; gap:5px; padding:4px; border:1px solid #eee8f2; border-radius:10px; background:#faf8fc; }
+.nx-members-filters button { min-height:29px; padding:0 11px; border:0; border-radius:7px; background:transparent; color:#8e8498; font-size:10px; font-weight:700; }
+.nx-members-filters button.active { background:white; color:#684e99; box-shadow:0 1px 5px rgba(52,39,68,.09); }
+.nx-members-index-status { display:flex; align-items:center; gap:8px; padding:10px 16px; border-bottom:1px solid #f0ebf3; background:#fbf8ff; color:#8069a3; font-size:10px; }
+.nx-members-list { display:flex; flex-direction:column; }
+.nx-member-row { min-height:76px; display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid #f2eef4; }
+.nx-member-row:last-child { border-bottom:0; }
+.nx-member-avatar { width:41px; height:41px; flex:0 0 41px; display:grid; place-items:center; overflow:hidden; border-radius:13px; background:#f1ecf8; }
+.nx-member-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.nx-member-main b { overflow:hidden; color:#40364d; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.nx-member-main small { overflow:hidden; color:#9a90a5; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.nx-member-status { min-width:74px; padding:6px 8px; border-radius:20px; text-align:center; font-size:9px; font-weight:750; }
+.nx-member-status.added { background:#edf8f1; color:#34845c; }
+.nx-member-status.not-added { background:#f4f0f8; color:#846c9f; }
+.nx-member-add { min-height:32px; display:flex; align-items:center; justify-content:center; gap:6px; padding:0 10px; border:1px solid #e6dcf0; border-radius:9px; background:#f7f2fc; color:#7658a4; font-size:10px; font-weight:750; white-space:nowrap; }
+.nx-member-add:disabled { opacity:.5; }
+.nx-member-check { width:30px; display:grid; place-items:center; color:#55a77d; }
+.nx-members-empty { min-height:190px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; color:#9b91a8; font-size:11px; }
+.nx-members-empty b { color:#5e5369; font-size:12px; }
+.nx-members-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 16px; border-top:1px solid #f0ebf3; color:#9a90a5; font-size:10px; }
+.nx-members-pagination>div { display:flex; gap:7px; }
+.nx-members-pagination button { height:31px; padding:0 12px; border:1px solid #e8e1ed; border-radius:8px; background:white; color:#6d5b82; font-size:10px; font-weight:700; }
+.nx-members-pagination button:disabled { opacity:.4; cursor:not-allowed; }
+.nx-voice-command { width:36px; height:36px; flex:0 0 36px; display:grid; place-items:center; border:1px solid #ded5ed; border-radius:10px; background:#f7f3fc; color:#8061b1; }
+.nx-voice-command.listening { border-color:#e8a0ae; background:#fff0f3; color:#c04e70; box-shadow:0 0 0 4px rgba(222,118,148,.12); animation:nx-voice-pulse 1.2s infinite; }
+@keyframes nx-voice-pulse { 50% { box-shadow:0 0 0 7px rgba(222,118,148,.04); } }
+@media(max-width:760px) {
+  .nx-members-page { padding:22px 14px calc(88px + env(safe-area-inset-bottom)); }
+  .nx-members-heading { align-items:flex-start; margin-bottom:17px; }
+  .nx-members-heading h1 { font-size:24px; }
+  .nx-members-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .nx-members-stats article { padding:13px; }
+  .nx-members-stats article b { font-size:22px; }
+  .nx-members-tools { align-items:stretch; flex-direction:column; gap:10px; padding:12px; }
+  .nx-members-search { width:100%; }
+  .nx-members-filters { width:100%; }
+  .nx-members-filters button { flex:1; padding:0 5px; }
+  .nx-member-row { flex-wrap:wrap; gap:8px 10px; padding:12px; }
+  .nx-member-main { flex-basis:calc(100% - 60px); }
+  .nx-member-status { margin-left:51px; }
+  .nx-member-add { margin-left:auto; }
+  .nx-member-check { margin-left:auto; }
+  .nx-members-pagination { padding:12px; }
+}
+@media(max-width:390px) {
+  .nx-member-status { margin-left:0; }
+  .nx-member-main { flex-basis:calc(100% - 56px); }
+  .nx-member-add { min-height:30px; padding:0 8px; }
+  .nx-members-refresh span { display:none; }
+}
