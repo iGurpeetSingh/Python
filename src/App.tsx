@@ -656,6 +656,10 @@ export default function App() {
   };
 
   const createPrivateChat = async () => {
+    if (user.accountStatus === 'restricted') {
+      setSearchError('इस account पर read-only restriction है। नई private chat शुरू नहीं की जा सकती।');
+      return;
+    }
     if (!foundUser) return;
     setSearchBusy(true);
     setSearchError('');
@@ -828,6 +832,10 @@ export default function App() {
   };
 
   const sendMessage = async (messageOverride?: string, fromVoice = false) => {
+    if (user.accountStatus === 'restricted') {
+      setNotice('इस account पर read-only restriction है। आप messages पढ़ सकते हैं, लेकिन भेज नहीं सकते।');
+      return;
+    }
     const text = (typeof messageOverride === 'string' ? messageOverride : draft).trim();
     const room = roomRef.current;
     if (!text || !room || sending || connection !== 'Connected') return;
@@ -878,6 +886,10 @@ export default function App() {
   };
 
   const startAgentVoiceInput = () => {
+    if (user.accountStatus === 'restricted') {
+      setNotice('इस account पर Guri AI voice commands उपलब्ध नहीं हैं।');
+      return;
+    }
     if (voiceListening) {
       voiceRecognitionRef.current?.stop?.();
       setVoiceListening(false);
@@ -1438,6 +1450,7 @@ export default function App() {
           </div>}
         </div>
       </header>
+      {user.accountStatus === 'restricted' && <div className="nx-member-access-banner" role="status"><ShieldCheck size={16}/><span><b>Read-only account restriction.</b> आप existing conversations और messages देख सकते हैं। New messages, private chats, image uploads और calls बंद हैं। Restriction हटाने के लिए Nixora Owner से संपर्क करें।</span></div>}
 
       {accountDetailsPage ? (
         <AccountDetailsPage onBack={() => setAccountDetailsPage(false)} />
@@ -1574,14 +1587,14 @@ export default function App() {
               <small><span className={'nx-chat-status-dot ' + (connection === 'Connected' && onlineCount > 1 ? 'online' : '')}/>{selectedChat.kind === 'agent' ? 'Personal assistant' : connection === 'Connected' ? (onlineCount > 1 ? 'Online' : 'Offline') : 'Connecting…'}</small>
             </div>
             <div className="nx-head-actions">
-              {selectedChat.kind === 'dm' && <div className="nx-call-actions">
+              {selectedChat.kind === 'dm' && user.accountStatus !== 'restricted' && <div className="nx-call-actions">
                 <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={17}/></button>
                 <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={17}/></button>
               </div>}
               <div className="nx-chat-more-wrap">
                 <button type="button" className="nx-chat-more-button" aria-label="Chat options" aria-expanded={chatMoreOpen} onClick={() => setChatMoreOpen((open) => !open)}><MoreHorizontal size={19}/></button>
                 {chatMoreOpen && <div className="nx-chat-more-menu">
-                  {selectedChat.kind === 'dm' && <button type="button" onClick={() => { void toggleAI(); setChatMoreOpen(false); }}><Zap size={15}/>{selectedChat.agentEnabled ? 'Turn AI off' : 'Turn AI on'}</button>}
+                  {selectedChat.kind === 'dm' && user.accountStatus !== 'restricted' && <button type="button" onClick={() => { void toggleAI(); setChatMoreOpen(false); }}><Zap size={15}/>{selectedChat.agentEnabled ? 'Turn AI off' : 'Turn AI on'}</button>}
                   <span><ShieldCheck size={15}/> Private conversation</span>
                 </div>}
               </div>
@@ -1620,6 +1633,7 @@ export default function App() {
           </div>
           {notice && <div className="nx-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
           <div className="nx-composer">
+            {user.accountStatus === 'restricted' ? <div className="nx-restricted-composer"><ShieldCheck size={17}/> This account is read-only. Messages, reactions, images and voice commands are disabled by the Nixora Owner.</div> : <>
             {emojiOpen && <div className="nx-emoji-picker">
               <div className="nx-emoji-tabs">{EMOJI_GROUPS.map((group,index)=><button key={group.label} className={emojiTab===index?'active':''} onClick={()=>setEmojiTab(index)}>{group.label}</button>)}</div>
               <div className="nx-emoji-grid">{EMOJI_GROUPS[emojiTab].items.map((emoji)=><button key={emoji} onClick={()=>insertEmoji(emoji)}>{emoji}</button>)}</div>
@@ -1634,6 +1648,7 @@ export default function App() {
               {selectedChat.kind === 'agent' && <button type="button" className={'nx-voice-command ' + (voiceListening ? 'listening' : '')} aria-label={voiceListening ? 'Stop voice command' : 'Speak to Guri'} title={voiceListening ? 'Listening… tap to stop' : 'Speak to Guri'} onClick={startAgentVoiceInput} disabled={connection !== 'Connected' || sending}>{voiceListening ? <MicOff size={19}/> : <Mic size={19}/>}</button>}
               <button className="nx-send" aria-label="Send message" onClick={() => void sendMessage()} disabled={!draft.trim() || sending || connection !== 'Connected'}><Send size={18}/></button>
             </div>
+            </>}
           </div>
         </main>
       ) : (
@@ -1659,7 +1674,7 @@ export default function App() {
             {canManageRules && <button type="button" role="tab" aria-selected={homeFilter === 'ai'} className={homeFilter === 'ai' ? 'active' : ''} onClick={() => setHomeFilter('ai')}>AI Agent <span>{chats.filter((chat) => chat.kind === 'agent').length}</span></button>}
           </div>
 
-          {newChatOpen && <section className="nx-home-tools nx-new-chat-panel">
+          {newChatOpen && user.accountStatus !== 'restricted' && <section className="nx-home-tools nx-new-chat-panel">
             <div className="nx-new-chat-title"><span>Start a private chat</span><button type="button" onClick={() => { setNewChatOpen(false); setSearch(''); setFoundUser(null); setSearchError(''); }} aria-label="Close new chat"><X size={16}/></button></div>
             <form className="nx-home-search" onSubmit={searchUser}>
               <div className="nx-home-search-field"><Search size={18}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Search by username" aria-label="Search username"/></div>
@@ -1695,7 +1710,7 @@ export default function App() {
             )}
           </section>
           {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
-          <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>
+          {user.accountStatus !== 'restricted' && <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>}
           <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
             <button type="button" className="active" onClick={() => { setMembersPage(false); setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
             {canManageRules && <button type="button" onClick={() => { setMembersPage(true); setSelectedId(''); setMembersPageNumber(1); }}><Users size={19}/><span>Members</span></button>}
