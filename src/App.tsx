@@ -465,7 +465,7 @@ export default function App() {
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
           const activeChat = selectedChatRef.current;
-          if (activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
+          if (user.accountStatus !== 'restricted' && activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
             void api('/api/agent/reply', {
               method: 'POST',
               body: JSON.stringify({ chatId: activeChat.id, serial: item.id }),
@@ -527,7 +527,7 @@ export default function App() {
   }, [user?.id, user?.mustChangePassword, selectedId]);
 
   useEffect(() => {
-    if (!user || user.mustChangePassword || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
+    if (!user || user.mustChangePassword || user.accountStatus === 'restricted' || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
     let cancelled = false;
     const subscriptions: Array<{ room: any; messageSub: any }> = [];
 
@@ -583,7 +583,7 @@ export default function App() {
         void subscription.room.detach().catch(() => undefined);
       }
     };
-  }, [user?.id, user?.mustChangePassword, backgroundDmTargetsKey]);
+  }, [user?.id, user?.mustChangePassword, user?.accountStatus, backgroundDmTargetsKey]);
 
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault();
@@ -1615,7 +1615,7 @@ export default function App() {
                     <div className="nx-attachment-meta"><span>{message.attachment.fileName}</span><a href={message.attachment.url} download={message.attachment.fileName || 'nixora-image.webp'} aria-label="Download image"><Download size={15}/> Download</a></div>
                   </div>}
                   {message.text && !message.attachment && <div className={'nx-bubble ' + (message.type === 'ai' ? 'bot' : '')}>{message.text}</div>}
-                  {message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
+                  {user.accountStatus !== 'restricted' && message.type !== 'mine' && <div className={'nx-message-actions ' + (reactionToolbarTarget === message.id ? 'is-open' : '')}>
                     <button className="nx-react-trigger" type="button" aria-label="Show reactions" aria-expanded={reactionToolbarTarget === message.id} onClick={() => setReactionToolbarTarget((current) => current === message.id ? '' : message.id)}><Smile size={15}/></button>
                     <div className="nx-quick-reactions">
                       {['👍','❤️','😂','🎉','👏'].map((emoji) => <button key={emoji} type="button" aria-label={'React '+emoji} onClick={() => { void toggleReaction(message, emoji); setReactionToolbarTarget(''); }}>{emoji}</button>)}
@@ -1625,7 +1625,7 @@ export default function App() {
                   </div>}
                   {message.reactions.length > 0 && <div className="nx-reaction-list">{message.reactions.map((reaction) => message.type === 'mine'
                     ? <span key={reaction.name} className={'nx-reaction-chip ' + (reaction.mine ? 'mine' : '')}>{reaction.name} <span>{reaction.total}</span></span>
-                    : <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
+                    : user.accountStatus === 'restricted' ? <span key={reaction.name} className={'nx-reaction-chip ' + (reaction.mine ? 'mine' : '')}>{reaction.name} <span>{reaction.total}</span></span> : <button key={reaction.name} className={reaction.mine ? 'mine' : ''} onClick={() => void toggleReaction(message, reaction.name)}>{reaction.name} <span>{reaction.total}</span></button>)}</div>}
                   {message.type === 'mine' && <span className="nx-delivery"><CheckCheck size={13}/> Sent</span>}
                 </div>
               </div>
