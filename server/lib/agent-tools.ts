@@ -56,7 +56,9 @@ async function resolveReply(ownerId: string, query: string): Promise<
 }
 
 function parseCallCommand(text: string): { target: string; mode: 'voice' | 'video' } | null {
-  const match = text.match(/^(.+?)\s+ko\s+(?:(video|वीडियो|voice|वॉइस)\s*)?call(?:\s+(?:karo|kar do|lagao|laga do|करो|कर दो|लगाओ|लगा दो))?$/iu);
+  const action = '(?:karo|kar do|lagao|laga do|करो|कर दो|लगाओ|लगा दो|लगाइए)';
+  const match = text.match(new RegExp('^(.+?)\\s+(?:ko|को)\\s+(?:(video|वीडियो|voice|वॉइस)\\s*)?(?:call|कॉल)(?:\\s+' + action + ')?$', 'iu'))
+    || text.match(new RegExp('^(.+?)\\s+(?:(video|वीडियो|voice|वॉइस)\\s*)?(?:call|कॉल)\\s+' + action + '$', 'iu'));
   if (!match) return null;
   const requested = (match[2] || '').toLowerCase();
   return { target: match[1].trim(), mode: requested.includes('video') || requested.includes('वीडियो') ? 'video' : 'voice' };
@@ -64,10 +66,12 @@ function parseCallCommand(text: string): { target: string; mode: 'voice' | 'vide
 
 function parseAddFriendCommand(text: string): string | null {
   const patterns = [
-    /^(.+?)\s+ko\s+(?:friend|फ्रेंड)\s+(?:add|एड)(?:\s+(?:karo|kar do|करो|कर दो))?$/iu,
-    /^(?:friend|फ्रेंड)\s+(?:add|एड)(?:\s+(?:karo|kar do|करो|कर दो))?\s+(.+)$/iu,
-    /^(?:add\s+friend)\s+(.+)$/iu,
-    /^(.+?)\s+ko\s+(?:apna\s+)?friend\s+banao$/iu,
+    /^(.+?)\\s+(?:ko|को)\\s+(?:friend|फ्रेंड|दोस्त)\\s+(?:add|एड|जोड़|जोड़ो)(?:\\s+(?:karo|kar do|करो|कर दो))?$/iu,
+    /^(?:friend|फ्रेंड|दोस्त)\\s+(?:add|एड|जोड़|जोड़ो)(?:\\s+(?:karo|kar do|करो|कर दो))?\\s+(.+)$/iu,
+    /^(?:add\\s+friend|friend\\s+add)\\s+(.+)$/iu,
+    /^(?:दोस्त\\s+जोड़ो|फ्रेंड\\s+ऐड\\s+करो)\\s+(.+)$/iu,
+    /^(.+?)\\s+(?:ko|को)\\s+(?:apna\\s+)?(?:friend|फ्रेंड|दोस्त)\\s+(?:banao|बनाओ)$/iu,
+    /^(.+?)\\s+(?:ko|को)\\s+(?:friend|फ्रेंड|दोस्त)\\s+(?:में\\s+जोड़ो|list\\s+mein\\s+add\\s+karo)$/iu,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
@@ -78,9 +82,10 @@ function parseAddFriendCommand(text: string): string | null {
 }
 
 function parseSendMessageCommand(text: string): { target: string; message: string } | null {
-  const match = text.match(/^(.+?)\s+ko\s+(.+?)\s+(?:bhejo|bhej\s+do|bhej\s+dena|bhejdo|send(?:\s+(?:it|message))?|likho|likh\s+do|likh\s+kar\s+bhejo)$/iu);
+  const endings = '(?:bhejo|bhej\\s+do|bhej\\s+dena|bhejdo|send(?:\\s+(?:it|message))?(?:\\s+karo)?|likho|likh\\s+do|likh\\s+kar\\s+bhejo|भेजो|भेज\\s+दो|भेज\\s+देना|लिखो|लिख\\s+दो|भेजकर\\s+भेजो)';
+  const match = text.match(new RegExp('^(.+?)\\s+(?:ko|को)\\s+(.+?)\\s+' + endings + '$', 'iu'));
   if (!match) return null;
-  const target = match[1].trim();
+  const target = match[1].trim().replace(/[,.!?।]+$/g, '').trim();
   const message = match[2].trim().replace(/^["'“”‘’]|["'“”‘’]$/g, '');
   if (!target || !message || message.length > 1200) return null;
   return { target, message };
@@ -195,10 +200,10 @@ export async function executeGuriMemberCommand(
     && /(member|members|user|users|मेंबर|मेम्बर|यूज़र|लोग|बंदा|बंदे|registered|register|रजिस्टर)/iu.test(text);
   const asksNotAdded = /(not added|अभी तक add नहीं|add नहीं हुए|जो add नहीं|बाकी members|बाकी मेंबर)/iu.test(text);
   const asksAdded = /(added friends|friend list|friends list|मेरे दोस्त|मेरी friend|फ्रेंड लिस्ट|जो add हैं|added member)/iu.test(text);
-  const asksCount = /(कितने|कितना|total|count|संख्या|गिनती|how many|number of)/iu.test(text)
-    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|लोग|बंदा|बंदे|दोस्त|registered)/iu.test(text);
-  const asksList = /(list|सूची|दिखाओ|बताओ|कौन-कौन|नाम बताओ|members बताओ|members दिखाओ)/iu.test(text)
-    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|लोग|दोस्त|register|रजिस्टर)/iu.test(text);
+  const asksCount = /(कितने|कितना|कितनी|total|count|संख्या|गिनती|how many|number of)/iu.test(text)
+    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|यूजर|लोग|बंदा|बंदे|दोस्त|सदस्य|registered)/iu.test(text);
+  const asksList = /(list|सूची|दिखाओ|बताओ|कौन-कौन|नाम बताओ|members बताओ|members दिखाओ|सभी दिखाओ)/iu.test(text)
+    && /(member|members|user|users|friend|friends|मेंबर|मेम्बर|यूज़र|यूजर|लोग|दोस्त|सदस्य|register|रजिस्टर)/iu.test(text);
 
   if (asksNew || asksNotAdded || asksAdded || asksCount || asksList) {
     const status = asksNotAdded ? 'not-added' : asksAdded ? 'added' : 'all';
