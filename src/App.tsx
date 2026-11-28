@@ -15,7 +15,7 @@ import {
   type NixoraAlertPreferences,
 } from './alert-settings';
 
-type User = { id: string; username: string; displayName: string; avatarUrl?: string };
+type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added' };
@@ -115,6 +115,10 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordChangeBusy, setPasswordChangeBusy] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -600,6 +604,36 @@ export default function App() {
       setAuthError(error instanceof Error ? error.message : 'Could not authenticate.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const submitRequiredPasswordChange = async (event: FormEvent) => {
+    event.preventDefault();
+    setPasswordChangeError('');
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      setPasswordChangeError('नया password 8 से 128 characters के बीच होना चाहिए।');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordChangeError('दोनों passwords match नहीं कर रहे हैं।');
+      return;
+    }
+
+    setPasswordChangeBusy(true);
+    try {
+      const result = await api<{ user: User }>('/api/auth?action=change-password', {
+        method: 'POST',
+        body: JSON.stringify({ password: newPassword }),
+      });
+      setUser(result.user);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPasswordChangeError('');
+      setNotice('आपका permanent password सुरक्षित रूप से update हो गया है।');
+    } catch (error) {
+      setPasswordChangeError(error instanceof Error ? error.message : 'Password update नहीं हो पाया।');
+    } finally {
+      setPasswordChangeBusy(false);
     }
   };
 
@@ -1277,6 +1311,29 @@ export default function App() {
         </form>
       </div>
       {authBusy && <NixoraLoader theme={theme} message={mode === 'login' ? 'आपका अकाउंट verify हो रहा है…' : 'आपका अकाउंट बनाया जा रहा है…'} />}
+      </>
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <>
+        <div className="nx-auth-page">
+          <div className="nx-auth-glow" />
+          <form className="nx-auth-card" onSubmit={submitRequiredPasswordChange}>
+            <div className="nx-brand"><span className="nx-logo">N</span><span><b>Nixora</b><small>ACCOUNT SECURITY</small></span></div>
+            <h1>नया Password सेट करें</h1>
+            <p className="nx-muted">Owner द्वारा दिया गया temporary password verify हो गया है। अपना नया permanent password सेट करें। इसके बाद ही आपका Nixora Dashboard खुलेगा।</p>
+            <label>New password<input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder="नया password · कम से कम 8 अक्षर" minLength={8} maxLength={128} autoComplete="new-password" required /></label>
+            <label>Confirm new password<input type="password" value={confirmNewPassword} onChange={(event) => setConfirmNewPassword(event.target.value)} placeholder="नया password दोबारा लिखें" minLength={8} maxLength={128} autoComplete="new-password" required /></label>
+            {passwordChangeError && <div className="nx-error"><X size={15}/>{passwordChangeError}</div>}
+            <button className="nx-primary" disabled={passwordChangeBusy || !newPassword || !confirmNewPassword}>
+              {passwordChangeBusy ? 'Password update हो रहा है…' : 'Save permanent password'}
+            </button>
+            <div className="nx-security"><ShieldCheck size={15}/> Temporary password एक बार इस्तेमाल होता है। नया password hash करके सुरक्षित रखा जाएगा।</div>
+          </form>
+        </div>
+        {passwordChangeBusy && <NixoraLoader theme={theme} message="आपका नया password सुरक्षित रूप से सेव हो रहा है…" />}
       </>
     );
   }
