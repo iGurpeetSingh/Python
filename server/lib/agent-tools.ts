@@ -114,27 +114,27 @@ async function resolveReply(ownerId: string, query: string): Promise<
 
 function parsePasswordResetCommand(text: string): { target: string } | null {
   const hasPassword = /(password|passcode|पासवर्ड)/iu.test(text);
-  const hasResetVerb = /(reset|update|change|बदल|अपडेट|रीसेट|बना\\s+दो|बना\\s+दीजिए)/iu.test(text);
+  const hasResetVerb = /(reset|update|change|बदल|अपडेट|रीसेट|बना\s+दो|बना\s+दीजिए)/iu.test(text);
   if (!hasPassword || !hasResetVerb) return null;
 
-  const uid = text.match(/\\b(?:OWN|USR)-[a-f0-9]{32}\\b/i);
+  const uid = text.match(/\b(?:OWN|USR)-[a-f0-9]{32}\b/i);
   if (uid) return { target: uid[0].toUpperCase() };
 
-  const uuid = text.match(/\\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\b/i);
+  const uuid = text.match(/\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b/i);
   if (uuid) return { target: uuid[0].toLowerCase() };
 
   const explicitUsername = text.match(/@([a-z0-9_]{3,20})/i)
-    || text.match(/(?:username|user\\s*name|यूजरनेम)\\s*[:=]?\\s*([a-z0-9_]{3,20})/i)
-    || text.match(/(?:for|of)\\s+([a-z0-9_]{3,20})\\s*$/i)
-    || text.match(/(?:^|\\s)([a-z][a-z0-9_]{2,19})\\s+(?:ka|ki|ke|का|की|के)\\s+(?:password|पासवर्ड)/iu);
+    || text.match(/(?:username|user\s*name|यूजरनेम)\s*[:=]?\s*([a-z0-9_]{3,20})/i)
+    || text.match(/(?:for|of)\s+([a-z0-9_]{3,20})\s*$/i)
+    || text.match(/(?:^|\s)([a-z][a-z0-9_]{2,19})\s+(?:ka|ki|ke|का|की|के)\s+(?:password|पासवर्ड)/iu);
 
   return { target: explicitUsername?.[1] ? explicitUsername[1].toLowerCase() : '' };
 }
 
 function parseCallCommand(text: string): { target: string; mode: 'voice' | 'video' } | null {
   const action = '(?:karo|kar do|lagao|laga do|करो|कर दो|लगाओ|लगा दो|लगाइए)';
-  const match = text.match(new RegExp('^(.+?)\\s+(?:ko|को)\\s+(?:(video|वीडियो|voice|वॉइस)\\s*)?(?:call|कॉल)(?:\\s+' + action + ')?$', 'iu'))
-    || text.match(new RegExp('^(.+?)\\s+(?:(video|वीडियो|voice|वॉइस)\\s*)?(?:call|कॉल)\\s+' + action + '$', 'iu'));
+  const match = text.match(new RegExp('^(.+?)\s+(?:ko|को)\s+(?:(video|वीडियो|voice|वॉइस)\s*)?(?:call|कॉल)(?:\s+' + action + ')?$', 'iu'))
+    || text.match(new RegExp('^(.+?)\s+(?:(video|वीडियो|voice|वॉइस)\s*)?(?:call|कॉल)\s+' + action + '$', 'iu'));
   if (!match) return null;
   const requested = (match[2] || '').toLowerCase();
   return { target: match[1].trim(), mode: requested.includes('video') || requested.includes('वीडियो') ? 'video' : 'voice' };
@@ -158,8 +158,8 @@ function parseAddFriendCommand(text: string): string | null {
 }
 
 function parseSendMessageCommand(text: string): { target: string; message: string } | null {
-  const endings = '(?:bhejo|bhej\\s+do|bhej\\s+dena|bhejdo|send(?:\\s+(?:it|message))?(?:\\s+karo)?|likho|likh\\s+do|likh\\s+kar\\s+bhejo|भेजो|भेज\\s+दो|भेज\\s+देना|लिखो|लिख\\s+दो|भेजकर\\s+भेजो)';
-  const match = text.match(new RegExp('^(.+?)\\s+(?:ko|को)\\s+(.+?)\\s+' + endings + '$', 'iu'));
+  const endings = '(?:bhejo|bhej\s+do|bhej\s+dena|bhejdo|send(?:\s+(?:it|message))?(?:\s+karo)?|likho|likh\s+do|likh\s+kar\s+bhejo|भेजो|भेज\s+दो|भेज\s+देना|लिखो|लिख\s+दो|भेजकर\s+भेजो)';
+  const match = text.match(new RegExp('^(.+?)\s+(?:ko|को)\s+(.+?)\s+' + endings + '$', 'iu'));
   if (!match) return null;
   const target = match[1].trim().replace(/[,.!?।]+$/g, '').trim();
   const message = match[2].trim().replace(/^["'“”‘’]|["'“”‘’]$/g, '');
@@ -230,7 +230,7 @@ export async function executeGuriMemberCommand(
           'Expiry: 30 मिनट',
           'यूजर को यह password सुरक्षित तरीके से भेजें। पहली successful login पर उसे अपना नया permanent password सेट करना होगा।',
           'पुराना password और पहले के login sessions अब काम नहीं करेंगे।',
-        ].join('\\n'),
+        ].join('\n'),
       };
     } catch (error) {
       return { reply: error instanceof Error ? error.message : 'Password Reset पूरा नहीं हो पाया।' };
