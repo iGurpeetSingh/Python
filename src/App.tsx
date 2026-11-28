@@ -15,7 +15,7 @@ import {
   type NixoraAlertPreferences,
 } from './alert-settings';
 
-type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean; accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed' };
+type User = { id: string; username: string; displayName: string; avatarUrl?: string; mustChangePassword?: boolean; accountStatus?: 'active' | 'restricted' | 'suspended' | 'removed'; isOwner?: boolean };
 type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 type DirectoryMember = { id:string; uid:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
@@ -526,7 +526,7 @@ export default function App() {
           if (!item.id) return;
           setMessages((current) => current.some((message) => message.id === item.id) ? current : [...current, item]);
           const activeChat = selectedChatRef.current;
-          if (user.accountStatus !== 'restricted' && activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
+          if (user.isOwner && user.accountStatus !== 'restricted' && activeChat?.kind === 'dm' && activeChat.id === selectedId && activeChat.agentEnabled && item.type === 'other' && item.text.trim()) {
             void api('/api/agent/reply', {
               method: 'POST',
               body: JSON.stringify({ chatId: activeChat.id, serial: item.id }),
@@ -588,7 +588,7 @@ export default function App() {
   }, [user?.id, user?.mustChangePassword, selectedId]);
 
   useEffect(() => {
-    if (!user || user.mustChangePassword || user.accountStatus === 'restricted' || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
+    if (!user || !user.isOwner || user.mustChangePassword || user.accountStatus === 'restricted' || !backgroundDmTargetsKey || backgroundDmTargetsKey === '[]') return;
     let cancelled = false;
     const subscriptions: Array<{ room: any; messageSub: any }> = [];
 
@@ -879,7 +879,7 @@ export default function App() {
   };
 
   const toggleAI = async () => {
-    if (!selectedChat || selectedChat.kind !== 'dm') return;
+    if (!user?.isOwner || !selectedChat || selectedChat.kind !== 'dm') return;
     const enabled = !selectedChat.agentEnabled;
     try {
       await api('/api/chats/agent', {
@@ -1658,13 +1658,13 @@ export default function App() {
               <div className="nx-chat-more-wrap">
                 <button type="button" className="nx-chat-more-button" aria-label="Chat options" aria-expanded={chatMoreOpen} onClick={() => setChatMoreOpen((open) => !open)}><MoreHorizontal size={19}/></button>
                 {chatMoreOpen && <div className="nx-chat-more-menu">
-                  {selectedChat.kind === 'dm' && user.accountStatus !== 'restricted' && <button type="button" onClick={() => { void toggleAI(); setChatMoreOpen(false); }}><Zap size={15}/>{selectedChat.agentEnabled ? 'Turn AI off' : 'Turn AI on'}</button>}
+                  {selectedChat.kind === 'dm' && user.isOwner && user.accountStatus !== 'restricted' && <button type="button" onClick={() => { void toggleAI(); setChatMoreOpen(false); }}><Zap size={15}/>{selectedChat.agentEnabled ? 'Turn AI off' : 'Turn AI on'}</button>}
                   <span><ShieldCheck size={15}/> Private conversation</span>
                 </div>}
               </div>
             </div>
           </div>
-          <div className="nx-room-notice"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} /> {connection === 'Connected' ? 'Connected' : connection} · {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply on</span>}</div>
+          <div className="nx-room-notice"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} /> {connection === 'Connected' ? 'Connected' : connection} · {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && user.isOwner && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply on</span>}</div>
           <div className="nx-message-scroll">
             {messages.length === 0 && <div className="nx-empty-chat"><span className="nx-empty-icon"><MessageCircle size={28}/></span><b>{selectedChat.kind === 'agent' ? 'अपने AI Assistant से बात शुरू करें' : selectedChat.title + ' को पहला मैसेज भेजें'}</b><p>{selectedChat.kind === 'agent' ? 'यह आपका व्यक्तिगत AI चैट रूम है।' : 'यह बातचीत केवल आप दोनों के लिए है। आपका मैसेज दूसरे व्यक्ति तक live पहुँचेगा।'}</p></div>}
             {messages.map((message) => (
