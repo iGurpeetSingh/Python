@@ -114,7 +114,11 @@ self.addEventListener('notificationclick', (event) => {
       } catch { /* the invite expires automatically */ }
       return;
     }
-    const target = new URL(data.url || '/', self.location.origin).href;
+    const targetUrl = new URL(data.url || '/', self.location.origin);
+    if (data.kind === 'incoming-call' && event.action === 'answer') {
+      targetUrl.searchParams.set('callAction', 'answer');
+    }
+    const target = targetUrl.href;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const sameOrigin = windows.find((client) => new URL(client.url).origin === self.location.origin);
     if (sameOrigin) {
