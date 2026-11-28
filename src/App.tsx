@@ -109,6 +109,8 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [registrationAllowed, setRegistrationAllowed] = useState(true);
+  const [boundUsername, setBoundUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -296,8 +298,15 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    api<{ authenticated: boolean; user?: User }>('/api/session')
-      .then((result) => { if (!cancelled && result.authenticated && result.user) setUser(result.user); })
+    api<{ authenticated: boolean; user?: User; registrationAllowed?: boolean; boundUsername?: string | null }>('/api/session')
+      .then((result) => {
+        if (cancelled) return;
+        const canRegister = result.registrationAllowed !== false;
+        setRegistrationAllowed(canRegister);
+        setBoundUsername(result.boundUsername || '');
+        if (!canRegister) setMode('login');
+        if (result.authenticated && result.user) setUser(result.user);
+      })
       .catch(() => undefined)
       .finally(() => { if (!cancelled) setCheckingSession(false); });
     return () => { cancelled = true; };
@@ -579,6 +588,9 @@ export default function App() {
         body: JSON.stringify({ username, password, displayName }),
       });
       setUser(result.user);
+      setRegistrationAllowed(false);
+      setBoundUsername(result.user.username);
+      setMode('login');
       setUsername(result.user.username);
       setDisplayName(result.user.displayName);
       setPassword('');
@@ -1251,13 +1263,14 @@ export default function App() {
         <form className="nx-auth-card" onSubmit={submitAuth}>
           <div className="nx-brand"><span className="nx-logo">N</span><span><b>Nixora</b><small>PRIVATE MESSAGING SPACE</small></span></div>
           <h1>{mode === 'register' ? 'अपना अकाउंट बनाएँ' : 'अपने अकाउंट में लॉग इन करें'}</h1>
-          <p className="nx-muted">हर व्यक्ति अपना अलग अकाउंट बनाएगा। निजी चैट केवल बातचीत के सदस्यों को दिखाई देगी।</p>
-          {mode === 'register' && <label>आपका नाम<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="जैसे Gurpeet" maxLength={32} required /></label>}
+          <p className="nx-muted">हर browser पर केवल एक Nixora account create किया जा सकता है। Logout के बाद उसी account से Login करें। निजी चैट केवल बातचीत के सदस्यों को दिखाई देगी।</p>
+          {!registrationAllowed && <div className="nx-device-account-lock" role="status"><ShieldCheck size={16}/><span>इस browser पर एक account पहले से create हो चुका है{boundUsername ? ' (@' + boundUsername + ')' : ''}। नया account नहीं बनाया जा सकता। कृपया उसी account से Login करें।</span></div>}
+          {mode === 'register' && registrationAllowed && <label>आपका नाम<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="जैसे Gurpeet" maxLength={32} required /></label>}
           <label>Username<input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} placeholder="जैसे guri_01" minLength={3} maxLength={20} autoComplete="username" required /></label>
           <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="कम से कम 8 अक्षर" minLength={8} maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required /></label>
           {authError && <div className="nx-error"><X size={15}/>{authError}</div>}
           <button className="nx-primary" disabled={authBusy}>{authBusy ? 'कृपया रुकें…' : mode === 'register' ? 'Create account' : 'Login'}</button>
-          <div className="nx-auth-switch">{mode === 'register' ? 'पहले से अकाउंट है?' : 'नया अकाउंट बनाना है?'} <button type="button" onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setAuthError(''); }}>{mode === 'register' ? 'Login करें' : 'Register करें'}</button></div>
+          {registrationAllowed && <div className="nx-auth-switch">{mode === 'register' ? 'पहले से अकाउंट है?' : 'नया अकाउंट बनाना है?'} <button type="button" onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setAuthError(''); }}>{mode === 'register' ? 'Login करें' : 'Register करें'}</button></div>}
           <div className="nx-security"><ShieldCheck size={15}/> Password सुरक्षित तरीके से hash होता है।</div>
         </form>
       </div>
