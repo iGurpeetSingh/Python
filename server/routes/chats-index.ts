@@ -58,12 +58,16 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'POST') {
+      if (me.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। नई private chat शुरू नहीं की जा सकती।' });
       const username = String(req.body?.username || '').trim().toLowerCase().replace(/^@/, '');
       if (username.length > 20 || !/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({ error: 'Enter a valid username.' });
       const index = await getJson<{ id: string }>('username:' + username);
       if (!index || index.id === me.id) return res.status(404).json({ error: 'User not found.' });
       const other = await getJson<User>('user:' + index.id);
-      if (!other) return res.status(404).json({ error: 'User not found.' });
+      if (!other || other.accountStatus === 'removed') return res.status(404).json({ error: 'User not found.' });
+      if (other.accountStatus === 'restricted' || other.accountStatus === 'suspended') {
+        return res.status(403).json({ error: 'यह member फिलहाल नई private chats स्वीकार नहीं कर सकता।' });
+      }
 
       const id = createHash('sha256').update([me.id, other.id].sort().join(':')).digest('hex').slice(0, 32);
       const record = await getJson<any>('chat:' + id) || {
