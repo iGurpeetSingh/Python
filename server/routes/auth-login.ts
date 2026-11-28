@@ -1,4 +1,5 @@
-import { getJson } from '../lib/store.js';
+import { getJson, setJson } from '../lib/store.js';
+import { recordMemberIndex } from '../lib/members.js';
 import { publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
 import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
@@ -33,6 +34,10 @@ export default async function handler(req: any, res: any) {
     await clearRateLimit(req, 'login-failed', username).catch((error) => {
       console.error('Login rate-limit reset failed:', error);
     });
+    const lastLoginAt = Date.now();
+    const refreshedUser = { ...user, lastLoginAt };
+    await setJson('user:' + user.id, refreshedUser);
+    await recordMemberIndex(user.id, user.createdAt);
     setSession(res, user.id);
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({ user: publicUser(user) });
