@@ -1,6 +1,6 @@
 import { compareAndSetJson, getJson } from '../lib/store.js';
 import { recordMemberIndex } from '../lib/members.js';
-import { bindDeviceToAccount, getDeviceAccountId, getOrCreateDeviceToken, publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
+import { bindDeviceToAccount, clearSession, getDeviceAccountId, getOrCreateDeviceToken, publicUser, setSession, verifyPassword, User } from '../lib/auth.js';
 import { checkBodySize, clearRateLimit, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 export default async function handler(req: any, res: any) {
@@ -29,6 +29,16 @@ export default async function handler(req: any, res: any) {
     );
     if (!user || !valid) {
       return res.status(401).json({ error: 'Username or password is incorrect.' });
+    }
+    if (user.accountStatus === 'suspended' || user.accountStatus === 'removed') {
+      clearSession(res);
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(403).json({
+        error: user.accountStatus === 'removed'
+          ? 'यह account Nixora से remove किया गया है। सहायता के लिए Owner से संपर्क करें।'
+          : 'यह account फिलहाल suspended है। सहायता के लिए Owner से संपर्क करें।',
+        code: 'ACCOUNT_ACCESS_DISABLED',
+      });
     }
     if (user.mustChangePassword === true && Number(user.temporaryPasswordExpiresAt || 0) < Date.now()) {
       return res.status(401).json({ error: 'Temporary password expired. Please ask the Nixora owner to reset it again.' });
