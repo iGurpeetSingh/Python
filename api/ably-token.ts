@@ -33,7 +33,7 @@ export default async function handler(req: any, res: any) {
     if (!user) return res.status(401).send('Login required.');
     const ids = await getSet('user:' + user.id + ':chats');
     const readOnly = user.accountStatus === 'restricted';
-    const readPermissions = ['subscribe', 'history', 'annotation-subscribe'];
+    const readPermissions = ['subscribe', 'presence', 'history', 'annotation-subscribe'];
     const writePermissions = ['publish', 'subscribe', 'presence', 'history', 'annotation-publish', 'annotation-subscribe'];
     const capability: Record<string, string[]> = {};
     if (isNixoraOwner(user.id)) {
