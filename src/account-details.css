@@ -1,0 +1,78 @@
+.nx-account-page {
+  width: min(1120px, 100%);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 30px 30px 80px;
+  color: #342b42;
+  background: #faf9fc;
+}
+.nx-account-heading { display:flex; align-items:center; gap:15px; margin-bottom:22px; }
+.nx-account-back { width:40px; height:40px; flex:0 0 40px; display:grid; place-items:center; border:1px solid #e8e1ed; border-radius:12px; background:#fff; color:#725b92; }
+.nx-account-title { min-width:0; flex:1; }
+.nx-account-eyebrow { color:#aa6a98; font-size:9px; font-weight:800; letter-spacing:1.5px; }
+.nx-account-title h1 { margin:5px 0 4px; color:#30283b; font:800 28px 'Plus Jakarta Sans',sans-serif; letter-spacing:-.7px; }
+.nx-account-title p { margin:0; color:#8b8197; font-size:11px; line-height:1.55; }
+.nx-account-refresh { min-height:37px; display:flex; align-items:center; justify-content:center; gap:7px; padding:0 12px; border:1px solid #e6dce9; border-radius:10px; background:#fff; color:#765887; font-size:10px; font-weight:750; }
+.nx-account-refresh:disabled { opacity:.5; }
+.nx-account-security-note { display:flex; align-items:flex-start; gap:11px; margin-bottom:17px; padding:14px 15px; border:1px solid #eadfeb; border-radius:13px; background:#fff8fc; color:#8c5a80; }
+.nx-account-security-note svg { flex:0 0 auto; margin-top:2px; }
+.nx-account-security-note div { display:flex; flex-direction:column; gap:4px; }
+.nx-account-security-note b { color:#754767; font-size:11px; }
+.nx-account-security-note span { color:#927d8c; font-size:10px; line-height:1.6; }
+.nx-account-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:13px; }
+.nx-account-search { width:min(430px,100%); height:40px; display:flex; align-items:center; gap:9px; padding:0 12px; border:1px solid #e7dfeb; border-radius:11px; background:#fff; color:#9a8fa4; }
+.nx-account-search input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:#44394e; font-size:11px; }
+.nx-account-search input::placeholder { color:#aaa1b3; }
+.nx-account-total { color:#96899e; font-size:10px; font-weight:700; white-space:nowrap; }
+.nx-account-alert { margin:0 0 12px; padding:10px 12px; border:1px solid; border-radius:10px; font-size:10px; line-height:1.5; }
+.nx-account-alert.error { border-color:#f1d6d6; background:#fff5f5; color:#a34e55; }
+.nx-account-alert.success { border-color:#d7eadf; background:#f2fbf5; color:#347b54; }
+.nx-account-list { display:flex; flex-direction:column; gap:10px; }
+.nx-account-card { padding:16px; border:1px solid #eae4ef; border-radius:15px; background:#fff; box-shadow:0 5px 18px rgba(57,39,76,.03); }
+.nx-account-card-main { display:flex; align-items:center; gap:11px; }
+.nx-account-avatar { width:39px; height:39px; flex:0 0 39px; display:grid; place-items:center; border-radius:12px; background:#f7eaf3; color:#a64e86; font-size:14px; font-weight:800; }
+.nx-account-identity { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.nx-account-identity b { overflow:hidden; color:#3e3449; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.nx-account-identity span { color:#9a8ea2; font-size:10px; }
+.nx-account-status { padding:5px 8px; border-radius:20px; background:#f2f7f3; color:#548568; font-size:8px; font-weight:800; letter-spacing:.4px; }
+.nx-account-meta { display:grid; grid-template-columns:1fr 1.3fr 1.3fr; gap:12px; margin:14px 0; padding:12px 0; border-top:1px solid #f1edf3; border-bottom:1px solid #f1edf3; }
+.nx-account-meta div { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.nx-account-meta small, .nx-account-password-copy>small { color:#9c91a5; font-size:9px; font-weight:650; }
+.nx-account-meta b { overflow:hidden; color:#5b5064; font-size:10px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
+.nx-account-password-row { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.nx-account-password-copy { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.nx-account-password-value { min-height:30px; display:flex; align-items:center; gap:6px; }
+.nx-account-password-value code { overflow-wrap:anywhere; color:#53475d; font:700 12px ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.6px; }
+.nx-account-password-value button { width:28px; height:28px; flex:0 0 28px; display:grid; place-items:center; border:1px solid #ece4ee; border-radius:8px; background:#fff; color:#856489; }
+.nx-account-password-copy>span { color:#a094a6; font-size:9px; line-height:1.45; }
+.nx-account-reset { min-height:35px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:7px; padding:0 11px; border:1px solid #e8d9e5; border-radius:9px; background:#fff5fb; color:#9e4f83; font-size:9px; font-weight:800; white-space:nowrap; }
+.nx-account-reset:disabled { opacity:.5; cursor:wait; }
+.nx-account-empty { min-height:140px; display:grid; place-items:center; border:1px dashed #e5ddea; border-radius:14px; color:#978ba1; font-size:11px; }
+.nx-account-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 2px; color:#998da3; font-size:10px; }
+.nx-account-pagination>div { display:flex; gap:7px; }
+.nx-account-pagination button { min-height:32px; padding:0 12px; border:1px solid #e7dfeb; border-radius:9px; background:#fff; color:#705a88; font-size:10px; font-weight:700; }
+.nx-account-pagination button:disabled { opacity:.4; cursor:not-allowed; }
+@media(max-width:680px) {
+  .nx-account-page { padding:18px 13px calc(78px + env(safe-area-inset-bottom)); }
+  .nx-account-heading { gap:9px; margin-bottom:16px; }
+  .nx-account-back { width:35px; height:35px; flex-basis:35px; }
+  .nx-account-title h1 { font-size:23px; }
+  .nx-account-title p { font-size:9px; }
+  .nx-account-refresh { width:35px; min-width:35px; min-height:35px; padding:0; }
+  .nx-account-refresh span { display:none; }
+  .nx-account-security-note { gap:8px; padding:11px; }
+  .nx-account-security-note span { font-size:9px; }
+  .nx-account-toolbar { align-items:flex-start; flex-direction:column; gap:8px; }
+  .nx-account-search { width:100%; }
+  .nx-account-card { padding:12px; }
+  .nx-account-meta { grid-template-columns:1fr 1fr; gap:10px; }
+  .nx-account-meta div:last-child { grid-column:1 / -1; }
+  .nx-account-password-row { align-items:flex-start; flex-direction:column; gap:9px; }
+  .nx-account-reset { width:100%; min-height:38px; }
+}
+@media(max-width:360px) {
+  .nx-account-title h1 { font-size:20px; }
+  .nx-account-meta { gap:8px; }
+}
