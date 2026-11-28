@@ -66,12 +66,12 @@ function parseCallCommand(text: string): { target: string; mode: 'voice' | 'vide
 
 function parseAddFriendCommand(text: string): string | null {
   const patterns = [
-    /^(.+?)\\s+(?:ko|को)\\s+(?:friend|फ्रेंड|दोस्त)\\s+(?:add|एड|जोड़|जोड़ो)(?:\\s+(?:karo|kar do|करो|कर दो))?$/iu,
-    /^(?:friend|फ्रेंड|दोस्त)\\s+(?:add|एड|जोड़|जोड़ो)(?:\\s+(?:karo|kar do|करो|कर दो))?\\s+(.+)$/iu,
-    /^(?:add\\s+friend|friend\\s+add)\\s+(.+)$/iu,
-    /^(?:दोस्त\\s+जोड़ो|फ्रेंड\\s+ऐड\\s+करो)\\s+(.+)$/iu,
-    /^(.+?)\\s+(?:ko|को)\\s+(?:apna\\s+)?(?:friend|फ्रेंड|दोस्त)\\s+(?:banao|बनाओ)$/iu,
-    /^(.+?)\\s+(?:ko|को)\\s+(?:friend|फ्रेंड|दोस्त)\\s+(?:में\\s+जोड़ो|list\\s+mein\\s+add\\s+karo)$/iu,
+    /^(.+?)\s+(?:ko|को)\s+(?:friend|फ्रेंड|दोस्त)\s+(?:add|एड|जोड़|जोड़ो)(?:\s+(?:karo|kar do|करो|कर दो))?$/iu,
+    /^(?:friend|फ्रेंड|दोस्त)\s+(?:add|एड|जोड़|जोड़ो)(?:\s+(?:karo|kar do|करो|कर दो))?\s+(.+)$/iu,
+    /^(?:add\s+friend|friend\s+add)\s+(.+)$/iu,
+    /^(?:दोस्त\s+जोड़ो|फ्रेंड\s+ऐड\s+करो)\s+(.+)$/iu,
+    /^(.+?)\s+(?:ko|को)\s+(?:apna\s+)?(?:friend|फ्रेंड|दोस्त)\s+(?:banao|बनाओ)$/iu,
+    /^(.+?)\s+(?:ko|को)\s+(?:friend|फ्रेंड|दोस्त)\s+(?:में\s+जोड़ो|list\s+mein\s+add\s+karo)$/iu,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
