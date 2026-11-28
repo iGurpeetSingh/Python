@@ -1,6 +1,6 @@
 import { currentUser, type User } from '../lib/auth.js';
 import { accountUid, resetAccountPasswordForOwner } from '../lib/account-security.js';
-import { getJson, setJson } from '../lib/store.js';
+import { getJson } from '../lib/store.js';
 import { getRegisteredMembers } from '../lib/members.js';
 import { isNixoraOwner } from '../lib/owner.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
