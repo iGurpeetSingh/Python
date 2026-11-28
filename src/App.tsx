@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Users, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Clock3, Code2, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Pause, Phone, PhoneOff, Play, Plus, RefreshCw, Search, Send, Settings, ShieldAlert, ShieldCheck, Smile, UserCircle, UserPlus, Users, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import AccountDetailsPage from './AccountDetails';
 import { chatClient, pubsubClient } from './realtime';
@@ -20,6 +20,9 @@ type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string;
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 type DirectoryMember = { id:string; uid:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
 type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number; active:number; restricted:number; suspended:number; removed:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
+type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
+type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean };
+type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 const AI_ID = 'nixora-ai-agent';
 
 // Every consumer (selected chat and background auto-reply listener) must request
@@ -180,6 +183,11 @@ export default function App() {
   const alertRingtoneFileRef = useRef<HTMLInputElement>(null);
   const [canManageRules, setCanManageRules] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [agentCodeFixOpen, setAgentCodeFixOpen] = useState(false);
+  const [agentCodeFixStatus, setAgentCodeFixStatus] = useState<AgentCodeFixState | null>(null);
+  const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<AgentCodeFixIntegrations | null>(null);
+  const [agentCodeFixBusy, setAgentCodeFixBusy] = useState('');
+  const [agentCodeFixError, setAgentCodeFixError] = useState('');
   const [rulesText, setRulesText] = useState('');
   const [rulesLoading, setRulesLoading] = useState(false);
   const [rulesSaving, setRulesSaving] = useState(false);
@@ -303,6 +311,31 @@ export default function App() {
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
   const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
+  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan') => {
+    if (!user?.isOwner || agentCodeFixBusy) return;
+    setAgentCodeFixBusy(action);
+    setAgentCodeFixError('');
+    try {
+      const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/code-fix', {
+        method: 'POST', body: JSON.stringify({ action }),
+      });
+      setAgentCodeFixStatus(result.state);
+      setAgentCodeFixIntegrations(result.integrations);
+      if (result.busy) setNotice('Agent अभी पिछला diagnostic पूरा कर रहा है।');
+      if (action === 'enable') {
+        const firstScan = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
+          method: 'POST', body: JSON.stringify({ action: 'scan' }),
+        });
+        setAgentCodeFixStatus(firstScan.state);
+        setAgentCodeFixIntegrations(firstScan.integrations);
+      }
+    } catch (error) {
+      setAgentCodeFixError(error instanceof Error ? error.message : 'Agent action पूरा नहीं हो पाया।');
+    } finally {
+      setAgentCodeFixBusy('');
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     api<{ authenticated: boolean; user?: User; registrationAllowed?: boolean; boundUsername?: string | null }>('/api/session')
@@ -401,6 +434,56 @@ export default function App() {
       .finally(() => { if (!cancelled) setRulesLoading(false); });
     return () => { cancelled = true; };
   }, [user?.id, user?.mustChangePassword]);
+
+  useEffect(() => {
+    if (!user?.isOwner || user.mustChangePassword) {
+      setAgentCodeFixStatus(null);
+      setAgentCodeFixIntegrations(null);
+      return;
+    }
+    let cancelled = false;
+    api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix')
+      .then((result) => {
+        if (cancelled) return;
+        setAgentCodeFixStatus(result.state);
+        setAgentCodeFixIntegrations(result.integrations);
+      })
+      .catch((error) => {
+        if (!cancelled) setAgentCodeFixError(error instanceof Error ? error.message : 'Agent status load नहीं हुआ।');
+      });
+    return () => { cancelled = true; };
+  }, [user?.id, user?.isOwner, user?.mustChangePassword]);
+
+  useEffect(() => {
+    if (!user?.isOwner || user.mustChangePassword || !agentCodeFixStatus?.enabled) return;
+    let cancelled = false;
+    let scanning = false;
+    const scanSilently = async () => {
+      if (cancelled || scanning || document.visibilityState !== 'visible') return;
+      scanning = true;
+      try {
+        const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
+          method: 'POST', body: JSON.stringify({ action: 'scan', silent: true }),
+        });
+        if (!cancelled) {
+          setAgentCodeFixStatus(result.state);
+          setAgentCodeFixIntegrations(result.integrations);
+        }
+      } catch (error) {
+        if (!cancelled) setAgentCodeFixError(error instanceof Error ? error.message : 'Automatic diagnostic नहीं चल पाया।');
+      } finally {
+        scanning = false;
+      }
+    };
+    const timer = window.setInterval(() => { void scanSilently(); }, 60000);
+    const onVisibility = () => { if (document.visibilityState === 'visible') void scanSilently(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user?.id, user?.isOwner, user?.mustChangePassword, agentCodeFixStatus?.enabled]);
 
   useEffect(() => {
     if (!membersPage || !user || user.mustChangePassword || !canManageRules) return;
@@ -1508,7 +1591,8 @@ export default function App() {
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
             <button type="button" role="menuitem" onClick={() => { setAlertSettingsOpen(true); setMobileActionsOpen(false); }}><Bell size={17}/> Notification & call settings</button>
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setAccountDetailsPage(true); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setMobileActionsOpen(false); setNotice(''); }}><ShieldCheck size={17}/> Account Details</button>}
-            {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
+            {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setAgentCodeFixOpen(false); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
+            {user.isOwner && <button type="button" role="menuitem" onClick={() => { setAgentCodeFixOpen(true); setAccountDetailsPage(false); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setMobileActionsOpen(false); setAgentCodeFixError(''); }}><Code2 size={17}/> Agent New Code Fix</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
             <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out'}</button>
           </div>}
@@ -1518,6 +1602,99 @@ export default function App() {
 
       {accountDetailsPage ? (
         <AccountDetailsPage onBack={() => setAccountDetailsPage(false)} />
+      ) : agentCodeFixOpen ? (
+        <main className="nx-codefix-shell">
+          <div className="nx-codefix-heading">
+            <button className="nx-back-link" type="button" onClick={() => setAgentCodeFixOpen(false)}><ArrowLeft size={18}/> <span>Back to chats</span></button>
+            <div className="nx-codefix-title-row">
+              <div>
+                <span className="nx-codefix-eyebrow">NIXORA DEVELOPER AGENT</span>
+                <h1><Code2 size={27}/> Agent New Code Fix</h1>
+                <p>Runtime diagnostics और AI health review. यह Personal Guri से अलग Owner-only Agent है।</p>
+              </div>
+              <span className={'nx-codefix-state-pill ' + (agentCodeFixStatus?.enabled ? 'is-enabled' : 'is-disabled')}>
+                <i/> {agentCodeFixStatus?.enabled ? 'MONITORING ON' : 'MONITORING OFF'}
+              </span>
+            </div>
+          </div>
+
+          <section className="nx-codefix-monitor" aria-label="Agent activity visualizer">
+            <div className="nx-codefix-matrix" aria-hidden="true">
+              <span>01001101 10100110 01101001 11001010 010101</span>
+              <span>10110100 01001110 11001001 00110101 101010</span>
+              <span>00101101 11010010 10100111 01011010 001011</span>
+              <span>11001010 00110101 10101100 01001110 110100</span>
+              <span>01010110 11001001 00101101 10110100 010011</span>
+              <span>10100111 01011010 00101101 11010010 101001</span>
+            </div>
+            <div className="nx-codefix-scanline" aria-hidden="true"/>
+            <div className="nx-codefix-monitor-copy">
+              <span className="nx-codefix-live-dot"/>
+              <b>DIAGNOSTIC VISUALIZER</b>
+              <small>Green data stream remains animated even when the Agent is OFF.</small>
+            </div>
+          </section>
+
+          <section className="nx-codefix-control-card">
+            <div className="nx-codefix-control-copy">
+              <span className="nx-codefix-section-label">SYSTEM CONTROL</span>
+              <h2>{agentCodeFixStatus?.enabled ? 'Monitoring is active' : 'Monitoring is paused'}</h2>
+              <p>ON करने पर Nixora खुला रहने तक हर 60 सेकंड में runtime configuration check होगा। Problem status बदलेगा तो report Personal Guri Chat में भेजी जाएगी।</p>
+            </div>
+            <button
+              type="button"
+              className={'nx-codefix-toggle ' + (agentCodeFixStatus?.enabled ? 'is-on' : '')}
+              aria-pressed={Boolean(agentCodeFixStatus?.enabled)}
+              disabled={Boolean(agentCodeFixBusy)}
+              onClick={() => void performAgentCodeFixAction(agentCodeFixStatus?.enabled ? 'disable' : 'enable')}
+            >
+              {agentCodeFixBusy === 'enable' || agentCodeFixBusy === 'disable' ? <RefreshCw size={17} className="nx-codefix-spinning"/> : agentCodeFixStatus?.enabled ? <Pause size={17}/> : <Play size={17}/>}
+              {agentCodeFixStatus?.enabled ? 'Turn Monitoring OFF' : 'Turn Monitoring ON'}
+            </button>
+          </section>
+
+          <section className="nx-codefix-stats">
+            <article><span>Agent status</span><b>{agentCodeFixStatus?.enabled ? 'ON' : 'OFF'}</b><small>Owner control</small></article>
+            <article><span>Last diagnostic</span><b>{agentCodeFixStatus?.lastScanAt ? new Date(agentCodeFixStatus.lastScanAt).toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'}) : 'Not yet'}</b><small>{agentCodeFixStatus?.lastScanAt ? new Date(agentCodeFixStatus.lastScanAt).toLocaleDateString('en-IN') : 'Waiting for first scan'}</small></article>
+            <article><span>Diagnostic result</span><b className={agentCodeFixStatus?.lastStatus === 'healthy' ? 'is-ok' : agentCodeFixStatus?.lastStatus === 'idle' || !agentCodeFixStatus?.lastStatus ? '' : 'is-warning'}>{agentCodeFixStatus?.lastStatus === 'healthy' ? 'Healthy' : agentCodeFixStatus?.lastStatus === 'warning' ? 'Attention' : agentCodeFixStatus?.lastStatus === 'error' ? 'Error' : 'Pending'}</b><small>Configuration + storage checks</small></article>
+            <article><span>Guri report</span><b>{agentCodeFixStatus?.reportDelivered ? 'Delivered' : agentCodeFixStatus?.lastReport ? 'Not delivered' : 'No report'}</b><small>Personal AI chat</small></article>
+          </section>
+
+          <section className="nx-codefix-grid">
+            <div className="nx-codefix-card">
+              <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">CONNECTED SERVICES</span><h3>Integration status</h3></div><button type="button" className="nx-codefix-refresh" onClick={() => void performAgentCodeFixAction('scan')} disabled={Boolean(agentCodeFixBusy)}><RefreshCw size={15}/> Run Scan</button></div>
+              {[
+                ['Cloudflare Workers AI', agentCodeFixIntegrations?.cloudflareAiConfigured],
+                ['Personal Guri / Ably', agentCodeFixIntegrations?.personalGuriConfigured],
+                ['Redis storage', agentCodeFixIntegrations?.storageConfigured],
+                ['GitHub repository write', agentCodeFixIntegrations?.codeRepositoryConnected],
+                ['Isolated build runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
+              ].map(([label, ok]) => (
+                <div className="nx-codefix-integration" key={String(label)}>
+                  <span className={ok ? 'is-ok' : 'is-missing'}>{ok ? <ShieldCheck size={16}/> : <AlertTriangle size={16}/>}</span>
+                  <b>{label}</b>
+                  <small>{ok ? 'Connected' : 'Not connected'}</small>
+                </div>
+              ))}
+            </div>
+            <div className="nx-codefix-card">
+              <span className="nx-codefix-section-label">AUTOMATIC CODE REPAIR</span>
+              <h3>Code Fix Engine</h3>
+              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>Not enabled yet</b></div>
+              <p>अभी Agent runtime configuration और storage health जाँच सकता है। Source code पढ़ने/लिखने, isolated build चलाने और verified patch बनाने के लिए GitHub App access तथा secure Sandbox runner जोड़ना बाकी है।</p>
+              <div className="nx-codefix-footnote"><ShieldCheck size={15}/> कोई source file अपने-आप edit या Production में deploy नहीं होगी।</div>
+            </div>
+          </section>
+
+          <section className="nx-codefix-card nx-codefix-report-card">
+            <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">PERSONAL GURI DELIVERY</span><h3>Latest diagnostic report</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus?.reportDelivered ? 'Sent to Guri' : 'Waiting for report'}</span></div>
+            {agentCodeFixStatus?.lastAnalysis && <p className="nx-codefix-analysis">{agentCodeFixStatus.lastAnalysis}</p>}
+            {agentCodeFixStatus?.lastReport ? <pre className="nx-codefix-report">{agentCodeFixStatus.lastReport}</pre> : <div className="nx-codefix-empty"><Activity size={23}/><b>No diagnostics yet</b><span>Monitoring ON करें या Run Scan दबाकर पहला diagnostic चलाएँ।</span></div>}
+          </section>
+
+          {agentCodeFixError && <div className="nx-codefix-error" role="alert">{agentCodeFixError}</div>}
+          <div className="nx-codefix-note"><Clock3 size={16}/> Browser-session monitoring: tab/browser बंद होने पर automatic scans रुक जाते हैं। True 24/7 background monitoring के लिए अलग always-on Cloudflare Worker scheduler अभी deploy करना बाकी है।</div>
+        </main>
       ) : settingsOpen ? (
         <main className="nx-settings-shell">
           <button className="nx-back-link" type="button" onClick={() => { setSettingsOpen(false); setSelectedId(''); }}><ArrowLeft size={18}/> <span>Back to chats</span></button>
