@@ -177,10 +177,10 @@ export async function executeGuriMemberCommand(
     );
     return {
       reply: (/आज|today/i.test(text) ? 'आज login करने वाले members' : 'हाल के successful logins') +
-        ':\\n' + (rows.length ? rows.join('\\n') : 'इस समय tracked login record नहीं मिला।') +
-        '\\n\\nआज के logins: ' + todayLogins.length +
-        '\\nकुल tracked members with login: ' + loggedIn.length +
-        '\\nNote: पुराने accounts का पिछला login history उपलब्ध नहीं था; नए successful logins से tracking शुरू हुई है।',
+        ':\n' + (rows.length ? rows.join('\n') : 'इस समय tracked login record नहीं मिला।') +
+        '\n\nआज के logins: ' + todayLogins.length +
+        '\nकुल tracked members with login: ' + loggedIn.length +
+        '\nNote: पुराने accounts का पिछला login history उपलब्ध नहीं था; नए successful logins से tracking शुरू हुई है।',
     };
   }
 
