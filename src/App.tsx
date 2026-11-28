@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Users, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
+import AccountDetailsPage from './AccountDetails';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall, type IncomingCallInvite } from './usePeerCall';
 import {
@@ -120,6 +121,7 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [membersPage, setMembersPage] = useState(false);
+  const [accountDetailsPage, setAccountDetailsPage] = useState(false);
   const [members, setMembers] = useState<DirectoryMember[]>([]);
   const [memberCounts, setMemberCounts] = useState<MemberDirectoryResponse['counts']>({ totalRegistered:0, addedFriends:0, notAdded:0, newToday:0, newThisWeek:0 });
   const [membersLoading, setMembersLoading] = useState(false);
@@ -1296,6 +1298,7 @@ export default function App() {
           <button className="nx-icon-button nx-more-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
             <button type="button" role="menuitem" onClick={() => { setAlertSettingsOpen(true); setMobileActionsOpen(false); }}><Bell size={17}/> Notification & call settings</button>
+            {canManageRules && <button type="button" role="menuitem" onClick={() => { setAccountDetailsPage(true); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setMobileActionsOpen(false); setNotice(''); }}><ShieldCheck size={17}/> Account Details</button>}
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
             <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out'}</button>
@@ -1303,7 +1306,9 @@ export default function App() {
         </div>
       </header>
 
-      {settingsOpen ? (
+      {accountDetailsPage ? (
+        <AccountDetailsPage onBack={() => setAccountDetailsPage(false)} />
+      ) : settingsOpen ? (
         <main className="nx-settings-shell">
           <button className="nx-back-link" type="button" onClick={() => { setSettingsOpen(false); setSelectedId(''); }}><ArrowLeft size={18}/> <span>Back to chats</span></button>
           <div className="nx-settings-page">
