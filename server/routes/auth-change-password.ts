@@ -1,5 +1,5 @@
 import { currentUser, hashPassword, publicUser, setSession, verifyPassword, type User } from '../lib/auth.js';
-import { getJson, setJson } from '../lib/store.js';
+import { compareAndSetJson, getJson } from '../lib/store.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../lib/security.js';
 
 type StoredAccount = User & {
@@ -64,7 +64,10 @@ export default async function handler(req: any, res: any) {
       mustChangePassword: false,
       sessionVersion,
     };
-    await setJson('user:' + user.id, updated);
+    const saved = await compareAndSetJson('user:' + user.id, latest, updated);
+    if (!saved) {
+      return res.status(409).json({ error: 'Account security details changed. Ask the owner for a new reset if needed.' });
+    }
     setSession(res, user.id, sessionVersion);
     res.setHeader('Cache-Control', 'no-store, private');
     return res.status(200).json({ ok: true, user: publicUser(updated) });
