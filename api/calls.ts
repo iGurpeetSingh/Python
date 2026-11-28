@@ -22,6 +22,7 @@ export default async function handler(req: any, res: any) {
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'Please log in.' });
+    if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Voice और video calls उपलब्ध नहीं हैं।' });
 
     if (req.method === 'GET') {
       const callId = String(req.query?.callId || '');
@@ -98,6 +99,11 @@ export default async function handler(req: any, res: any) {
       || !mode || !isPlainObject(offer) || offer.type !== 'offer' || typeof offer.sdp !== 'string'
       || offer.sdp.length > 18_000) {
       return res.status(400).json({ error: 'Invalid incoming call invitation.' });
+    }
+
+    const targetUser = await getJson<any>('user:' + targetUserId);
+    if (!targetUser || targetUser.accountStatus === 'restricted' || targetUser.accountStatus === 'suspended' || targetUser.accountStatus === 'removed') {
+      return res.status(403).json({ error: 'Target member is not currently available for calls.' });
     }
 
     const invitation: IncomingCallInvite = {
