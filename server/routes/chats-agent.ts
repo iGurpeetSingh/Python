@@ -15,6 +15,7 @@ export default async function handler(req: any, res: any) {
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'Please log in.' });
+    if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Chat AI settings नहीं बदली जा सकतीं।' });
     const chatId = String(req.body?.chatId || '');
     const enabled = req.body?.enabled;
     if (!/^[a-f0-9]{32}$/.test(chatId) || typeof enabled !== 'boolean') {
