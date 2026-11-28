@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, Mic, MicOff, MoreHorizontal, Move, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
@@ -153,6 +153,10 @@ export default function App() {
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imagePreview, setImagePreview] = useState<{url:string;fileName:string} | null>(null);
+  const [callMinimized, setCallMinimized] = useState(false);
+  const [callMoreOpen, setCallMoreOpen] = useState(false);
+  const [callSeconds, setCallSeconds] = useState(0);
+  const callStartedAtRef = useRef<number | null>(null);
   const roomRef = useRef<any>(null);
   const chatSignature = useRef<string | null>(null);
 
@@ -187,6 +191,25 @@ export default function App() {
   useEffect(() => {
     if (peerCall.error) setNotice(peerCall.error);
   }, [peerCall.error]);
+  useEffect(() => {
+    if (peerCall.status === 'idle') {
+      callStartedAtRef.current = null;
+      setCallSeconds(0);
+      setCallMinimized(false);
+      setCallMoreOpen(false);
+      return;
+    }
+    if (callStartedAtRef.current === null) callStartedAtRef.current = Date.now();
+    const timer = window.setInterval(() => {
+      const started = callStartedAtRef.current;
+      if (started !== null) setCallSeconds(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [peerCall.status]);
+
+  const callDurationLabel = String(Math.floor(callSeconds / 60)).padStart(2, '0') + ':' + String(callSeconds % 60).padStart(2, '0');
+  const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
+  const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
   useEffect(() => {
     let cancelled = false;
@@ -1217,31 +1240,68 @@ export default function App() {
         </section>
       </div>}
 
-      {peerCall.status !== 'idle' && <div className="nx-call-backdrop" role="presentation">
-        <section className="nx-call-panel" role="dialog" aria-modal="true" aria-label={peerCall.mode === 'video' ? 'Video call' : 'Voice call'}>
-          <div className="nx-call-heading"><span>{peerCall.status === 'ringing' ? 'Incoming call' : peerCall.mode === 'video' ? 'Video call' : 'Voice call'}</span><b>{callChat?.title || selectedChat?.title || 'Contact'}</b><small>{peerCall.status === 'active' ? 'Connected' : peerCall.status === 'ringing' ? 'is calling you…' : peerCall.status === 'calling' ? 'Calling…' : 'Connecting…'}</small></div>
-          <div className={'nx-call-stage ' + (peerCall.mode === 'voice' ? 'voice' : '')}>
-            {peerCall.mode === 'video' && <video ref={remoteVideoRef} className="nx-call-remote-video" autoPlay playsInline/>}
-            {peerCall.mode === 'voice' && <div className="nx-call-avatar"><MessageCircle size={32}/></div>}
-            {peerCall.mode === 'video' && !peerCall.remoteStream && <div className="nx-call-waiting">Waiting for video…</div>}
-            {peerCall.mode === 'video' && peerCall.localStream && <video ref={localVideoRef} className="nx-call-local-video" autoPlay muted playsInline/>}
-            {peerCall.mode === 'voice' && <audio ref={remoteAudioRef} autoPlay/>}
-          </div>
-          {peerCall.error && <div className="nx-call-error" role="alert">{peerCall.error}</div>}
-          {peerCall.turnConfigured === false && (peerCall.status === 'calling' || peerCall.status === 'connecting' || peerCall.status === 'active') && <div className="nx-call-warning">TURN relay configure नहीं है। Call कुछ mobile networks या अलग-अलग NAT networks पर connect न हो पाए।</div>}
-          <div className="nx-call-controls">
-            {peerCall.status === 'ringing' ? <>
-              <button type="button" className="nx-call-decline" onClick={() => void peerCall.rejectCall()}><PhoneOff size={18}/> Decline</button>
-              <button type="button" className="nx-call-accept" onClick={() => void peerCall.acceptCall()}><Phone size={18}/> Accept</button>
-            </> : <>
-              <button type="button" className={peerCall.muted ? 'active' : ''} onClick={peerCall.toggleMute}><span>{peerCall.muted ? <MicOff size={18}/> : <Mic size={18}/>}</span>{peerCall.muted ? 'Unmute' : 'Mute'}</button>
-              {peerCall.mode === 'video' && <button type="button" className={!peerCall.cameraOn ? 'active' : ''} onClick={peerCall.toggleCamera}><span>{peerCall.cameraOn ? <Video size={18}/> : <VideoOff size={18}/>}</span>{peerCall.cameraOn ? 'Camera off' : 'Camera on'}</button>}
-              {peerCall.mode === 'video' && <button type="button" onClick={() => void peerCall.switchCamera()}><span><RefreshCw size={18}/></span>Switch</button>}
-              <button type="button" className="nx-call-decline" onClick={() => void peerCall.endCall()}><PhoneOff size={18}/> End call</button>
-            </>}
-          </div>
-        </section>
-      </div>}
+      {peerCall.status !== 'idle' && (callMinimized ? (
+        <button type="button" className="nx-call-mini-dock" onClick={() => setCallMinimized(false)} aria-label="Restore active call">
+          <span className="nx-call-mini-avatar">{callInitials}</span>
+          <span className="nx-call-mini-copy"><b>{callContactName}</b><small>{peerCall.status === 'active' ? 'On call' : peerCall.status === 'ringing' ? 'Incoming call' : 'Connecting…'} · {callDurationLabel}</small></span>
+          <span className="nx-call-mini-restore"><ChevronRight size={18}/></span>
+          <span className="nx-call-mini-end" onClick={(event) => { event.stopPropagation(); void peerCall.endCall(); }}><PhoneOff size={16}/></span>
+        </button>
+      ) : (
+        <div className="nx-call-backdrop nx-call-redesign" role="presentation">
+          <section className={'nx-call-panel nx-call-screen ' + (peerCall.mode === 'video' ? 'video-mode' : 'voice-mode')} role="dialog" aria-modal="true" aria-label={peerCall.mode === 'video' ? 'Video call' : 'Voice call'}>
+            <header className="nx-call-screen-header">
+              <span className="nx-call-brand-mark">N</span>
+              <div><b>Nixora</b><small>PRIVATE CALL</small></div>
+              <button type="button" className="nx-call-minimize" onClick={() => setCallMinimized(true)} aria-label="Minimize call"><MoreHorizontal size={21}/></button>
+            </header>
+            {peerCall.mode === 'video' && peerCall.remoteStream ? (
+              <div className="nx-call-video-hero">
+                <video ref={remoteVideoRef} className="nx-call-remote-video" autoPlay playsInline/>
+                {peerCall.localStream && <video ref={localVideoRef} className="nx-call-local-video" autoPlay muted playsInline/>}
+                <div className="nx-call-video-label"><span className="nx-call-live-dot"/>{peerCall.status === 'active' ? 'LIVE VIDEO' : 'CONNECTING VIDEO'}</div>
+              </div>
+            ) : (
+              <div className="nx-call-profile-area">
+                <div className="nx-call-avatar-rings" aria-hidden="true">
+                  <span className="ring ring-one"/>
+                  <span className="ring ring-two"/>
+                  <span className="ring ring-three"/>
+                  <div className="nx-call-contact-avatar">{callChat?.avatarUrl ? <img src={callChat.avatarUrl} alt={callContactName}/> : <span>{callInitials}</span>}</div>
+                </div>
+                <div className="nx-call-heading">
+                  <span className="nx-call-status-label">{peerCall.status === 'ringing' ? 'INCOMING CALL' : peerCall.status === 'calling' ? 'CALLING' : peerCall.status === 'active' ? 'CONNECTED' : 'CONNECTING'}</span>
+                  <b>{callContactName}</b>
+                  <small>{peerCall.status === 'ringing' ? 'आपको कॉल कर रहे हैं…' : peerCall.status === 'calling' ? 'कॉल की जा रही है…' : peerCall.status === 'active' ? 'आप कॉल पर हैं' : 'कनेक्शन बनाया जा रहा है…'}</small>
+                </div>
+              </div>
+            )}
+            <div className="nx-call-timer" aria-live="off"><span className={peerCall.status === 'active' ? 'is-live' : ''}/>{callDurationLabel}</div>
+            {peerCall.error && <div className="nx-call-error" role="alert">{peerCall.error}</div>}
+            {peerCall.turnConfigured === false && (peerCall.status === 'calling' || peerCall.status === 'connecting' || peerCall.status === 'active') && <div className="nx-call-warning">TURN relay configure नहीं है। कुछ mobile networks पर call connect नहीं हो सकती।</div>}
+            <div className="nx-call-primary-actions">
+              {peerCall.status === 'ringing' ? <>
+                <div className="nx-call-primary-action"><button type="button" className="nx-call-round-button decline" aria-label="Decline call" onClick={() => void peerCall.rejectCall()}><PhoneOff size={22}/></button><span>Decline</span></div>
+                <div className="nx-call-primary-action"><button type="button" className="nx-call-round-button accept" aria-label="Accept call" onClick={() => void peerCall.acceptCall()}><Phone size={22}/></button><span>Accept</span></div>
+              </> : (
+                <div className="nx-call-primary-action"><button type="button" className="nx-call-round-button decline" aria-label={peerCall.status === 'active' ? 'End call' : 'Cancel call'} onClick={() => void peerCall.endCall()}><PhoneOff size={22}/></button><span>{peerCall.status === 'active' ? 'End call' : 'Cancel call'}</span></div>
+              )}
+            </div>
+            <div className="nx-call-bottom-controls" role="group" aria-label="Call controls">
+              <button type="button" title="Return to chat" aria-label="Return to chat" onClick={() => setCallMinimized(true)}><MessageSquare size={18}/></button>
+              <button type="button" className={peerCall.muted ? 'selected' : ''} title={peerCall.muted ? 'Unmute microphone' : 'Mute microphone'} aria-label={peerCall.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={peerCall.toggleMute}>{peerCall.muted ? <MicOff size={18}/> : <Mic size={18}/>}</button>
+              <button type="button" className={!peerCall.cameraOn ? 'selected' : ''} title={peerCall.cameraOn ? 'Turn camera off' : 'Turn camera on'} aria-label={peerCall.cameraOn ? 'Turn camera off' : 'Turn camera on'} disabled={peerCall.mode !== 'video'} onClick={peerCall.toggleCamera}>{peerCall.cameraOn && peerCall.mode === 'video' ? <Video size={18}/> : <VideoOff size={18}/>}</button>
+              <div className="nx-call-more-wrap">
+                <button type="button" title="More call options" aria-label="More call options" aria-expanded={callMoreOpen} onClick={() => setCallMoreOpen((open) => !open)}><MoreHorizontal size={19}/></button>
+                {callMoreOpen && <div className="nx-call-more-menu">
+                  <button type="button" disabled={peerCall.mode !== 'video'} onClick={() => { void peerCall.switchCamera(); setCallMoreOpen(false); }}><RefreshCw size={15}/> Switch camera</button>
+                  <button type="button" onClick={() => { setCallMinimized(true); setCallMoreOpen(false); }}><MessageSquare size={15}/> Minimize and chat</button>
+                </div>}
+              </div>
+            </div>
+          </section>
+        </div>
+      ))}
       {logoutBusy && <NixoraLoader theme={theme} message="आपके अकाउंट से सुरक्षित रूप से logout हो रहा है…" />}
     </div>
   );
