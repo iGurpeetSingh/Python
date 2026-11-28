@@ -928,6 +928,79 @@ export default function App() {
     }
   };
 
+  const changeMemberAccess = async (
+    member: DirectoryMember,
+    accountStatus: 'active' | 'restricted' | 'suspended' | 'removed',
+    suggestedReason = '',
+  ) => {
+    if (!canManageRules || memberActionBusy) return;
+
+    const labels = {
+      active: 'Restore full access',
+      restricted: 'Apply read-only restriction',
+      suspended: 'Suspend login',
+      removed: 'Remove member (reversible)',
+    };
+    let reason = 'Restored by Nixora Owner';
+    if (accountStatus !== 'active') {
+      const entered = window.prompt(
+        'Reason for ' + labels[accountStatus] + ' on @' + member.username + ' (3–200 characters):',
+        suggestedReason,
+      );
+      if (entered === null) return;
+      reason = entered.trim();
+      if (reason.length < 3 || reason.length > 200) {
+        setNotice('Admin action के लिए 3 से 200 characters का valid reason जरूरी है।');
+        return;
+      }
+    }
+
+    const details = accountStatus === 'restricted'
+      ? 'यह member login कर सकेगा, लेकिन chats read-only होंगी और messages/calls नहीं कर सकेगा।'
+      : accountStatus === 'suspended'
+        ? 'इस member का login और active sessions बंद हो जाएंगे।'
+        : accountStatus === 'removed'
+          ? 'यह member directory से हटेगा और login बंद होगा। Account data और chat history सुरक्षित रहेगी, और बाद में restore किया जा सकेगा।'
+          : 'इस member का access फिर से active हो जाएगा।';
+
+    if (!window.confirm(
+      labels[accountStatus] + ' — @' + member.username + '?\n\n' + details + '\n\nReason: ' + reason,
+    )) return;
+
+    setMemberActionBusy(member.id);
+    setNotice('');
+    try {
+      const result = await api<{
+        ok: boolean;
+        member: {
+          userId: string;
+          accountStatus: 'active' | 'restricted' | 'suspended' | 'removed';
+          moderationReason: string;
+          moderatedAt: number;
+        };
+      }>('/api/chats?action=members', {
+        method: 'PATCH',
+        body: JSON.stringify({ userId: member.id, accountStatus, reason }),
+      });
+      setMembers((current) => current.map((item) => item.id === member.id
+        ? { ...item, accountStatus: result.member.accountStatus, moderationReason: result.member.moderationReason, moderatedAt: result.member.moderatedAt }
+        : item));
+      setMemberCounts((current) => ({
+        ...current,
+        [member.accountStatus]: Math.max(0, current[member.accountStatus] - 1),
+        [result.member.accountStatus]: current[result.member.accountStatus] + 1,
+      }));
+      setNotice(
+        '@' + member.username + ' का account status "' + result.member.accountStatus + '" कर दिया गया।' +
+        (accountStatus === 'removed' ? ' Member data delete नहीं किया गया; Restore उपलब्ध है।' : ''),
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Member access update नहीं हो पाया।');
+    } finally {
+      setMemberActionBusy('');
+    }
+  };
+
   const addMemberFriend = async (member: DirectoryMember) => {
     if (member.friendStatus === 'added' || memberActionBusy) return;
     setMemberActionBusy(member.id);
