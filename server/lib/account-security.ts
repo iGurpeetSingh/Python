@@ -115,7 +115,7 @@ export async function moderateAccountForOwner(
   if (targetUserId === ownerId) throw new Error('Owner account cannot be restricted, suspended or removed.');
   if (!['active', 'restricted', 'suspended', 'removed'].includes(status)) throw new Error('Invalid moderation action.');
 
-  const cleanReason = String(reason || '').trim().replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').slice(0, 200);
+  const cleanReason = String(reason || '').trim().replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').slice(0, 200);
   if (status !== 'active' && cleanReason.length < 3) {
     throw new Error('Restriction, suspension or removal के लिए कम से कम 3 characters का reason जरूरी है।');
   }
