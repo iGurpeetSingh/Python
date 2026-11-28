@@ -4051,3 +4051,8 @@
   .nx-alert-setting-controls { width: 100%; justify-content: flex-start; }
   .nx-alert-setting-controls select { flex: 1; min-width: 130px; }
 }
+
+.nx-alert-settings-trigger { display: grid; }
+@media (max-width: 760px) {
+  .nx-alert-settings-trigger { display: none; }
+}
