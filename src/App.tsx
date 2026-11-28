@@ -1291,7 +1291,7 @@ export default function App() {
     return <NixoraLoader theme={theme} message="सुरक्षित कनेक्शन जाँचा जा रहा है…" />;
   }
 
-  if (!user || user.mustChangePassword) {
+  if (!user) {
     return (
       <>
       <div className="nx-auth-page">
