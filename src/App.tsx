@@ -194,7 +194,6 @@ export default function App() {
     chatTargets: chats.filter((chat) => chat.kind === 'dm' && chat.userId).map((chat) => ({ chatId: chat.id, userId: chat.userId || '' })),
     selectedChatId: selectedChat?.kind === 'dm' ? selectedChat.id : '',
     myUserId: user?.id || '',
-    callerName: user?.displayName || 'Nixora Contact',
   });
   const callChat = chats.find((chat) => chat.id === peerCall.chatId);
   const backgroundDmTargetsKey = JSON.stringify(
