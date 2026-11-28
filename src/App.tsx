@@ -794,7 +794,7 @@ export default function App() {
         try {
           const agentResult = await api<{
             reply?: string;
-            action?: { type:'start_call'; chatId:string; mode:'voice'|'video'; username:string; displayName:string } | null;
+            action?: { type:'refresh_chats' } | { type:'start_call'; chatId:string; mode:'voice'|'video'; username:string; displayName:string } | null;
           }>('/api/agent/reply', {
             method: 'POST',
             body: JSON.stringify({ serial: sentMessage.serial }),
@@ -805,13 +805,15 @@ export default function App() {
             window.speechSynthesis.cancel();
             window.speechSynthesis.speak(utterance);
           }
-          if (agentResult.action?.type === 'start_call') {
+          if (agentResult.action?.type === 'refresh_chats' || agentResult.action?.type === 'start_call') {
             const latest = await api<{ chats:Chat[] }>('/api/chats');
             await (pubsubClient as any).auth.authorize();
             chatSignature.current = latest.chats.map((chat) => chat.id).sort().join('|');
             setChats(latest.chats);
-            await new Promise((resolve) => window.setTimeout(resolve, 500));
-            await peerCall.startCall(agentResult.action.mode, agentResult.action.chatId);
+            if (agentResult.action.type === 'start_call') {
+              await new Promise((resolve) => window.setTimeout(resolve, 500));
+              await peerCall.startCall(agentResult.action.mode, agentResult.action.chatId);
+            }
           }
         } catch (error) {
           setNotice('मैसेज भेज दिया गया, लेकिन Guri का action पूरा नहीं हो पाया: ' + (error instanceof Error ? error.message : 'कृपया दोबारा कोशिश करें।'));
