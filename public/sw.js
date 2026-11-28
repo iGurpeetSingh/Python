@@ -67,24 +67,48 @@ self.addEventListener('push', (event) => {
     } catch {
       data = { body: event.data ? event.data.text() : 'You have a new message.' };
     }
+    const isCall = data.kind === 'incoming-call';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (windows.some((client) => client.visibilityState === 'visible' && client.focused)) return;
+
     const title = String(data.title || 'Nixora').slice(0, 80);
-    await self.registration.showNotification(title, {
-      body: String(data.body || 'You have a new message.').slice(0, 180),
+    const options = {
+      body: String(data.body || (isCall ? 'Incoming call on Nixora' : 'You have a new message.')).slice(0, 180),
       icon: data.icon || '/icon.svg',
       badge: data.badge || '/icon.svg',
-      tag: String(data.tag || 'nixora-message'),
+      tag: String(data.tag || (isCall ? 'nixora-incoming-call' : 'nixora-message')),
       renotify: true,
-      data: { url: data.url || '/' },
-    });
+      silent: false,
+      vibrate: isCall ? [0, 420, 180, 420, 180, 650] : [0, 160],
+      requireInteraction: isCall,
+      data: {
+        url: data.url || '/',
+        kind: isCall ? 'incoming-call' : 'message',
+        callId: data.callId || '',
+        chatId: data.chatId || '',
+      },
+      ...(isCall ? { actions: [{ action: 'answer', title: 'Answer' }, { action: 'decline', title: 'Decline' }] } : {}),
+    };
+    await self.registration.showNotification(isCall ? 'Nixora · ' + title : title, options);
   })());
 });
 
 self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {};
   event.notification.close();
-  const target = new URL(event.notification.data && event.notification.data.url || '/', self.location.origin).href;
   event.waitUntil((async () => {
+    if (data.kind === 'incoming-call' && event.action === 'decline' && data.callId && data.chatId) {
+      try {
+        await fetch('/api/calls', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'clear', callId: data.callId, chatId: data.chatId }),
+        });
+      } catch { /* the invite expires automatically */ }
+      return;
+    }
+    const target = new URL(data.url || '/', self.location.origin).href;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const sameOrigin = windows.find((client) => new URL(client.url).origin === self.location.origin);
     if (sameOrigin) {
