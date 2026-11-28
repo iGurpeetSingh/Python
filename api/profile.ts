@@ -1,5 +1,5 @@
 import { currentUser, publicUser } from '../server/lib/auth.js';
-import { getJson, redis, setJson } from '../server/lib/store.js';
+import { compareAndSetJson, getJson, redis, setJson } from '../server/lib/store.js';
 import { removePushSubscription, savePushSubscription, updatePushSubscriptionPreferences, type PushSubscriptionRecord } from '../server/lib/push.js';
 import { isNixoraOwner } from '../server/lib/owner.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
@@ -134,7 +134,8 @@ export default async function handler(req: any, res: any) {
       ...(hasAvatarUpdate ? { avatarUrl } : {}),
       ...(hasNameUpdate ? { displayName } : {}),
     };
-    await setJson('user:' + user.id, updated);
+    const saved = await compareAndSetJson('user:' + user.id, user, updated);
+    if (!saved) return res.status(409).json({ error: 'Account changed while the profile was being updated. Reload and try again.' });
     res.setHeader('Cache-Control', 'no-store, private');
     return res.status(200).json({ user: publicUser(updated) });
   } catch (error) {
