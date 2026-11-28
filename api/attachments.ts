@@ -30,6 +30,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'POST') {
+      if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Image upload उपलब्ध नहीं है।' });
       if (!checkBodySize(req, res, 3 * 1024 * 1024) || !isPlainObject(req.body)) {
         if (!res.headersSent) res.status(400).json({ error: 'Invalid image upload.' });
         return;
