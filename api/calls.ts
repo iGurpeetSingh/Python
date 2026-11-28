@@ -1,4 +1,5 @@
 import { currentUser } from '../server/lib/auth.js';
+import { createRealtimeClient } from '@ably/pubsub-server';
 import { getJson, redis } from '../server/lib/store.js';
 import { sendPushToUser } from '../server/lib/push.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
@@ -65,9 +66,28 @@ export default async function handler(req: any, res: any) {
       return res.status(403).json({ error: 'This private chat is not available to this account.' });
     }
 
-    if (action === 'clear') {
+    if (action === 'clear' || action === 'decline') {
+      const invite = await getJson<IncomingCallInvite>(callKey(user.id, callId));
+      if (action === 'decline' && invite) {
+        const ablyKey = process.env.ABLY_API_KEY || '';
+        if (ablyKey) {
+          const realtime = createRealtimeClient({ key: ablyKey, clientId: user.id });
+          try {
+            const channel = realtime.channels.get('nixora:rtc:' + chatId);
+            await channel.publish('rtc-signal', {
+              type: 'reject',
+              callId,
+              mode: invite.mode,
+              from: user.id,
+              to: invite.fromUserId,
+            });
+          } finally {
+            try { realtime.connection.close(); } catch { /* best-effort cleanup */ }
+          }
+        }
+      }
       await Promise.all(conversation.members.map((memberId: string) => redis(['DEL', callKey(memberId, callId)])));
-      return res.status(200).json({ cleared: true });
+      return res.status(200).json({ cleared: true, declined: action === 'decline' });
     }
 
     if (action !== 'ring') return res.status(400).json({ error: 'Unknown call action.' });
