@@ -1080,7 +1080,7 @@ export default function App() {
             <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={21}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
             <div className="nx-conversation-name">
               <b>{selectedChat.title}</b>
-              <small><span className={'nx-chat-status-dot ' + (connection === 'Connected' ? 'online' : '')}/>{connection === 'Connected' ? 'Online' : connection === 'Connecting' ? 'Connecting…' : 'Offline'}</small>
+              <small><span className={'nx-chat-status-dot ' + (connection === 'Connected' && onlineCount > 1 ? 'online' : '')}/>{selectedChat.kind === 'agent' ? 'Personal assistant' : connection === 'Connected' ? (onlineCount > 1 ? 'Online' : 'Offline') : 'Connecting…'}</small>
             </div>
             <div className="nx-head-actions">
               {selectedChat.kind === 'dm' && <div className="nx-call-actions">
@@ -1206,7 +1206,6 @@ export default function App() {
           <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>
           <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
             <button type="button" className="active" onClick={() => { setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
-            <button type="button" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={21}/><span>New chat</span></button>
             <button type="button" disabled={notificationBusy || notificationStatus === 'unsupported'} onClick={togglePushNotifications}><Bell size={19}/><span>Alerts</span></button>
             <button type="button" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}><UserCircle size={19}/><span>Profile</span></button>
             {canManageRules && <button type="button" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/><span>Settings</span></button>}
