@@ -1,9 +1,9 @@
 import { createChatClient } from '@ably/chat';
 import { createRealtimeClient } from '@ably/pubsub-server';
-import { getJson, redis, setJson } from '../../server/lib/store.js';
-import { isNixoraOwner } from '../../server/lib/owner.js';
-import { sendPushToUser } from '../../server/lib/push.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../../server/lib/security.js';
+import { getJson, redis, setJson } from './store.js';
+import { isNixoraOwner } from './owner.js';
+import { sendPushToUser } from './push.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 
 export const config = { maxDuration: 25 };
 
