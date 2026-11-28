@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { getJson, redis } from './store.js';
+import { isNixoraOwner } from './owner.js';
 
 export type User = {
   id: string;
@@ -159,5 +160,6 @@ export function publicUser(user: User) {
     avatarUrl: user.avatarUrl || '',
     mustChangePassword: user.mustChangePassword === true,
     accountStatus: user.accountStatus || 'active',
+    isOwner: isNixoraOwner(user.id),
   };
 }
