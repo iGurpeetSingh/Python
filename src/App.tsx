@@ -253,8 +253,10 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !chats.length || peerCall.status !== 'idle') return;
-    const callId = new URLSearchParams(window.location.search).get('incomingCall');
+    const params = new URLSearchParams(window.location.search);
+    const callId = params.get('incomingCall');
     if (!callId) return;
+    const shouldAnswer = params.get('callAction') === 'answer';
     let cancelled = false;
     api<{ invitation: IncomingCallInvite }>('/api/calls?callId=' + encodeURIComponent(callId))
       .then(({ invitation }) => {
@@ -262,7 +264,9 @@ export default function App() {
         if (peerCall.restoreIncomingCall(invitation)) {
           const nextUrl = new URL(window.location.href);
           nextUrl.searchParams.delete('incomingCall');
+          nextUrl.searchParams.delete('callAction');
           window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search + nextUrl.hash);
+          if (shouldAnswer) void peerCall.acceptCall();
         } else {
           setNotice('यह incoming call अब उपलब्ध नहीं है। दोबारा call करवाएँ।');
         }
@@ -271,7 +275,7 @@ export default function App() {
         if (!cancelled) setNotice(error instanceof Error ? error.message : 'Incoming call restore नहीं हो पाई।');
       });
     return () => { cancelled = true; };
-  }, [user?.id, chats.length, peerCall.status, peerCall.restoreIncomingCall]);
+  }, [user?.id, chats.length, peerCall.status, peerCall.restoreIncomingCall, peerCall.acceptCall]);
 
   const callDurationLabel = String(Math.floor(callSeconds / 60)).padStart(2, '0') + ':' + String(callSeconds % 60).padStart(2, '0');
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
