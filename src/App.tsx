@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Palette, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, Check, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
 
 type User = { id: string; username: string; displayName: string; avatarUrl?: string };
-type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean };
+type Chat = { id: string; kind: 'agent' | 'dm'; title: string; username: string; userId?: string; avatarUrl?: string; agentEnabled: boolean; lastMessage?: string };
 type Message = { id: string; sender: string; text: string; time: string; type: 'mine' | 'other' | 'ai'; reactions: Array<{name:string;total:number;mine:boolean}>; attachment?: { id:string; mimeType:string; fileName:string; bytes:number; url:string } };
 const AI_ID = 'nixora-ai-agent';
 
@@ -92,13 +92,8 @@ function NixoraLoader({ theme, message }: { theme: 'dark' | 'lavender'; message:
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<'dark' | 'lavender'>(() => {
-    try {
-      return window.localStorage.getItem('nixora-theme') === 'lavender' ? 'lavender' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  // Nixora uses one fixed rose-and-white interface theme.
+  const [theme] = useState<'lavender'>('lavender');
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [mode, setMode] = useState<'register' | 'login'>('register');
@@ -122,6 +117,11 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [homeSearchOpen, setHomeSearchOpen] = useState(false);
+  const [homeQuery, setHomeQuery] = useState('');
+  const [homeFilter, setHomeFilter] = useState<'all' | 'people' | 'ai'>('all');
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [chatMoreOpen, setChatMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -161,10 +161,16 @@ export default function App() {
   const chatSignature = useRef<string | null>(null);
 
   useEffect(() => {
-    try { window.localStorage.setItem('nixora-theme', theme); } catch { /* theme still works for this session */ }
-  }, [theme]);
+    try { window.localStorage.setItem('nixora-theme', 'lavender'); } catch { /* fixed theme still works */ }
+  }, []);
 
   const selectedChat = useMemo(() => chats.find((chat) => chat.id === selectedId) || null, [chats, selectedId]);
+  const visibleHomeChats = useMemo(() => chats.filter((chat) => {
+    const query = homeQuery.trim().toLowerCase();
+    const matchesFilter = homeFilter === 'all' || (homeFilter === 'ai' ? chat.kind === 'agent' : chat.kind === 'dm');
+    const matchesQuery = !query || [chat.title, chat.username, chat.lastMessage || ''].some((value) => value.toLowerCase().includes(query));
+    return matchesFilter && matchesQuery;
+  }), [chats, homeFilter, homeQuery]);
   const selectedChatRef = useRef<Chat | null>(selectedChat);
   selectedChatRef.current = selectedChat;
   const clientId = user ? 'user_' + user.id.replace(/-/g, '') : '';
@@ -1014,27 +1020,22 @@ export default function App() {
   }
 
   return (
-    <div className={'nixora-app nx-workspace' + (theme === 'lavender' ? ' nx-theme-lavender' : '')}>
-      <header className="nx-appbar">
+    <div className={'nixora-app nx-workspace nx-theme-lavender' + (selectedChat ? ' nx-chat-open' : '')}>
+      <header className="nx-appbar nx-reference-appbar">
         <div className="nx-appbar-brand">
           <span className="nx-logo">N</span>
-          <span><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
+          <span className="nx-appbar-wordmark"><b>Nixora</b><small>PRIVATE MESSAGING</small></span>
         </div>
         <div className="nx-appbar-actions">
+          {!selectedChat && <button className={'nx-icon-button nx-search-toggle ' + (homeSearchOpen ? 'active' : '')} type="button" aria-label="Search conversations" title="Search conversations" onClick={() => { setHomeSearchOpen((open) => !open); setHomeQuery(''); }}><Search size={19}/></button>}
           <button className="nx-profile-button" type="button" aria-label="Edit profile" title="Edit profile" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); setMobileActionsOpen(false); }}>
             <Avatar src={user.avatarUrl} name={user.displayName}/>
           </button>
-          {canManageRules && <button className={'nx-icon-button nx-desktop-action ' + (settingsOpen ? 'active' : '')} type="button" aria-label="Personal AI settings" title="Personal AI settings" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/></button>}
-          <button className="nx-icon-button nx-desktop-action" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
-          <button className="nx-icon-button nx-mobile-theme" type="button" aria-label="Change theme" title={theme === 'lavender' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => setTheme((current) => current === 'dark' ? 'lavender' : 'dark')}><Palette size={19}/></button>
-          <button className={'nx-icon-button nx-desktop-action ' + (notificationStatus === 'on' ? 'active' : '')} type="button" aria-label="Toggle notifications" title={notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'} onClick={togglePushNotifications} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={19}/></button>
-          <button className="nx-icon-button nx-desktop-action nx-logout-button" type="button" aria-label="Log out" title={logoutBusy ? 'Logging out…' : 'Log out'} disabled={logoutBusy} onClick={() => void logout()}><LogOut size={18}/></button>
-          <button className="nx-icon-button nx-mobile-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
+          <button className="nx-icon-button nx-more-actions-trigger" type="button" aria-label="More actions" aria-expanded={mobileActionsOpen} title="More actions" onClick={() => setMobileActionsOpen((open) => !open)}><MoreHorizontal size={20}/></button>
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
-            <button type="button" role="menuitem" onClick={() => { setTheme((current) => current === 'dark' ? 'lavender' : 'dark'); setMobileActionsOpen(false); }}><Palette size={17}/>{theme === 'lavender' ? 'Dark theme' : 'Light theme'}</button>
-            <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/> {logoutBusy ? 'Logging out…' : 'Log out'}</button>
+            <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out'}</button>
           </div>}
         </div>
       </header>
@@ -1072,19 +1073,27 @@ export default function App() {
         </main>
       ) : selectedChat ? (
         <main className="nx-chat-page">
-          <div className="nx-detail-header">
-            <button className="nx-back-home" type="button" aria-label="Back to all chats" onClick={() => { setSelectedId(''); if (window.location.search.includes('chat=')) window.history.replaceState({}, '', window.location.pathname); }}>
-              <ArrowLeft size={19}/><span>All chats</span>
+          <div className="nx-detail-header nx-reference-chat-header">
+            <button className="nx-back-home" type="button" aria-label="Back to all chats" onClick={() => { setSelectedId(''); setChatMoreOpen(false); if (window.location.search.includes('chat=')) window.history.replaceState({}, '', window.location.pathname); }}>
+              <ArrowLeft size={19}/>
             </button>
-            <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={22}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
-            <div className="nx-conversation-name"><b>{selectedChat.title}</b><small>{selectedChat.kind === 'agent' ? 'आपका निजी AI Assistant' : '@' + selectedChat.username + ' · Private conversation'}</small></div>
+            <span className={'nx-large-avatar ' + (selectedChat.kind === 'agent' ? 'ai' : '')}>{selectedChat.kind === 'agent' ? <Bot size={21}/> : <Avatar src={selectedChat.avatarUrl} name={selectedChat.title}/>}</span>
+            <div className="nx-conversation-name">
+              <b>{selectedChat.title}</b>
+              <small><span className={'nx-chat-status-dot ' + (connection === 'Connected' ? 'online' : '')}/>{connection === 'Connected' ? 'Online' : connection === 'Connecting' ? 'Connecting…' : 'Offline'}</small>
+            </div>
             <div className="nx-head-actions">
               {selectedChat.kind === 'dm' && <div className="nx-call-actions">
-                <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={16}/></button>
-                <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={16}/></button>
+                <button type="button" className="nx-call-action" title="Start voice call" aria-label="Start voice call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('voice')}><Phone size={17}/></button>
+                <button type="button" className="nx-call-action" title="Start video call" aria-label="Start video call" disabled={peerCall.status !== 'idle'} onClick={() => void peerCall.startCall('video')}><Video size={17}/></button>
               </div>}
-              {selectedChat.kind === 'dm' && <button className={'nx-ai-toggle ' + (selectedChat.agentEnabled ? 'on' : '')} onClick={() => void toggleAI()}><Zap size={15}/><span>AI {selectedChat.agentEnabled ? 'On' : 'Off'}</span></button>}
-              <span className="nx-private-tag"><ShieldCheck size={14}/> Private</span>
+              <div className="nx-chat-more-wrap">
+                <button type="button" className="nx-chat-more-button" aria-label="Chat options" aria-expanded={chatMoreOpen} onClick={() => setChatMoreOpen((open) => !open)}><MoreHorizontal size={19}/></button>
+                {chatMoreOpen && <div className="nx-chat-more-menu">
+                  {selectedChat.kind === 'dm' && <button type="button" onClick={() => { void toggleAI(); setChatMoreOpen(false); }}><Zap size={15}/>{selectedChat.agentEnabled ? 'Turn AI off' : 'Turn AI on'}</button>}
+                  <span><ShieldCheck size={15}/> Private conversation</span>
+                </div>}
+              </div>
             </div>
           </div>
           <div className="nx-room-notice"><span className={'nx-dot ' + (connection === 'Connected' ? 'online' : '')} /> {connection === 'Connected' ? 'Connected' : connection} · {onlineCount} online {typing.length > 0 && <span className="nx-typing">{typing.join(', ')} typing…</span>}{selectedChat.kind === 'dm' && selectedChat.agentEnabled && <span className="nx-ai-note">AI reply on</span>}</div>
@@ -1136,37 +1145,71 @@ export default function App() {
           </div>
         </main>
       ) : (
-        <main className="nx-home-page">
-          <section className="nx-home-intro">
-            <div><span className="nx-home-eyebrow">WORKSPACE</span><h1>आपके Messages</h1><p>अपनी सभी private conversations एक ही जगह देखें।</p></div>
-            <span className="nx-chat-count"><MessageCircle size={16}/>{chats.length} Chats</span>
+        <main className="nx-home-page nx-reference-home">
+          <section className="nx-home-intro nx-reference-home-intro">
+            <div>
+              <span className="nx-home-eyebrow">YOUR PRIVATE SPACE</span>
+              <h1>Messages</h1>
+              <p>Stay close to the people who matter.</p>
+            </div>
+            <span className="nx-chat-count"><MessageCircle size={15}/>{chats.length} chats</span>
           </section>
-          <section className="nx-home-tools">
+
+          {homeSearchOpen && <div className="nx-local-search">
+            <Search size={17}/>
+            <input autoFocus value={homeQuery} onChange={(event) => setHomeQuery(event.target.value)} placeholder="Search your conversations…" aria-label="Search conversations"/>
+            {homeQuery && <button type="button" aria-label="Clear search" onClick={() => setHomeQuery('')}><X size={15}/></button>}
+          </div>}
+
+          <div className="nx-home-filter-row" role="tablist" aria-label="Conversation filters">
+            <button type="button" role="tab" aria-selected={homeFilter === 'all'} className={homeFilter === 'all' ? 'active' : ''} onClick={() => setHomeFilter('all')}>All <span>{chats.length}</span></button>
+            <button type="button" role="tab" aria-selected={homeFilter === 'people'} className={homeFilter === 'people' ? 'active' : ''} onClick={() => setHomeFilter('people')}>People <span>{chats.filter((chat) => chat.kind === 'dm').length}</span></button>
+            {canManageRules && <button type="button" role="tab" aria-selected={homeFilter === 'ai'} className={homeFilter === 'ai' ? 'active' : ''} onClick={() => setHomeFilter('ai')}>AI Agent <span>{chats.filter((chat) => chat.kind === 'agent').length}</span></button>}
+          </div>
+
+          {newChatOpen && <section className="nx-home-tools nx-new-chat-panel">
+            <div className="nx-new-chat-title"><span>Start a private chat</span><button type="button" onClick={() => { setNewChatOpen(false); setSearch(''); setFoundUser(null); setSearchError(''); }} aria-label="Close new chat"><X size={16}/></button></div>
             <form className="nx-home-search" onSubmit={searchUser}>
-              <div className="nx-home-search-field"><Search size={19}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Username से नई private chat खोजें" aria-label="Search username"/></div>
-              <button type="submit" disabled={searchBusy || search.trim().length < 2}><UserPlus size={17}/><span>{searchBusy ? 'Searching…' : 'Find user'}</span></button>
+              <div className="nx-home-search-field"><Search size={18}/><input value={search} onChange={(event) => { setSearch(event.target.value); setFoundUser(null); setSearchError(''); }} placeholder="Search by username" aria-label="Search username"/></div>
+              <button type="submit" disabled={searchBusy || search.trim().length < 2}><UserPlus size={16}/><span>{searchBusy ? 'Searching…' : 'Find'}</span></button>
             </form>
             {searchError && <div className="nx-search-error nx-home-search-error">{searchError}</div>}
             {foundUser && <div className="nx-home-search-result"><span className="nx-home-avatar"><Avatar src={foundUser.avatarUrl} name={foundUser.displayName}/></span><span className="nx-home-search-user"><b>{foundUser.displayName}</b><small>@{foundUser.username}</small></span><button type="button" onClick={() => void createPrivateChat()} disabled={searchBusy}><Plus size={18}/><span>Start chat</span></button></div>}
-          </section>
-          <section className="nx-home-chat-section">
-            <div className="nx-home-section-heading"><div><h2>All conversations</h2><p>किसी भी अकाउंट पर tap करके chat खोलें।</p></div><span>{chats.length} total</span></div>
-            {chats.length > 0 ? (
-              <div className="nx-home-chat-grid">
-                {chats.map((chat) => (
-                  <button key={chat.id} type="button" className="nx-home-chat-card" onClick={() => { setSettingsOpen(false); setSelectedId(chat.id); setNotice(''); }}>
-                    <span className={'nx-home-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? <Bot size={22}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}</span>
-                    <span className="nx-home-chat-copy"><b>{chat.title}</b><small>{chat.kind === 'agent' ? 'आपका Personal AI Assistant' : '@' + chat.username}</small></span>
-                    <span className={'nx-home-chat-type ' + (chat.kind === 'agent' ? 'ai' : '')}>{chat.kind === 'agent' ? 'AI Agent' : 'Private'}</span>
-                    <ChevronRight className="nx-home-chat-arrow" size={19}/>
+          </section>}
+
+          <section className="nx-home-chat-section nx-reference-chat-section">
+            <div className="nx-home-section-heading">
+              <div><h2>{homeFilter === 'ai' ? 'Your AI assistant' : homeFilter === 'people' ? 'People' : 'Recent conversations'}</h2><p>{visibleHomeChats.length} {visibleHomeChats.length === 1 ? 'conversation' : 'conversations'}</p></div>
+            </div>
+            {visibleHomeChats.length > 0 ? (
+              <div className="nx-home-chat-list">
+                {visibleHomeChats.map((chat) => (
+                  <button key={chat.id} type="button" className="nx-home-chat-row" onClick={() => { setSettingsOpen(false); setSelectedId(chat.id); setChatMoreOpen(false); setNotice(''); }}>
+                    <span className={'nx-home-row-avatar ' + (chat.kind === 'agent' ? 'ai' : '')}>
+                      {chat.kind === 'agent' ? <Bot size={22}/> : <Avatar src={chat.avatarUrl} name={chat.title}/>}
+                    </span>
+                    <span className="nx-home-row-copy">
+                      <b>{chat.title}</b>
+                      <small>{chat.lastMessage?.trim() || (chat.kind === 'agent' ? 'Your personal AI assistant' : '@' + chat.username)}</small>
+                    </span>
+                    <span className="nx-home-row-trailing">
+                      {chat.kind === 'agent' ? <span className="nx-home-row-tag">AI</span> : <ChevronRight size={16}/>}
+                    </span>
                   </button>
                 ))}
               </div>
             ) : (
-              <div className="nx-home-empty"><span><MessageCircle size={28}/></span><b>अभी कोई chat नहीं है</b><p>ऊपर username खोजकर अपनी पहली private conversation शुरू करें।</p></div>
+              <div className="nx-home-empty"><span><MessageCircle size={27}/></span><b>{homeQuery ? 'No conversations found' : 'No chats yet'}</b><p>{homeQuery ? 'Try another name or username.' : 'Search for a username to start your first private conversation.'}</p></div>
             )}
           </section>
           {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+          <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
+            <button type="button" className="active" onClick={() => { setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
+            <button type="button" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={21}/><span>New chat</span></button>
+            <button type="button" disabled={notificationBusy || notificationStatus === 'unsupported'} onClick={togglePushNotifications}><Bell size={19}/><span>Alerts</span></button>
+            <button type="button" onClick={() => { setProfileOpen(true); setProfileName(user.displayName); setProfileError(''); }}><UserCircle size={19}/><span>Profile</span></button>
+            {canManageRules && <button type="button" onClick={() => { setSettingsOpen(true); setSelectedId(''); setRulesError(''); }}><Settings size={19}/><span>Settings</span></button>}
+          </nav>
         </main>
       )}
 
