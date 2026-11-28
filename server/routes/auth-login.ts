@@ -30,6 +30,9 @@ export default async function handler(req: any, res: any) {
     if (!user || !valid) {
       return res.status(401).json({ error: 'Username or password is incorrect.' });
     }
+    if (user.mustChangePassword === true && Number(user.temporaryPasswordExpiresAt || 0) < Date.now()) {
+      return res.status(401).json({ error: 'Temporary password expired. Please ask the Nixora owner to reset it again.' });
+    }
 
     const deviceToken = getOrCreateDeviceToken(req, res);
     let boundAccountId = await getDeviceAccountId(deviceToken);
@@ -57,10 +60,14 @@ export default async function handler(req: any, res: any) {
       console.error('Login rate-limit reset failed:', error);
     });
     const lastLoginAt = Date.now();
-    const refreshedUser = { ...user, lastLoginAt };
+    const refreshedUser = {
+      ...user,
+      lastLoginAt,
+      ...(user.mustChangePassword === true ? { temporaryPasswordUsedAt: Date.now() } : {}),
+    };
     await setJson('user:' + user.id, refreshedUser);
     await recordMemberIndex(user.id, user.createdAt);
-    setSession(res, user.id);
+    setSession(res, user.id, Number(refreshedUser.sessionVersion) || 0);
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({ user: publicUser(user) });
   } catch (error) {
