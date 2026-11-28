@@ -339,7 +339,9 @@ export default function App() {
         setAgentCodeFixIntegrations(firstScan.integrations);
       }
       if (action === 'disable') {
-        setAgentCodeFixActivity({ active:false, line:'MONITORING DISABLED — SYSTEM IDLE', status:'complete', updatedAt:Date.now(), startedAt:null, finishedAt:Date.now() });
+        setAgentCodeFixActivity((current) => current.active ? current : {
+          active:false, line:'MONITORING DISABLED — SYSTEM IDLE', status:'complete', updatedAt:Date.now(), startedAt:null, finishedAt:Date.now(),
+        });
       }
     } catch (error) {
       const finishedAt = Date.now();
