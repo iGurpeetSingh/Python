@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bell, Bot, Camera, Check, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
+import { ArrowLeft, Bell, Bot, Camera, CheckCheck, ChevronRight, Download, Home, ImagePlus, LogOut, MessageCircle, MessageSquare, Mic, MicOff, MoreHorizontal, Move, Phone, PhoneOff, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Smile, UserCircle, UserPlus, Video, VideoOff, X, Zap, ZoomIn } from 'lucide-react';
 import { ChatMessageEventType } from '@ably/chat';
 import { chatClient, pubsubClient } from './realtime';
 import { usePeerCall } from './usePeerCall';
@@ -1203,6 +1203,7 @@ export default function App() {
             )}
           </section>
           {notice && <div className="nx-notice nx-home-notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+          <button className="nx-home-fab" type="button" aria-label="Start a new private chat" title="New private chat" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={23}/></button>
           <nav className="nx-mobile-bottom-nav" aria-label="Main navigation">
             <button type="button" className="active" onClick={() => { setSelectedId(''); setSettingsOpen(false); }}><Home size={19}/><span>Chats</span></button>
             <button type="button" onClick={() => { setNewChatOpen(true); setHomeSearchOpen(false); }}><Plus size={21}/><span>New chat</span></button>
