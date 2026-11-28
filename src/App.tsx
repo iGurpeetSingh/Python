@@ -183,11 +183,9 @@ export default function App() {
 
   useEffect(() => {
     if (localVideoRef.current) localVideoRef.current.srcObject = peerCall.localStream;
-  }, [peerCall.localStream]);
-  useEffect(() => {
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = peerCall.mode === 'video' ? peerCall.remoteStream : null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = peerCall.mode === 'voice' ? peerCall.remoteStream : null;
-  }, [peerCall.mode, peerCall.remoteStream]);
+  }, [peerCall.localStream, peerCall.mode, peerCall.remoteStream, peerCall.status, callMinimized]);
   useEffect(() => {
     if (peerCall.error) setNotice(peerCall.error);
   }, [peerCall.error]);
@@ -1240,6 +1238,7 @@ export default function App() {
         </section>
       </div>}
 
+      <audio ref={remoteAudioRef} autoPlay className="nx-call-audio-output"/>
       {peerCall.status !== 'idle' && (callMinimized ? (
         <button type="button" className="nx-call-mini-dock" onClick={() => setCallMinimized(false)} aria-label="Restore active call">
           <span className="nx-call-mini-avatar">{callInitials}</span>
