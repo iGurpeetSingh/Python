@@ -7,7 +7,7 @@ export default async function handler(req: any, res: any) {
   if (!await enforceRateLimit(req, res, { scope: 'session-ip', limit: 120, windowSeconds: 60 })) return;
   try {
     const deviceToken = getOrCreateDeviceToken(req, res);
-    let user = await currentUser(req);
+    let user = await currentUser(req, { allowPasswordChangeRequired: true });
     let boundAccountId = await getDeviceAccountId(deviceToken);
 
     // Existing signed-in sessions are linked the first time this version sees
