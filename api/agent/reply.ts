@@ -160,7 +160,13 @@ async function answerWithGroq(text: string, context: Array<{ role: string; conte
 }
 
 export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
+  const routeMode = new URL(req.url || '/', 'https://nixora.local').searchParams.get('mode');
+  if (routeMode === 'code-fix') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+  } else if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -174,7 +180,6 @@ export default async function handler(req: any, res: any) {
   }
   if (!user) return res.status(401).json({ error: 'Please log in again.' });
   if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Guri AI commands और replies उपलब्ध नहीं हैं।' });
-  const routeMode = new URL(req.url || '/', 'https://nixora.local').searchParams.get('mode');
   if (routeMode === 'code-fix') return handleAgentCodeFix(user, req, res);
   if (!checkBodySize(req, res, 2048) || !isPlainObject(req.body)) {
     if (!res.headersSent) res.status(400).json({ error: 'Invalid Personal AI request.' });
