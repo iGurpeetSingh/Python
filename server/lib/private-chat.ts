@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { addToSet, getJson, setJson } from './store.js';
 import type { User } from './auth.js';
+import { isNixoraOwner } from './owner.js';
 
 export type PrivateChatSummary = {
   id: string;
@@ -21,8 +22,11 @@ export async function ensurePrivateChat(owner: User, other: User): Promise<{ id:
     kind: 'dm',
     members: [owner.id, other.id],
     createdAt: Date.now(),
-    agentEnabled: true,
-    agentEnabledByUser: { [owner.id]: true, [other.id]: true },
+    agentEnabled: isNixoraOwner(owner.id) || isNixoraOwner(other.id),
+    agentEnabledByUser: {
+      [owner.id]: isNixoraOwner(owner.id),
+      [other.id]: isNixoraOwner(other.id),
+    },
     lastMessage: '',
   };
   if (!Array.isArray(record.members) || !record.members.includes(owner.id) || !record.members.includes(other.id) || record.members.length !== 2) {
