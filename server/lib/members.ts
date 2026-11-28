@@ -14,6 +14,7 @@ export type DirectoryUser = {
 
 export type MemberDirectoryItem = {
   id: string;
+  uid: string;
   username: string;
   displayName: string;
   avatarUrl: string;
@@ -199,7 +200,11 @@ export async function getMemberDirectory(
     if (status === 'added' && !isAdded) return false;
     if (status === 'not-added' && isAdded) return false;
     if (!query) return true;
-    return member.username.toLowerCase().includes(query) || member.displayName.toLowerCase().includes(query);
+    const uid = 'usr-' + member.id.replace(/-/g, '').toLowerCase();
+    return member.username.toLowerCase().includes(query)
+      || member.displayName.toLowerCase().includes(query)
+      || uid.includes(query)
+      || member.id.replace(/-/g, '').toLowerCase().includes(query.replace(/^usr-/, '').replace(/-/g, ''));
   });
   const pageSize = Math.min(100, Math.max(1, Math.floor(options.pageSize || 30)));
   const page = Math.max(1, Math.floor(options.page || 1));
@@ -208,6 +213,7 @@ export async function getMemberDirectory(
   return {
     members: filtered.slice(start, start + pageSize).map((member) => ({
       id: member.id,
+      uid: 'USR-' + member.id.replace(/-/g, '').toUpperCase(),
       username: member.username,
       displayName: member.displayName,
       avatarUrl: member.avatarUrl || '',
