@@ -172,6 +172,7 @@ export default async function handler(req: any, res: any) {
     return res.status(503).json({ error: 'Account authentication is temporarily unavailable.' });
   }
   if (!user) return res.status(401).json({ error: 'Please log in again.' });
+  if (user.accountStatus === 'restricted') return res.status(403).json({ error: 'इस account पर read-only restriction है। Guri AI commands और replies उपलब्ध नहीं हैं।' });
   if (!checkBodySize(req, res, 2048) || !isPlainObject(req.body)) {
     if (!res.headersSent) res.status(400).json({ error: 'Invalid Personal AI request.' });
     return;
