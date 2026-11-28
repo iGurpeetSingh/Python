@@ -2465,3 +2465,229 @@
     50% { opacity: 1; transform: scale(1); }
   }
 }
+
+
+/* Draggable profile-photo cropper */
+.nx-profile-photo-edit {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid #397b5b;
+  border-radius: 50%;
+  background: #183629;
+  cursor: pointer;
+}
+.nx-profile-photo-edit > .nx-avatar-image,
+.nx-profile-photo-edit > span:not(.nx-profile-photo-edit-label) {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  font-size: 22px;
+  font-weight: 800;
+}
+.nx-profile-photo-edit-label {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 4px 2px 5px;
+  background: rgba(3, 15, 10, .78);
+  color: #d1fae5;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+.nx-profile-photo-edit:disabled { opacity: .6; cursor: wait; }
+.nx-profile-adjust-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.nx-avatar-editor-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  background: rgba(1, 7, 5, .82);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.nx-avatar-editor {
+  position: relative;
+  width: min(420px, 100%);
+  max-height: calc(100svh - 36px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 25px clamp(17px, 5vw, 28px) 21px;
+  border: 1px solid #31513f;
+  border-radius: 22px;
+  background: linear-gradient(155deg, #14251c, #0d1913);
+  color: #e9f7ee;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .5);
+  text-align: center;
+}
+.nx-avatar-editor-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #34503f;
+  border-radius: 11px;
+  background: #1a3023;
+  color: #c4dfce;
+  cursor: pointer;
+}
+.nx-avatar-editor-close:disabled { opacity: .5; cursor: wait; }
+.nx-avatar-editor-kicker {
+  color: #65d79b;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .2em;
+}
+.nx-avatar-editor h2 {
+  margin: 0;
+  padding: 0 38px;
+  color: #f0fbf4;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
+.nx-avatar-editor > p {
+  max-width: 310px;
+  margin: 0;
+  color: #93ac9c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.nx-avatar-crop-frame {
+  position: relative;
+  width: min(300px, calc(100vw - 90px));
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 2px solid #71d69c;
+  border-radius: 50%;
+  background: #07120c;
+  box-shadow: 0 0 0 7px rgba(70, 190, 118, .1), 0 14px 38px rgba(0, 0, 0, .28);
+}
+.nx-avatar-crop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nx-avatar-crop-canvas:active { cursor: grabbing; }
+.nx-avatar-crop-guide {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.nx-avatar-zoom-control {
+  width: min(300px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #a8c4b1;
+}
+.nx-avatar-zoom-control > svg { flex: 0 0 auto; color: #75dca1; }
+.nx-avatar-zoom-control label { flex: 0 0 auto; color: #d8e9de; font-size: 11px; font-weight: 750; }
+.nx-avatar-zoom-control input {
+  width: 100%;
+  min-width: 0;
+  accent-color: #31c27b;
+  cursor: pointer;
+}
+.nx-avatar-zoom-control > span {
+  flex: 0 0 42px;
+  color: #8fbea0;
+  font-size: 10px;
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.nx-avatar-editor-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #819e8c;
+  font-size: 10px;
+}
+.nx-avatar-editor-hint svg { color: #67c990; }
+.nx-avatar-editor-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 3px;
+}
+.nx-avatar-editor-actions > button {
+  min-height: 45px;
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.nx-avatar-editor-actions > .nx-primary {
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #35d28b, #169b65);
+  color: #062c1c;
+  font-weight: 850;
+}
+.nx-avatar-editor-actions > button:disabled { opacity: .55; cursor: wait; }
+.nixora-app.nx-theme-lavender .nx-profile-photo-edit {
+  border-color: #aa8dd2;
+  background: #eee6fa;
+}
+.nixora-app.nx-theme-lavender .nx-profile-photo-edit-label {
+  background: rgba(55, 36, 79, .76);
+  color: #fff;
+}
+.nixora-app.nx-theme-lavender .nx-avatar-editor {
+  border-color: #e1d3ee;
+  background: linear-gradient(155deg, #fff, #f4effa);
+  color: #3e3150;
+}
+.nixora-app.nx-theme-lavender .nx-avatar-editor h2 { color: #3c3150; }
+.nixora-app.nx-theme-lavender .nx-avatar-editor > p { color: #89799a; }
+.nixora-app.nx-theme-lavender .nx-avatar-editor-kicker { color: #8960bd; }
+.nixora-app.nx-theme-lavender .nx-avatar-editor-close {
+  border-color: #e6dced;
+  background: #f4eff9;
+  color: #725b91;
+}
+.nixora-app.nx-theme-lavender .nx-avatar-zoom-control,
+.nixora-app.nx-theme-lavender .nx-avatar-zoom-control label { color: #6f5c84; }
+.nixora-app.nx-theme-lavender .nx-avatar-zoom-control > span { color: #8966b4; }
+.nixora-app.nx-theme-lavender .nx-avatar-editor-hint { color: #9685a6; }
+@media (max-width: 420px) {
+  .nx-avatar-editor-backdrop { padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); }
+  .nx-avatar-editor { gap: 10px; border-radius: 19px; padding: 22px 16px 17px; }
+  .nx-avatar-editor h2 { font-size: 19px; }
+  .nx-avatar-crop-frame { width: min(270px, calc(100vw - 78px)); }
+  .nx-avatar-zoom-control { gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-avatar-editor, .nx-avatar-crop-canvas { scroll-behavior: auto; }
+}
