@@ -127,7 +127,7 @@ export default function App() {
   const [membersPage, setMembersPage] = useState(false);
   const [accountDetailsPage, setAccountDetailsPage] = useState(false);
   const [members, setMembers] = useState<DirectoryMember[]>([]);
-  const [memberCounts, setMemberCounts] = useState<MemberDirectoryResponse['counts']>({ totalRegistered:0, addedFriends:0, notAdded:0, newToday:0, newThisWeek:0 });
+  const [memberCounts, setMemberCounts] = useState<MemberDirectoryResponse['counts']>({ totalRegistered:0, addedFriends:0, notAdded:0, newToday:0, newThisWeek:0, active:0, restricted:0, suspended:0, removed:0 });
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersIndexing, setMembersIndexing] = useState(false);
   const [membersSearch, setMembersSearch] = useState('');
