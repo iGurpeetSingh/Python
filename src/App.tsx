@@ -1200,7 +1200,7 @@ export default function App() {
             <input id="nx-avatar-zoom" type="range" min="1" max="3" step="0.02" value={avatarZoom} onChange={(event) => setAvatarZoom(Number(event.target.value))} disabled={profileSaving || !avatarImageSize}/>
             <span>{Math.round(avatarZoom * 100)}%</span>
           </div>
-          <div className="nx-avatar-editor-hint"><Move size={14}/> Drag photo to adjust · Pinch/slider to zoom</div>
+          <div className="nx-avatar-editor-hint"><Move size={14}/> Drag photo to adjust · Use slider to zoom</div>
           {profileError && <div className="nx-profile-error" role="alert">{profileError}</div>}
           <div className="nx-avatar-editor-actions">
             <button type="button" className="nx-secondary" disabled={profileSaving} onClick={() => { setAvatarZoom(1); setAvatarPan({ x: 0, y: 0 }); }}>Reset</button>
