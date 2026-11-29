@@ -326,7 +326,7 @@ export default function App() {
       setAgentCodeFixActivity({ active:true, line:action === 'source-scan' ? 'Starting read-only source scan' : action === 'propose-fix' ? 'Preparing an evidence-based patch proposal' : action === 'apply-fix' ? 'Creating an isolated draft pull request' : 'Starting diagnostic scan', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
     }
     try {
-      const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
+      const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/code-fix', {
         method: 'POST', body: JSON.stringify({ action, ...payload }),
       });
       setAgentCodeFixStatus(result.state);
@@ -334,7 +334,7 @@ export default function App() {
       setAgentCodeFixIntegrations(result.integrations);
       if (result.busy) setNotice('Agent अभी पिछला scan पूरा कर रहा है।');
       if (action === 'enable') {
-        const firstScan = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
+        const firstScan = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan' }),
         });
         setAgentCodeFixStatus(firstScan.state);
@@ -461,7 +461,7 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix')
+    api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix')
       .then((result) => {
         if (cancelled) return;
         setAgentCodeFixStatus(result.state);
@@ -482,7 +482,7 @@ export default function App() {
       if (cancelled || loading) return;
       loading = true;
       try {
-        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix');
+        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix');
         if (!cancelled) {
           setAgentCodeFixStatus(result.state);
           if (result.activity) setAgentCodeFixActivity(result.activity);
@@ -528,7 +528,7 @@ export default function App() {
       try {
         const startedAt = Date.now();
         setAgentCodeFixActivity({ active:true, line:'Starting scheduled diagnostic', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
-        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
+        const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan', silent: true }),
         });
         if (!cancelled) {
