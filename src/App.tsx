@@ -23,7 +23,8 @@ type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegist
 type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
 type AgentSourceScanFinding = { path:string; line:number; severity:'critical'|'high'|'medium'|'low'; rule:string; evidence:string; reason:string };
 type AgentSourceScanReport = { status:'complete'|'partial'; scannedAt:number; filesScanned:number; totalFiles:number; bytesScanned:number; skippedFiles:number; redactedFiles:number; findings:AgentSourceScanFinding[]; aiReview:string; aiReviewStatus:'complete'|'unavailable'|'not-needed'; scope:string };
-type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean; lastSourceScan?:AgentSourceScanReport|null };
+type AgentPatchProposal = { id:string; path:string; line:number; summary:string; confidence:number; diffPreview:string; status:'ready'|'not-recommended'|'submitted'|'error'; branch:string|null; pullRequestUrl:string|null; pullRequestNumber:number|null; ciStatus:'not-started'|'queued'|'running'|'success'|'failure'|'unknown'; createdAt:number };
+type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean; lastSourceScan?:AgentSourceScanReport|null; lastPatchProposal?:AgentPatchProposal|null };
 type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; githubActionsWorkflowInstalled:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 const AI_ID = 'nixora-ai-agent';
@@ -316,17 +317,17 @@ export default function App() {
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
   const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
-  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan' | 'source-scan') => {
+  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan' | 'source-scan' | 'propose-fix' | 'apply-fix', payload: { path?:string; line?:number } = {}) => {
     if (!user?.isOwner || agentCodeFixBusy) return;
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
     if (action !== 'disable') {
       const startedAt = Date.now();
-      setAgentCodeFixActivity({ active:true, line:action === 'source-scan' ? 'Starting read-only source scan' : 'Starting diagnostic scan', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
+      setAgentCodeFixActivity({ active:true, line:action === 'source-scan' ? 'Starting read-only source scan' : action === 'propose-fix' ? 'Preparing an evidence-based patch proposal' : action === 'apply-fix' ? 'Creating an isolated draft pull request' : 'Starting diagnostic scan', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
     }
     try {
       const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
-        method: 'POST', body: JSON.stringify({ action }),
+        method: 'POST', body: JSON.stringify({ action, ...payload }),
       });
       setAgentCodeFixStatus(result.state);
       if (result.activity) setAgentCodeFixActivity(result.activity);
@@ -347,7 +348,7 @@ export default function App() {
       }
     } catch (error) {
       const finishedAt = Date.now();
-      setAgentCodeFixActivity({ active:false, line:action === 'source-scan' ? 'SOURCE SCAN ERROR — CHECK ERROR DETAILS' : 'DIAGNOSTIC ERROR — CHECK ERROR DETAILS', status:'error', updatedAt:finishedAt, startedAt:null, finishedAt });
+      setAgentCodeFixActivity({ active:false, line:action === 'source-scan' || action === 'propose-fix' || action === 'apply-fix' ? 'CODE FIX ERROR — CHECK ERROR DETAILS' : 'DIAGNOSTIC ERROR — CHECK ERROR DETAILS', status:'error', updatedAt:finishedAt, startedAt:null, finishedAt });
       setAgentCodeFixError(error instanceof Error ? error.message : 'Agent action पूरा नहीं हो पाया।');
     } finally {
       setAgentCodeFixBusy('');
@@ -1754,8 +1755,24 @@ export default function App() {
             <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">REPOSITORY SOURCE REVIEW</span><h3>Latest source scan</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus.lastSourceScan.status === 'complete' ? 'Snapshot complete' : 'Partial snapshot'}</span></div>
             <p className="nx-codefix-analysis">{agentCodeFixStatus.lastSourceScan.aiReview}</p>
             <p className="nx-codefix-footnote">{agentCodeFixStatus.lastSourceScan.filesScanned} files · {(agentCodeFixStatus.lastSourceScan.bytesScanned / 1024).toFixed(1)} KB · {agentCodeFixStatus.lastSourceScan.skippedFiles} skipped · {agentCodeFixStatus.lastSourceScan.redactedFiles} redacted</p>
-            {agentCodeFixStatus.lastSourceScan.findings.length ? <div className="nx-codefix-report">{agentCodeFixStatus.lastSourceScan.findings.slice(0, 30).map((finding, index) => <div key={finding.path + ':' + finding.line + ':' + finding.rule} className="nx-codefix-integration"><span className={finding.severity === 'critical' || finding.severity === 'high' ? 'is-missing' : 'is-ok'}><AlertTriangle size={15}/></span><b>{finding.severity.toUpperCase()} · {finding.path}:{finding.line}</b><small>{finding.rule} — {finding.evidence}</small></div>)}</div> : <div className="nx-codefix-empty"><ShieldCheck size={23}/><b>No high-signal patterns found</b><span>यह configured static rules का result है, bug-free होने की guarantee नहीं।</span></div>}
+            {agentCodeFixStatus.lastSourceScan.findings.length ? <div className="nx-codefix-report">{agentCodeFixStatus.lastSourceScan.findings.slice(0, 30).map((finding, index) => <div key={finding.path + ':' + finding.line + ':' + finding.rule} className="nx-codefix-integration"><span className={finding.severity === 'critical' || finding.severity === 'high' ? 'is-missing' : 'is-ok'}><AlertTriangle size={15}/></span><b>{finding.severity.toUpperCase()} · {finding.path}:{finding.line}</b><small>{finding.rule} — {finding.evidence}</small>{!/(call|voice|video)/i.test(finding.path) && <button type="button" className="nx-codefix-refresh" disabled={Boolean(agentCodeFixBusy)} onClick={() => void performAgentCodeFixAction('propose-fix', { path:finding.path, line:finding.line })}>{agentCodeFixBusy === 'propose-fix' ? 'Preparing…' : 'Prepare patch'}</button>}</div>)}</div> : <div className="nx-codefix-empty"><ShieldCheck size={23}/><b>No high-signal patterns found</b><span>यह configured static rules का result है, bug-free होने की guarantee नहीं।</span></div>}
             <p className="nx-codefix-footnote">{agentCodeFixStatus.lastSourceScan.scope}</p>
+          </section>}
+          {agentCodeFixStatus?.lastPatchProposal && <section className="nx-codefix-card nx-codefix-report-card">
+            <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">OWNER-APPROVED PATCH WORKFLOW</span><h3>Patch proposal</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus.lastPatchProposal.status === 'submitted' ? 'Draft PR created' : agentCodeFixStatus.lastPatchProposal.status === 'ready' ? 'Approval required' : 'No safe patch'}</span></div>
+            <p className="nx-codefix-analysis">{agentCodeFixStatus.lastPatchProposal.summary}</p>
+            <p className="nx-codefix-footnote">{agentCodeFixStatus.lastPatchProposal.path}:{agentCodeFixStatus.lastPatchProposal.line} · Confidence {Math.round(agentCodeFixStatus.lastPatchProposal.confidence * 100)}%</p>
+            {agentCodeFixStatus.lastPatchProposal.diffPreview && <pre className="nx-codefix-report">{agentCodeFixStatus.lastPatchProposal.diffPreview}</pre>}
+            {agentCodeFixStatus.lastPatchProposal.status === 'ready' && <>
+              <p>Patch अभी repository में apply नहीं हुआ है। Approval के बाद यह अलग branch और draft PR में जाएगा; Production पर direct change नहीं होगा।</p>
+              <button type="button" className="nx-codefix-refresh" disabled={Boolean(agentCodeFixBusy) || !agentCodeFixIntegrations?.codeRepositoryConnected} onClick={() => void performAgentCodeFixAction('apply-fix')}>{agentCodeFixBusy === 'apply-fix' ? 'Creating PR…' : 'Approve & Create Draft PR'}</button>
+              {!agentCodeFixIntegrations?.codeRepositoryConnected && <p className="nx-codefix-footnote">GitHub write access missing है। Vercel Project Environment में CODE_FIX_GITHUB_TOKEN को Production और Preview के लिए configure करें; token chat में share न करें।</p>}
+            </>}
+            {agentCodeFixStatus.lastPatchProposal.status === 'not-recommended' && <p className="nx-codefix-footnote">AI ने evidence के आधार पर safe code change recommend नहीं किया।</p>}
+            {agentCodeFixStatus.lastPatchProposal.status === 'submitted' && <div>
+              <p>CI verification: <b>{agentCodeFixStatus.lastPatchProposal.ciStatus.toUpperCase()}</b></p>
+              {agentCodeFixStatus.lastPatchProposal.pullRequestUrl && <a href={agentCodeFixStatus.lastPatchProposal.pullRequestUrl} target="_blank" rel="noreferrer">Open draft pull request</a>}
+            </div>}
           </section>}
           <section className="nx-codefix-card nx-codefix-report-card">
             <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">PERSONAL GURI DELIVERY</span><h3>Latest diagnostic report</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus?.reportDelivered ? 'Sent to Guri' : 'Waiting for report'}</span></div>
