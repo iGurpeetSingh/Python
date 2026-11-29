@@ -443,6 +443,8 @@ async function generatePatchProposal(userId: string, state: CodeFixState, pathVa
   const apiKey = String(process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) throw new Error('Groq is not configured for source patch generation.');
   await redis(['DEL', proposalKey(userId)]);
+  state = { ...state, lastPatchProposal: null };
+  await setJson(stateKey(userId), state);
   const systemPrompt = [
     'You are Agent New Code Fix, a conservative patch author for a private production repository.',
     'Only inspect and propose a minimal correction for the single supplied file and exact finding.',
@@ -804,15 +806,18 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
         try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
       }
     }
-    if (action === 'propose-fix') {
-      const next = await generatePatchProposal(owner.id, state, req.body.path, req.body.line);
-      res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
-    }
-    if (action === 'apply-fix') {
-      const next = await applyPatchProposal(owner.id, state);
-      res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
+    if (action === 'propose-fix' || action === 'apply-fix') {
+      const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
+      if (lock !== 'OK') return res.status(202).json({ state, activity: state.activity, integrations: integrations(), busy: true });
+      try {
+        const next = action === 'propose-fix'
+          ? await generatePatchProposal(owner.id, state, req.body.path, req.body.line)
+          : await applyPatchProposal(owner.id, state);
+        res.setHeader('Cache-Control', 'no-store, private');
+        return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
+      } finally {
+        try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
+      }
     }
     if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable, scan, source-scan, propose-fix or apply-fix.' });
 
