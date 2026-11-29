@@ -752,7 +752,8 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
     if (!await enforceRateLimit(req, res, { scope: 'code-fix-status', identity: owner.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
     try {
       const stored = await getJson<CodeFixState>(stateKey(owner.id));
-      const state = stored ? { ...stored, activity: stored.activity || idleActivity() } : defaultState();
+      let state = stored ? { ...stored, activity: stored.activity || idleActivity(), lastPatchProposal: stored.lastPatchProposal || null } : defaultState();
+      state = await refreshPatchCiStatus(owner.id, state);
       res.setHeader('Cache-Control', 'no-store, private');
       return res.status(200).json({ state, activity: state.activity, integrations: integrations() });
     } catch {
@@ -773,7 +774,7 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
   const action = String(req.body.action || '');
   try {
     const stored = await getJson<CodeFixState>(stateKey(owner.id));
-    const state = stored ? { ...stored, activity: stored.activity || idleActivity() } : defaultState();
+    const state = stored ? { ...stored, activity: stored.activity || idleActivity(), lastPatchProposal: stored.lastPatchProposal || null } : defaultState();
     if (action === 'enable' || action === 'disable') {
       const now = Date.now();
       const activity = action === 'disable'
@@ -800,7 +801,17 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
         try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
       }
     }
-    if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable, scan or source-scan.' });
+    if (action === 'propose-fix') {
+      const next = await generatePatchProposal(owner.id, state, req.body.path, req.body.line);
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
+    }
+    if (action === 'apply-fix') {
+      const next = await applyPatchProposal(owner.id, state);
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
+    }
+    if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable, scan, source-scan, propose-fix or apply-fix.' });
 
     const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
     if (lock !== 'OK') return res.status(202).json({ state, activity: state.activity, integrations: integrations(), skippedReport: true, busy: true });
