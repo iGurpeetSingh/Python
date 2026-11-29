@@ -22,7 +22,7 @@ type DirectoryMember = { id:string; uid:string; username:string; displayName:str
 type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number; active:number; restricted:number; suspended:number; removed:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
 type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean };
-type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
+type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 const AI_ID = 'nixora-ai-agent';
 
@@ -1720,6 +1720,7 @@ export default function App() {
               <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">CONNECTED SERVICES</span><h3>Integration status</h3></div><button type="button" className="nx-codefix-refresh" onClick={() => void performAgentCodeFixAction('scan')} disabled={Boolean(agentCodeFixBusy)}><RefreshCw size={15}/> Run Scan</button></div>
               {[
                 ['Cloudflare Workers AI', agentCodeFixIntegrations?.cloudflareAiConfigured],
+                ['Groq diagnostic fallback', agentCodeFixIntegrations?.groqAiConfigured],
                 ['Personal Guri / Ably', agentCodeFixIntegrations?.personalGuriConfigured],
                 ['Redis storage', agentCodeFixIntegrations?.storageConfigured],
                 ['GitHub repository write', agentCodeFixIntegrations?.codeRepositoryConnected],
