@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { createChatClient } from '@ably/chat';
 import { createRealtimeClient } from '@ably/pubsub-server';
 import { getJson, redis, setJson } from './store.js';
@@ -37,6 +38,26 @@ type SourceScanFinding = {
   reason: string;
 };
 
+type PatchProposalMeta = {
+  id: string;
+  path: string;
+  line: number;
+  summary: string;
+  confidence: number;
+  diffPreview: string;
+  status: 'ready' | 'not-recommended' | 'submitted' | 'error';
+  branch: string | null;
+  pullRequestUrl: string | null;
+  pullRequestNumber: number | null;
+  ciStatus: 'not-started' | 'queued' | 'running' | 'success' | 'failure' | 'unknown';
+  createdAt: number;
+};
+
+type StoredPatchProposal = PatchProposalMeta & {
+  fixedContent: string;
+  originalSha256: string;
+};
+
 type SourceScanReport = {
   status: 'complete' | 'partial';
   scannedAt: number;
@@ -62,11 +83,16 @@ type CodeFixState = {
   lastHealthDigest: string;
   reportDelivered: boolean;
   lastSourceScan: SourceScanReport | null;
+  lastPatchProposal: PatchProposalMeta | null;
   activity: DiagnosticActivity;
 };
 
 function stateKey(userId: string) {
   return STATE_PREFIX + userId;
+}
+
+function proposalKey(userId: string) {
+  return STATE_PREFIX + 'proposal:' + userId;
 }
 
 function idleActivity(): DiagnosticActivity {
@@ -92,24 +118,27 @@ function defaultState(): CodeFixState {
     lastHealthDigest: '',
     reportDelivered: false,
     lastSourceScan: null,
+    lastPatchProposal: null,
     activity: idleActivity(),
   };
 }
 
 function integrations() {
+  const githubActionsWorkflowInstalled = CODEBASE_INDEX.files.some((file) => file.path === '.github/workflows/agent-code-fix-verification.yml');
+  const codeRepositoryConnected = Boolean(process.env.CODE_FIX_GITHUB_TOKEN);
+  const isolatedRunnerConnected = codeRepositoryConnected && githubActionsWorkflowInstalled;
   return {
     cloudflareAiConfigured: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN),
     groqAiConfigured: Boolean(process.env.GROQ_API_KEY),
     personalGuriConfigured: Boolean(process.env.ABLY_API_KEY && process.env.GROQ_API_KEY),
     storageConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
-    codeRepositoryConnected: Boolean(process.env.CODE_FIX_GITHUB_TOKEN),
+    codeRepositoryConnected,
     codebaseSnapshotReady: CODEBASE_INDEX.fileCount > 0,
     codebaseFileCount: CODEBASE_INDEX.fileCount,
     codebaseTotalBytes: CODEBASE_INDEX.totalBytes,
-    githubActionsWorkflowInstalled: CODEBASE_INDEX.files.some((file) => file.path === '.github/workflows/agent-code-fix-verification.yml'),
-    isolatedRunnerConnected: Boolean(process.env.CODE_FIX_SANDBOX_URL && process.env.CODE_FIX_SANDBOX_TOKEN),
-    // Repository write + sandbox execution and verified patch workflow have not been implemented yet.
-    autoFixReady: false,
+    githubActionsWorkflowInstalled,
+    isolatedRunnerConnected,
+    autoFixReady: Boolean(process.env.GROQ_API_KEY && isolatedRunnerConnected),
     monitoringMode: 'browser-session',
     scanIntervalSeconds: 60,
   };
@@ -355,6 +384,241 @@ async function runSourceCodeScan(userId: string, previous: CodeFixState) {
   };
   await setJson(stateKey(userId), next);
   return next;
+}
+
+const GITHUB_OWNER = 'iGurpeetSingh';
+const GITHUB_REPO = 'Python';
+const GITHUB_BASE_BRANCH = 'feature/agent-new-code-fix';
+
+async function githubApiRequest(apiPath: string, method = 'GET', body?: Record<string, unknown>) {
+  const token = String(process.env.CODE_FIX_GITHUB_TOKEN || '').trim();
+  if (!token) throw new Error('GitHub write permission is not configured. Add CODE_FIX_GITHUB_TOKEN to the Vercel project environment; do not paste the token into chat.');
+  const response = await fetch('https://api.github.com' + apiPath, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(12000),
+  });
+  const data = await response.json().catch(() => ({})) as any;
+  if (!response.ok) {
+    const detail = String(data?.message || 'GitHub API request failed.').slice(0, 180);
+    throw new Error('GitHub API HTTP ' + response.status + ': ' + detail);
+  }
+  return data;
+}
+
+function createDiffPreview(before: string, after: string) {
+  const oldLines = before.split(/\r?\n/);
+  const newLines = after.split(/\r?\n/);
+  let prefix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix += 1;
+  const removed = oldLines.slice(prefix, oldLines.length - suffix);
+  const added = newLines.slice(prefix, newLines.length - suffix);
+  return ['--- original', '+++ proposed', '@@ lines ' + (prefix + 1) + ' @@',
+    ...removed.map((line) => '-' + line), ...added.map((line) => '+' + line)].join('\n').slice(0, 7000);
+}
+
+async function generatePatchProposal(userId: string, state: CodeFixState, pathValue: unknown, lineValue: unknown) {
+  const filePath = String(pathValue || '').trim();
+  const line = Number(lineValue);
+  if (!filePath || !Number.isInteger(line) || line < 1) throw new Error('Choose a valid source finding first.');
+  if (/(call|voice|video)/i.test(filePath)) throw new Error('Calling, voice and video-call files are protected and cannot be changed by this Agent.');
+  const finding = state.lastSourceScan?.findings.find((item) => item.path === filePath && item.line === line);
+  if (!finding) throw new Error('This finding is not part of the latest source scan. Run a fresh scan first.');
+  const files = CODEBASE_INDEX.files as readonly EmbeddedSourceFile[];
+  const file = files.find((item) => item.path === filePath);
+  if (!file) throw new Error('The selected file is not present in the embedded source snapshot.');
+  if (file.content.includes('[REDACTED]')) throw new Error('This file contains redacted sensitive values and cannot be used for automatic patch generation.');
+  if (file.bytes > 55 * 1024) throw new Error('This file is too large for a safe single-file patch proposal.');
+  const apiKey = String(process.env.GROQ_API_KEY || '').trim();
+  if (!apiKey) throw new Error('Groq is not configured for source patch generation.');
+  const systemPrompt = [
+    'You are Agent New Code Fix, a conservative patch author for a private production repository.',
+    'Only inspect and propose a minimal correction for the single supplied file and exact finding.',
+    'Preserve every unrelated line, architecture, UI, data, routes, API contracts, authentication, permissions, messaging, notifications and business logic.',
+    'Never edit, propose changes to, or alter calling, voice or video-call functionality. If the issue cannot be safely fixed without touching protected functionality, return shouldFix=false.',
+    'Follow SSOT Chain, Cyborg Repo, NoDelete, no-regression and minimal-diff rules.',
+    'Do not invent requirements or dependencies. Do not add packages. Do not change environment variables, credentials, production data, database contents or deployment settings.',
+    'Return the complete updated file content, not a partial snippet. Keep the same language and file format. If the evidence is a false positive or the safe fix is unclear, return shouldFix=false and explain why.',
+    'Return only JSON matching the requested schema. Do not use Markdown fences.',
+  ].join(' ');
+  const userContent = JSON.stringify({
+    task: 'Assess and, only if justified, fix this source finding with the smallest possible change.',
+    finding,
+    targetFile: { path: file.path, content: file.content },
+    repositoryRules: 'NoDelete. No unrelated changes. No calling/voice/video-call edits. Source patch must be testable in a draft PR.',
+  });
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-120b',
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }],
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'agent_code_fix_patch',
+          strict: true,
+          schema: {
+            type: 'object',
+            properties: {
+              shouldFix: { type: 'boolean' },
+              summary: { type: 'string' },
+              confidence: { type: 'number' },
+              fixedContent: { type: 'string' },
+            },
+            required: ['shouldFix', 'summary', 'confidence', 'fixedContent'],
+            additionalProperties: false,
+          },
+        },
+      },
+      max_completion_tokens: 12000,
+      temperature: 0.1,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error('Groq patch generation HTTP ' + response.status + ': ' + String(data?.error?.message || 'Patch model request failed.').slice(0, 180));
+  const raw = data?.choices?.[0]?.message?.content;
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('Patch model returned an empty response.');
+  let parsed: any;
+  try { parsed = JSON.parse(raw); }
+  catch {
+    const first = raw.indexOf('{');
+    const last = raw.lastIndexOf('}');
+    if (first < 0 || last <= first) throw new Error('Patch model did not return valid JSON.');
+    parsed = JSON.parse(raw.slice(first, last + 1));
+  }
+  const summary = String(parsed?.summary || '').trim().slice(0, 700);
+  const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
+  const fixedContent = typeof parsed?.fixedContent === 'string' ? parsed.fixedContent : '';
+  const now = Date.now();
+  const id = randomBytes(12).toString('hex');
+  if (parsed?.shouldFix !== true || !fixedContent || fixedContent === file.content) {
+    const meta: PatchProposalMeta = {
+      id, path: filePath, line, summary: summary || 'AI review did not find a safe, justified code change.',
+      confidence, diffPreview: '', status: 'not-recommended', branch: null, pullRequestUrl: null,
+      pullRequestNumber: null, ciStatus: 'not-started', createdAt: now,
+    };
+    const next = { ...state, lastPatchProposal: meta, updatedAt: now, activity: {
+      active: false, line: 'PATCH REVIEW COMPLETE — NO SAFE CHANGE PROPOSED', status: 'complete' as const,
+      updatedAt: now, startedAt: state.activity.startedAt, finishedAt: now,
+    } };
+    await setJson(stateKey(userId), next);
+    return next;
+  }
+  if (Buffer.byteLength(fixedContent, 'utf8') > 55 * 1024) throw new Error('Generated patch exceeds the safe file-size limit.');
+  if (/\b(?:ghp|github_pat|gsk|sk_live|sk_test)_[A-Za-z0-9_]{12,}\b/.test(fixedContent) ||
+      /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/i.test(fixedContent)) {
+    throw new Error('Generated patch contains a credential-like value and was blocked.');
+  }
+  const meta: PatchProposalMeta = {
+    id, path: filePath, line, summary: summary || 'Minimal source correction proposed.',
+    confidence, diffPreview: createDiffPreview(file.content, fixedContent),
+    status: 'ready', branch: null, pullRequestUrl: null, pullRequestNumber: null,
+    ciStatus: 'not-started', createdAt: now,
+  };
+  const stored: StoredPatchProposal = { ...meta, fixedContent, originalSha256: file.sha256 };
+  await setJson(proposalKey(userId), stored);
+  const next: CodeFixState = { ...state, lastPatchProposal: meta, updatedAt: now, activity: {
+    active: false, line: 'PATCH PROPOSAL READY — OWNER APPROVAL REQUIRED', status: 'complete',
+    updatedAt: now, startedAt: state.activity.startedAt, finishedAt: now,
+  } };
+  await setJson(stateKey(userId), next);
+  return next;
+}
+
+async function refreshPatchCiStatus(userId: string, state: CodeFixState) {
+  const proposal = state.lastPatchProposal;
+  if (!proposal?.branch || proposal.status !== 'submitted' || !process.env.CODE_FIX_GITHUB_TOKEN) return state;
+  try {
+    const query = new URLSearchParams({ branch: proposal.branch, per_page: '5' });
+    const data = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/actions/runs?' + query.toString());
+    const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+    const run = runs.find((item: any) => String(item?.name || '').includes('Agent Code Fix Verification')) || runs[0];
+    if (!run) return state;
+    const ciStatus: PatchProposalMeta['ciStatus'] = run.status !== 'completed'
+      ? 'running'
+      : run.conclusion === 'success' ? 'success' : 'failure';
+    if (ciStatus === proposal.ciStatus) return state;
+    const nextMeta = { ...proposal, ciStatus };
+    const next = { ...state, lastPatchProposal: nextMeta, updatedAt: Date.now() };
+    const stored = await getJson<StoredPatchProposal>(proposalKey(userId));
+    if (stored) await setJson(proposalKey(userId), { ...stored, ...nextMeta });
+    await setJson(stateKey(userId), next);
+    return next;
+  } catch {
+    const nextMeta = { ...proposal, ciStatus: 'unknown' as const };
+    const next = { ...state, lastPatchProposal: nextMeta };
+    await setJson(stateKey(userId), next);
+    return next;
+  }
+}
+
+async function applyPatchProposal(userId: string, state: CodeFixState) {
+  const stored = await getJson<StoredPatchProposal>(proposalKey(userId));
+  if (!stored || stored.status !== 'ready') throw new Error('There is no approved-ready patch proposal. Generate a fresh proposal first.');
+  if (!process.env.CODE_FIX_GITHUB_TOKEN) throw new Error('GitHub write permission is not configured. Add CODE_FIX_GITHUB_TOKEN to Vercel Production and Preview; do not paste it into chat.');
+  if (/(call|voice|video)/i.test(stored.path)) throw new Error('Protected calling, voice and video-call files cannot be changed.');
+  const refData = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/git/ref/heads/' + GITHUB_BASE_BRANCH);
+  const baseSha = String(refData?.object?.sha || '');
+  if (!baseSha) throw new Error('Could not resolve the repository base branch.');
+  const branchName = 'agent/code-fix-' + Date.now() + '-' + randomBytes(3).toString('hex');
+  await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/git/refs', 'POST', { ref: 'refs/heads/' + branchName, sha: baseSha });
+  const encodedPath = stored.path.split('/').map((part) => encodeURIComponent(part)).join('/');
+  try {
+    const currentFile = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/contents/' + encodedPath + '?ref=' + encodeURIComponent(branchName));
+    if (currentFile?.encoding !== 'base64' || typeof currentFile?.content !== 'string') throw new Error('GitHub did not return the current file contents in base64.');
+    const currentContent = Buffer.from(currentFile.content.replace(/\s/g, ''), 'base64').toString('utf8');
+    const currentHash = createHash('sha256').update(currentContent).digest('hex');
+    if (currentHash !== stored.originalSha256) throw new Error('Source file changed after the scan. No patch was applied; run a fresh source scan.');
+    await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/contents/' + encodedPath, 'PUT', {
+      message: 'Agent Code Fix: ' + stored.summary.slice(0, 70),
+      content: Buffer.from(stored.fixedContent, 'utf8').toString('base64'),
+      sha: currentFile.sha,
+      branch: branchName,
+    });
+    const pull = await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/pulls', 'POST', {
+      title: '[Agent Code Fix] ' + stored.summary.slice(0, 180),
+      head: branchName,
+      base: GITHUB_BASE_BRANCH,
+      draft: true,
+      body: [
+        '## Agent-generated patch proposal', '',
+        stored.summary, '',
+        'Target file: ' + stored.path + ':' + stored.line,
+        'Confidence: ' + Math.round(stored.confidence * 100) + '%', '',
+        'This is a draft pull request. GitHub Actions will run the repository verification workflow. Review the diff and all checks before merging.', '',
+        'Safety: generated from the embedded source snapshot; calling, voice and video-call files are protected; no production deployment or auto-merge is performed.',
+      ].join('\n'),
+    });
+    const now = Date.now();
+    const meta: PatchProposalMeta = {
+      id: stored.id, path: stored.path, line: stored.line, summary: stored.summary,
+      confidence: stored.confidence, diffPreview: stored.diffPreview, status: 'submitted',
+      branch: branchName, pullRequestUrl: String(pull?.html_url || ''),
+      pullRequestNumber: Number(pull?.number || 0) || null, ciStatus: 'queued', createdAt: stored.createdAt,
+    };
+    await setJson(proposalKey(userId), { ...stored, ...meta });
+    const next: CodeFixState = { ...state, lastPatchProposal: meta, updatedAt: now, activity: {
+      active: false, line: 'DRAFT PULL REQUEST CREATED — CI VERIFICATION STARTED', status: 'complete',
+      updatedAt: now, startedAt: state.activity.startedAt, finishedAt: now,
+    } };
+    await setJson(stateKey(userId), next);
+    return next;
+  } catch (error) {
+    try { await githubApiRequest('/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/git/refs/heads/' + branchName, 'DELETE'); }
+    catch { /* leave an empty branch only if GitHub cleanup is unavailable */ }
+    throw error;
+  }
 }
 
 async function deliverToPersonalGuri(userId: string, report: string) {
