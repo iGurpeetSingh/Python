@@ -356,6 +356,7 @@ async function runSourceCodeScan(userId: string, previous: CodeFixState) {
     aiReview = 'No high-signal static findings were produced, so AI interpretation was not needed.';
   }
   const finishedAt = Date.now();
+  await redis(['DEL', proposalKey(userId)]);
   const report: SourceScanReport = {
     status: CODEBASE_INDEX.skippedFiles > 0 ? 'partial' : 'complete',
     scannedAt: finishedAt,
@@ -372,6 +373,7 @@ async function runSourceCodeScan(userId: string, previous: CodeFixState) {
   const next: CodeFixState = {
     ...working,
     lastSourceScan: report,
+    lastPatchProposal: null,
     updatedAt: finishedAt,
     activity: {
       active: false,
@@ -440,6 +442,7 @@ async function generatePatchProposal(userId: string, state: CodeFixState, pathVa
   if (file.bytes > 55 * 1024) throw new Error('This file is too large for a safe single-file patch proposal.');
   const apiKey = String(process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) throw new Error('Groq is not configured for source patch generation.');
+  await redis(['DEL', proposalKey(userId)]);
   const systemPrompt = [
     'You are Agent New Code Fix, a conservative patch author for a private production repository.',
     'Only inspect and propose a minimal correction for the single supplied file and exact finding.',
