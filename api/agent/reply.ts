@@ -8,7 +8,7 @@ import { executeGuriMemberCommand } from '../../server/lib/agent-tools.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from '../../server/lib/security.js';
 import { handleAgentCodeFix } from '../../server/lib/agent-code-fix.js';
 
-export const config = { maxDuration: 25 };
+export const config = { maxDuration: 60 };
 
 const AI_ID = 'nixora-ai-agent';
 
