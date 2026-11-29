@@ -6,7 +6,7 @@ import { sendPushToUser } from './push.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 import { CODEBASE_INDEX } from '../generated/codebase-index.js';
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 25 };
 
 const AI_ID = 'nixora-ai-agent';
 const STATE_PREFIX = 'nixora:agent-new-code-fix:';
@@ -106,6 +106,7 @@ function integrations() {
     codebaseSnapshotReady: CODEBASE_INDEX.fileCount > 0,
     codebaseFileCount: CODEBASE_INDEX.fileCount,
     codebaseTotalBytes: CODEBASE_INDEX.totalBytes,
+    githubActionsWorkflowInstalled: CODEBASE_INDEX.files.some((file) => file.path === '.github/workflows/agent-code-fix-verification.yml'),
     isolatedRunnerConnected: Boolean(process.env.CODE_FIX_SANDBOX_URL && process.env.CODE_FIX_SANDBOX_TOKEN),
     // Repository write + sandbox execution and verified patch workflow have not been implemented yet.
     autoFixReady: false,
