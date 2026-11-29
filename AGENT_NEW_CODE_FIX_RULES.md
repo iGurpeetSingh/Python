@@ -55,7 +55,26 @@ These rules are mandatory for every task performed by Agent New Code Fix and any
 - A healthy call or messaging service must not be reported as broken without direct evidence.
 - Preserve a concise audit trail of findings, approvals, changed files, commits, tests, and deployment state.
 
-## 8. Scope boundary for the current Agent New Code Fix implementation
-- The current implementation performs runtime/configuration checks and an AI summary only.
-- It does not yet clone/read repository source, run repository tests, generate patches, or apply fixes.
-- Until a repository reader and isolated test runner are implemented and authorized, remain diagnostic-only and never imply that automatic code fixing is active.
+## 8. Repository source access and privacy
+- The project source snapshot is generated during the build by `scripts/build-code-index.mjs` and embedded server-side for the owner-only Agent.
+- Never include `.env` files, credentials, private keys, dependency folders, build outputs, binaries, or oversized files in the snapshot.
+- Redact credential-like literals before embedding source. Never return raw source files or secret values to the browser or diagnostic report.
+- Always report files scanned, files skipped, bytes covered, and redactions. A partial snapshot must never be described as a complete repository scan.
+- Static risk indicators are candidates, not confirmed bugs. AI review must distinguish evidence-backed defects from false positives and must never invent test results.
+
+## 9. Patch and verification workflow
+- A patch proposal must target one file and one verified finding. Keep the diff minimal and preserve all unrelated lines.
+- Never generate or apply a patch to calling, voice, or video-call files. These modules are protected.
+- Show the proposed diff and summary to the owner before applying anything.
+- Applying an approved proposal creates a separate `agent/code-fix-*` branch and a draft pull request. Never commit an agent patch directly to the base branch.
+- GitHub Actions must run the repository build and available tests for the agent branch/pull request.
+- Never auto-merge, auto-promote, or deploy an agent-generated patch to Production. The owner reviews the PR and CI checks.
+- The GitHub write token is an application credential. Never request it in chat, print it in logs, expose it to the browser, or embed it in source code. Configure it only as a protected Vercel environment variable.
+- If the GitHub write token or required permissions are missing, keep patch application disabled and report the exact missing permission. Do not fake a connected state.
+
+## 10. Scope boundary for the current Agent New Code Fix implementation
+- Runtime/configuration diagnostics remain separate from repository source scanning.
+- A build-time source snapshot and read-only static scanner are implemented. The scanner reviews configured risk patterns; it is not a proof that the entire application is bug-free.
+- AI patch proposal generation is implemented for a selected source finding. Applying a proposal requires `CODE_FIX_GITHUB_TOKEN` with repository Contents write, Pull Requests write, and Actions read permissions.
+- The GitHub Actions verification workflow is installed for `feature/agent-new-code-fix` and `agent/**` branches. Its actual run status must be checked before claiming CI success.
+- Until the owner configures the write token and the end-to-end PR/CI path is verified, report patch application as BLOCKED and never imply that autonomous code repair is fully active.
