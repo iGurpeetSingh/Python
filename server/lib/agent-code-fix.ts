@@ -362,7 +362,7 @@ async function runSourceCodeScan(userId: string, previous: CodeFixState) {
     status: CODEBASE_INDEX.skippedFiles > 0 ? 'partial' : 'complete',
     scannedAt: finishedAt,
     filesScanned: files.length,
-    totalFiles: CODEBASE_INDEX.fileCount,
+    totalFiles: CODEBASE_INDEX.fileCount + CODEBASE_INDEX.skippedFiles,
     bytesScanned: CODEBASE_INDEX.totalBytes,
     skippedFiles: CODEBASE_INDEX.skippedFiles,
     redactedFiles: CODEBASE_INDEX.redactedValues,
