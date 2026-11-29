@@ -21,8 +21,10 @@ type Message = { id: string; sender: string; text: string; time: string; type: '
 type DirectoryMember = { id:string; uid:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added'; accountStatus:'active' | 'restricted' | 'suspended' | 'removed'; moderationReason:string; moderatedAt:number | null };
 type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number; active:number; restricted:number; suspended:number; removed:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
-type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean };
-type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
+type AgentSourceScanFinding = { path:string; line:number; severity:'critical'|'high'|'medium'|'low'; rule:string; evidence:string; reason:string };
+type AgentSourceScanReport = { status:'complete'|'partial'; scannedAt:number; filesScanned:number; totalFiles:number; bytesScanned:number; skippedFiles:number; redactedFiles:number; findings:AgentSourceScanFinding[]; aiReview:string; aiReviewStatus:'complete'|'unavailable'|'not-needed'; scope:string };
+type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean; lastSourceScan?:AgentSourceScanReport|null };
+type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 const AI_ID = 'nixora-ai-agent';
 
@@ -314,13 +316,13 @@ export default function App() {
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
   const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
-  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan') => {
+  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan' | 'source-scan') => {
     if (!user?.isOwner || agentCodeFixBusy) return;
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
     if (action !== 'disable') {
       const startedAt = Date.now();
-      setAgentCodeFixActivity({ active:true, line:'Starting diagnostic scan', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
+      setAgentCodeFixActivity({ active:true, line:action === 'source-scan' ? 'Starting read-only source scan' : 'Starting diagnostic scan', status:'running', updatedAt:startedAt, startedAt, finishedAt:null });
     }
     try {
       const result = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
@@ -329,7 +331,7 @@ export default function App() {
       setAgentCodeFixStatus(result.state);
       if (result.activity) setAgentCodeFixActivity(result.activity);
       setAgentCodeFixIntegrations(result.integrations);
-      if (result.busy) setNotice('Agent अभी पिछला diagnostic पूरा कर रहा है।');
+      if (result.busy) setNotice('Agent अभी पिछला scan पूरा कर रहा है।');
       if (action === 'enable') {
         const firstScan = await api<{ state:AgentCodeFixState; activity?:AgentCodeFixActivity; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
           method: 'POST', body: JSON.stringify({ action: 'scan' }),
@@ -345,7 +347,7 @@ export default function App() {
       }
     } catch (error) {
       const finishedAt = Date.now();
-      setAgentCodeFixActivity({ active:false, line:'DIAGNOSTIC ERROR — CHECK ERROR DETAILS', status:'error', updatedAt:finishedAt, startedAt:null, finishedAt });
+      setAgentCodeFixActivity({ active:false, line:action === 'source-scan' ? 'SOURCE SCAN ERROR — CHECK ERROR DETAILS' : 'DIAGNOSTIC ERROR — CHECK ERROR DETAILS', status:'error', updatedAt:finishedAt, startedAt:null, finishedAt });
       setAgentCodeFixError(error instanceof Error ? error.message : 'Agent action पूरा नहीं हो पाया।');
     } finally {
       setAgentCodeFixBusy('');
@@ -1674,7 +1676,7 @@ export default function App() {
               <div>
                 <span className="nx-codefix-eyebrow">NIXORA DEVELOPER AGENT</span>
                 <h1><Code2 size={27}/> Agent New Code Fix</h1>
-                <p>Runtime diagnostics और AI health review. यह Personal Guri से अलग Owner-only Agent है।</p>
+                <p>Project source inspection, runtime diagnostics और evidence-based code review. यह Personal Guri से अलग Owner-only Agent है।</p>
               </div>
               <span className={'nx-codefix-state-pill ' + (agentCodeFixStatus?.enabled ? 'is-enabled' : 'is-disabled')}>
                 <i/> {agentCodeFixStatus?.enabled ? 'MONITORING ON' : 'MONITORING OFF'}
@@ -1694,7 +1696,7 @@ export default function App() {
             <div className="nx-codefix-control-copy">
               <span className="nx-codefix-section-label">SYSTEM CONTROL</span>
               <h2>{agentCodeFixStatus?.enabled ? 'Monitoring is active' : 'Monitoring is paused'}</h2>
-              <p>ON करने पर Nixora खुला रहने तक हर 60 सेकंड में runtime configuration check होगा। Problem status बदलेगा तो report Personal Guri Chat में भेजी जाएगी।</p>
+              <p>Monitoring ON होने पर browser session खुला रहने तक हर 60 सेकंड में runtime checks चलते हैं। पूरे project का read-only source scan अलग से चलाया जा सकता है। Reports Personal Guri Chat में भेजी जाती हैं।</p>
             </div>
             <button
               type="button"
@@ -1723,7 +1725,8 @@ export default function App() {
                 ['Groq diagnostic fallback', agentCodeFixIntegrations?.groqAiConfigured],
                 ['Personal Guri / Ably', agentCodeFixIntegrations?.personalGuriConfigured],
                 ['Redis storage', agentCodeFixIntegrations?.storageConfigured],
-                ['GitHub repository write', agentCodeFixIntegrations?.codeRepositoryConnected],
+                ['Project source snapshot', agentCodeFixIntegrations?.codebaseSnapshotReady],
+                ['GitHub write access', agentCodeFixIntegrations?.codeRepositoryConnected],
                 ['Isolated build runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
               ].map(([label, ok]) => (
                 <div className="nx-codefix-integration" key={String(label)}>
@@ -1734,14 +1737,25 @@ export default function App() {
               ))}
             </div>
             <div className="nx-codefix-card">
-              <span className="nx-codefix-section-label">AUTOMATIC CODE REPAIR</span>
+              <span className="nx-codefix-section-label">PROJECT SOURCE ACCESS</span>
               <h3>Code Fix Engine</h3>
-              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>Not enabled yet</b></div>
-              <p>अभी Agent runtime configuration और storage health जाँच सकता है। Source code पढ़ने/लिखने, isolated build चलाने और verified patch बनाने के लिए GitHub App access तथा secure Sandbox runner जोड़ना बाकी है।</p>
-              <div className="nx-codefix-footnote"><ShieldCheck size={15}/> कोई source file अपने-आप edit या Production में deploy नहीं होगी।</div>
+              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>{agentCodeFixStatus?.lastSourceScan ? 'Read-only source scan available' : 'Source scan ready'}</b></div>
+              <p>Build के समय repository की eligible source/config files का private snapshot Agent के server bundle में embed होता है। Agent पूरा indexed snapshot पढ़कर static risk patterns जाँच सकता है। Credentials, .env files, dependencies और build outputs snapshot से बाहर रहते हैं।</p>
+              <button type="button" className="nx-codefix-refresh" onClick={() => void performAgentCodeFixAction('source-scan')} disabled={Boolean(agentCodeFixBusy) || !agentCodeFixIntegrations?.codebaseSnapshotReady}>
+                {agentCodeFixBusy === 'source-scan' ? <RefreshCw size={15} className="nx-codefix-spinning"/> : <Code2 size={15}/>} Run Full Source Scan
+              </button>
+              {agentCodeFixStatus?.lastSourceScan && <p className="nx-codefix-footnote"><ShieldCheck size={15}/> {agentCodeFixStatus.lastSourceScan.filesScanned}/{agentCodeFixStatus.lastSourceScan.totalFiles} files scanned · {agentCodeFixStatus.lastSourceScan.findings.length} review candidates · {agentCodeFixStatus.lastSourceScan.status === 'complete' ? 'Complete snapshot' : 'Partial snapshot'}</p>}
+              <p>Source writing and verified auto-fix are still locked until a secure repository write path and isolated test runner are implemented. This scan is read-only; no source files are changed.</p>
             </div>
           </section>
 
+          {agentCodeFixStatus?.lastSourceScan && <section className="nx-codefix-card nx-codefix-report-card">
+            <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">REPOSITORY SOURCE REVIEW</span><h3>Latest source scan</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus.lastSourceScan.status === 'complete' ? 'Snapshot complete' : 'Partial snapshot'}</span></div>
+            <p className="nx-codefix-analysis">{agentCodeFixStatus.lastSourceScan.aiReview}</p>
+            <p className="nx-codefix-footnote">{agentCodeFixStatus.lastSourceScan.filesScanned} files · {(agentCodeFixStatus.lastSourceScan.bytesScanned / 1024).toFixed(1)} KB · {agentCodeFixStatus.lastSourceScan.skippedFiles} skipped · {agentCodeFixStatus.lastSourceScan.redactedFiles} redacted</p>
+            {agentCodeFixStatus.lastSourceScan.findings.length ? <div className="nx-codefix-report">{agentCodeFixStatus.lastSourceScan.findings.slice(0, 30).map((finding, index) => <div key={finding.path + ':' + finding.line + ':' + finding.rule} className="nx-codefix-integration"><span className={finding.severity === 'critical' || finding.severity === 'high' ? 'is-missing' : 'is-ok'}><AlertTriangle size={15}/></span><b>{finding.severity.toUpperCase()} · {finding.path}:{finding.line}</b><small>{finding.rule} — {finding.evidence}</small></div>)}</div> : <div className="nx-codefix-empty"><ShieldCheck size={23}/><b>No high-signal patterns found</b><span>यह configured static rules का result है, bug-free होने की guarantee नहीं।</span></div>}
+            <p className="nx-codefix-footnote">{agentCodeFixStatus.lastSourceScan.scope}</p>
+          </section>}
           <section className="nx-codefix-card nx-codefix-report-card">
             <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">PERSONAL GURI DELIVERY</span><h3>Latest diagnostic report</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus?.reportDelivered ? 'Sent to Guri' : 'Waiting for report'}</span></div>
             {agentCodeFixStatus?.lastAnalysis && <p className="nx-codefix-analysis">{agentCodeFixStatus.lastAnalysis}</p>}
