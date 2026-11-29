@@ -106,49 +106,61 @@ function buildReport(checks: DiagnosticCheck[], analysis: string, enabled: boole
   return lines.join('\n');
 }
 
-async function reviewWithWorkersAI(checks: DiagnosticCheck[]) {
+async function reviewWithConfiguredAI(checks: DiagnosticCheck[]) {
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const token = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
-  if (!accountId || !token) throw new Error('Cloudflare Workers AI credentials are missing in this deployment environment.');
+  const cloudflareToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+  const useCloudflare = Boolean(accountId && cloudflareToken);
+  if (!useCloudflare && !groqKey) {
+    throw new Error('No diagnostic AI provider is configured. Configure Cloudflare Workers AI or GROQ_API_KEY.');
+  }
 
-  const response = await fetch(
-    'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(accountId) + '/ai/run/' + MODEL,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'You are Agent New Code Fix, Nixora’s diagnostic reviewer.',
-              'Review only the supplied runtime configuration and connectivity checks.',
-              'Do not claim to have read source code, inspected browser errors, fixed bugs, edited files, run tests, or deployed code.',
-              'Clearly distinguish healthy checks from missing integrations. Give concise next steps in Hinglish.',
-              'Do not ask for or reveal credentials. Do not invent missing data.',
-            ].join(' '),
-          },
-          { role: 'user', content: 'Review these Nixora checks and give a concise diagnostic summary:\n' + JSON.stringify(checks) },
-        ],
-        max_tokens: 260,
-        temperature: 0.2,
-      }),
-      signal: AbortSignal.timeout(18000),
+  const systemPrompt = [
+    'You are Agent New Code Fix, Nixora’s diagnostic reviewer.',
+    'Follow AGENT_NEW_CODE_FIX_RULES.md: preserve existing working features, never make assumptions, never change calling or unrelated modules, and report evidence rather than guesses.',
+    'Review only the supplied runtime configuration and connectivity checks.',
+    'This diagnostic agent is read-only. Do not claim to have read source code, inspected browser errors, fixed bugs, edited files, run tests, or deployed code.',
+    'Clearly distinguish healthy checks from missing integrations. Give concise next steps in Hinglish.',
+    'Do not ask for or reveal credentials. Do not invent missing data.',
+  ].join(' ');
+
+  const endpoint = useCloudflare
+    ? 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(accountId) + '/ai/run/' + MODEL
+    : 'https://api.groq.com/openai/v1/chat/completions';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + (useCloudflare ? cloudflareToken : groqKey),
+      'Content-Type': 'application/json',
     },
-  );
+    body: JSON.stringify(useCloudflare ? {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: 'Review these Nixora checks and give a concise diagnostic summary:\\n' + JSON.stringify(checks) },
+      ],
+      max_tokens: 260,
+      temperature: 0.2,
+    } : {
+      model: 'openai/gpt-oss-120b',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: 'Review these Nixora checks and give a concise diagnostic summary:\\n' + JSON.stringify(checks) },
+      ],
+      max_completion_tokens: 260,
+      temperature: 0.2,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
 
   const data = await response.json() as any;
-  if (!response.ok || data?.success === false) {
-    const detail = String(data?.errors?.[0]?.message || data?.error?.message || 'Workers AI request failed.').slice(0, 220);
-    throw new Error('Cloudflare Workers AI HTTP ' + response.status + ': ' + detail);
+  if (!response.ok || (useCloudflare && data?.success === false)) {
+    const detail = String(data?.errors?.[0]?.message || data?.error?.message || 'Diagnostic AI request failed.').slice(0, 220);
+    throw new Error((useCloudflare ? 'Cloudflare Workers AI' : 'Groq diagnostic AI') + ' HTTP ' + response.status + ': ' + detail);
   }
-  const answer = data?.result?.response
-    || data?.result?.choices?.[0]?.message?.content
-    || data?.result?.output_text;
-  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Workers AI returned an empty diagnostic response.');
+  const answer = useCloudflare
+    ? data?.result?.response || data?.result?.choices?.[0]?.message?.content || data?.result?.output_text
+    : data?.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Diagnostic AI returned an empty response.');
   return answer.trim().slice(0, 1800);
 }
 
@@ -224,7 +236,7 @@ async function runDiagnostic(userId: string, previous: CodeFixState, silent: boo
   let aiError = '';
   await progress('Requesting Cloudflare Workers AI diagnostic review');
   try {
-    analysis = await reviewWithWorkersAI(checks);
+    analysis = await reviewWithConfiguredAI(checks);
   } catch (error) {
     aiError = error instanceof Error ? error.message.slice(0, 220) : 'Workers AI diagnostic failed';
   }
