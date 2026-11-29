@@ -1741,7 +1741,7 @@ export default function App() {
             <div className="nx-codefix-card">
               <span className="nx-codefix-section-label">PROJECT SOURCE ACCESS</span>
               <h3>Code Fix Engine</h3>
-              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>{agentCodeFixStatus?.lastSourceScan ? 'Read-only source scan available' : 'Source scan ready'}</b></div>
+              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>{agentCodeFixIntegrations?.autoFixReady ? 'Patch + draft PR workflow ready' : agentCodeFixStatus?.lastSourceScan ? 'Read-only source scan available' : 'Source scan ready'}</b></div>
               <p>Build के समय repository की eligible source/config files का private snapshot Agent के server bundle में embed होता है। Agent पूरा indexed snapshot पढ़कर static risk patterns जाँच सकता है। Credentials, .env files, dependencies और build outputs snapshot से बाहर रहते हैं।</p>
               <button type="button" className="nx-codefix-refresh" onClick={() => void performAgentCodeFixAction('source-scan')} disabled={Boolean(agentCodeFixBusy) || !agentCodeFixIntegrations?.codebaseSnapshotReady}>
                 {agentCodeFixBusy === 'source-scan' ? <RefreshCw size={15} className="nx-codefix-spinning"/> : <Code2 size={15}/>} Run Full Source Scan
