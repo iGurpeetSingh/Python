@@ -25,7 +25,7 @@ type AgentSourceScanFinding = { path:string; line:number; severity:'critical'|'h
 type AgentSourceScanReport = { status:'complete'|'partial'; scannedAt:number; filesScanned:number; totalFiles:number; bytesScanned:number; skippedFiles:number; redactedFiles:number; findings:AgentSourceScanFinding[]; aiReview:string; aiReviewStatus:'complete'|'unavailable'|'not-needed'; scope:string };
 type AgentPatchProposal = { id:string; path:string; line:number; summary:string; confidence:number; diffPreview:string; status:'ready'|'not-recommended'|'submitted'|'error'; branch:string|null; pullRequestUrl:string|null; pullRequestNumber:number|null; ciStatus:'not-started'|'queued'|'running'|'success'|'failure'|'unknown'; createdAt:number };
 type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean; lastSourceScan?:AgentSourceScanReport|null; lastPatchProposal?:AgentPatchProposal|null };
-type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; githubActionsWorkflowInstalled:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
+type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; githubActionsWorkflowInstalled:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 const AI_ID = 'nixora-ai-agent';
 
@@ -1729,7 +1729,7 @@ export default function App() {
                 ['Project source snapshot', agentCodeFixIntegrations?.codebaseSnapshotReady],
                 ['GitHub Actions verification workflow', agentCodeFixIntegrations?.githubActionsWorkflowInstalled],
                 ['GitHub write access', agentCodeFixIntegrations?.codeRepositoryConnected],
-                ['Agent-connected sandbox runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
+                ['GitHub Actions CI verification (not a sandbox runner)', agentCodeFixIntegrations?.githubActionsWorkflowInstalled],
               ].map(([label, ok]) => (
                 <div className="nx-codefix-integration" key={String(label)}>
                   <span className={ok ? 'is-ok' : 'is-missing'}>{ok ? <ShieldCheck size={16}/> : <AlertTriangle size={16}/>}</span>
