@@ -4,8 +4,9 @@ import { getJson, redis, setJson } from './store.js';
 import { isNixoraOwner } from './owner.js';
 import { sendPushToUser } from './push.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
+import { CODEBASE_INDEX } from '../generated/codebase-index.js';
 
-export const config = { maxDuration: 25 };
+export const config = { maxDuration: 60 };
 
 const AI_ID = 'nixora-ai-agent';
 const STATE_PREFIX = 'nixora:agent-new-code-fix:';
@@ -27,6 +28,29 @@ type DiagnosticActivity = {
   finishedAt: number | null;
 };
 
+type SourceScanFinding = {
+  path: string;
+  line: number;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  rule: string;
+  evidence: string;
+  reason: string;
+};
+
+type SourceScanReport = {
+  status: 'complete' | 'partial';
+  scannedAt: number;
+  filesScanned: number;
+  totalFiles: number;
+  bytesScanned: number;
+  skippedFiles: number;
+  redactedFiles: number;
+  findings: SourceScanFinding[];
+  aiReview: string;
+  aiReviewStatus: 'complete' | 'unavailable' | 'not-needed';
+  scope: string;
+};
+
 type CodeFixState = {
   enabled: boolean;
   updatedAt: number;
@@ -37,6 +61,7 @@ type CodeFixState = {
   lastChecks: DiagnosticCheck[];
   lastHealthDigest: string;
   reportDelivered: boolean;
+  lastSourceScan: SourceScanReport | null;
   activity: DiagnosticActivity;
 };
 
@@ -66,6 +91,7 @@ function defaultState(): CodeFixState {
     lastChecks: [],
     lastHealthDigest: '',
     reportDelivered: false,
+    lastSourceScan: null,
     activity: idleActivity(),
   };
 }
@@ -77,6 +103,9 @@ function integrations() {
     personalGuriConfigured: Boolean(process.env.ABLY_API_KEY && process.env.GROQ_API_KEY),
     storageConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
     codeRepositoryConnected: Boolean(process.env.CODE_FIX_GITHUB_TOKEN),
+    codebaseSnapshotReady: CODEBASE_INDEX.fileCount > 0,
+    codebaseFileCount: CODEBASE_INDEX.fileCount,
+    codebaseTotalBytes: CODEBASE_INDEX.totalBytes,
     isolatedRunnerConnected: Boolean(process.env.CODE_FIX_SANDBOX_URL && process.env.CODE_FIX_SANDBOX_TOKEN),
     // Repository write + sandbox execution and verified patch workflow have not been implemented yet.
     autoFixReady: false,
@@ -167,6 +196,164 @@ async function reviewWithConfiguredAI(checks: DiagnosticCheck[]) {
     : data?.choices?.[0]?.message?.content;
   if (typeof answer !== 'string' || !answer.trim()) throw new Error('Diagnostic AI returned an empty response.');
   return answer.trim().slice(0, 1800);
+}
+
+type EmbeddedSourceFile = { path: string; content: string; bytes: number; lineCount: number; sha256: string };
+
+function inspectEmbeddedSource(files: EmbeddedSourceFile[]): SourceScanFinding[] {
+  const findings: SourceScanFinding[] = [];
+  const seen = new Set<string>();
+  const rules: Array<{ id: string; severity: SourceScanFinding['severity']; pattern: RegExp; reason: string }> = [
+    { id: 'dynamic-eval', severity: 'critical', pattern: /\\beval\\s*\\(/, reason: 'Dynamic eval can execute untrusted input and bypass normal code boundaries.' },
+    { id: 'dynamic-function', severity: 'high', pattern: /\\bnew\\s+Function\\s*\\(/, reason: 'Dynamic Function construction can execute generated strings and needs security review.' },
+    { id: 'unsafe-html', severity: 'medium', pattern: /dangerouslySetInnerHTML|\\.innerHTML\\s*=/, reason: 'Direct HTML injection requires proof that the value is safely sanitized.' },
+    { id: 'typescript-check-disabled', severity: 'medium', pattern: /@ts-nocheck|@ts-ignore/, reason: 'TypeScript checking is suppressed at this location; verify that the suppression is narrow and justified.' },
+    { id: 'debugger-statement', severity: 'low', pattern: /\\bdebugger\\s*;?/, reason: 'A debugger statement appears in shipped source and may interrupt developer tools.' },
+  ];
+  for (const file of files) {
+    const extension = file.path.split('.').pop()?.toLowerCase() || '';
+    if (!['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'kt', 'kts', 'py'].includes(extension)) continue;
+    const lines = file.content.split(/\\r?\\n/);
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      for (const rule of rules) {
+        if (!rule.pattern.test(line)) continue;
+        const key = file.path + ':' + (index + 1) + ':' + rule.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        findings.push({
+          path: file.path,
+          line: index + 1,
+          severity: rule.severity,
+          rule: rule.id,
+          evidence: line.trim().slice(0, 220),
+          reason: rule.reason,
+        });
+        if (findings.length >= 150) return findings;
+      }
+    }
+  }
+  return findings;
+}
+
+async function reviewSourceSignals(findings: SourceScanFinding[], metadata: { fileCount: number; totalBytes: number; skippedFiles: number }) {
+  if (!findings.length) {
+    return { review: 'Full embedded source snapshot was scanned by the deterministic rules. No configured high-signal code-risk patterns were found. This does not prove the application is bug-free.', status: 'not-needed' as const };
+  }
+  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const cloudflareToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+  const useCloudflare = Boolean(accountId && cloudflareToken);
+  if (!useCloudflare && !groqKey) {
+    return { review: 'Source rules completed, but AI interpretation is unavailable because no diagnostic AI provider is configured.', status: 'unavailable' as const };
+  }
+  const systemPrompt = [
+    'You are Agent New Code Fix, a cautious source-code reviewer.',
+    'Review only the exact static-analysis evidence supplied by the repository scanner.',
+    'Treat every finding as a candidate, not a confirmed bug. Distinguish exploitable defects from safe patterns and false positives.',
+    'Never invent surrounding code, line numbers, user impact, or runtime behavior. Do not claim to have run tests.',
+    'Preserve all existing functionality, routes, authentication, messaging, notifications and calling. Never recommend changing calling/voice/video-call code unless the supplied evidence proves a direct issue and the owner separately authorizes it.',
+    'Follow SSOT Chain, Cyborg Repo, NoDelete and minimal-change rules. No source edits are permitted during this read-only scan.',
+    'Return concise Hinglish review: confirmed risks, false positives, what evidence is still needed, and the safest next step.',
+  ].join(' ');
+  const userContent = JSON.stringify({ snapshot: metadata, candidateFindings: findings.slice(0, 40) });
+  const endpoint = useCloudflare
+    ? 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(accountId) + '/ai/run/' + MODEL
+    : 'https://api.groq.com/openai/v1/chat/completions';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + (useCloudflare ? cloudflareToken : groqKey),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(useCloudflare ? {
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }],
+      max_tokens: 900,
+      temperature: 0.1,
+    } : {
+      model: 'openai/gpt-oss-120b',
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }],
+      max_completion_tokens: 900,
+      temperature: 0.1,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+  const data = await response.json() as any;
+  if (!response.ok || (useCloudflare && data?.success === false)) {
+    const detail = String(data?.errors?.[0]?.message || data?.error?.message || 'AI source review failed.').slice(0, 180);
+    throw new Error('Source review AI HTTP ' + response.status + ': ' + detail);
+  }
+  const answer = useCloudflare
+    ? data?.result?.response || data?.result?.choices?.[0]?.message?.content || data?.result?.output_text
+    : data?.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Source review AI returned an empty response.');
+  return { review: answer.trim().slice(0, 2600), status: 'complete' as const };
+}
+
+async function runSourceCodeScan(userId: string, previous: CodeFixState) {
+  const startedAt = Date.now();
+  let working = await persistActivity(userId, previous, {
+    active: true, line: 'Loading embedded project source snapshot', status: 'running',
+    updatedAt: startedAt, startedAt, finishedAt: null,
+  });
+  const files = CODEBASE_INDEX.files as readonly EmbeddedSourceFile[];
+  if (!files.length) throw new Error('Project source snapshot is empty. Run a fresh build so the prebuild source-index generator can package repository files.');
+  working = await persistActivity(userId, working, {
+    active: true, line: 'Scanning all indexed source files for code-risk patterns', status: 'running',
+    updatedAt: Date.now(), startedAt, finishedAt: null,
+  });
+  const findings = inspectEmbeddedSource(files as EmbeddedSourceFile[]);
+  let aiReview = '';
+  let aiReviewStatus: SourceScanReport['aiReviewStatus'] = 'not-needed';
+  if (findings.length) {
+    working = await persistActivity(userId, working, {
+      active: true, line: 'Reviewing evidence-backed source findings with configured AI', status: 'running',
+      updatedAt: Date.now(), startedAt, finishedAt: null,
+    });
+    try {
+      const review = await reviewSourceSignals(findings, {
+        fileCount: CODEBASE_INDEX.fileCount,
+        totalBytes: CODEBASE_INDEX.totalBytes,
+        skippedFiles: CODEBASE_INDEX.skippedFiles,
+      });
+      aiReview = review.review;
+      aiReviewStatus = review.status;
+    } catch (error) {
+      aiReview = error instanceof Error ? error.message.slice(0, 220) : 'AI source review unavailable.';
+      aiReviewStatus = 'unavailable';
+    }
+  } else {
+    aiReview = 'No high-signal static findings were produced, so AI interpretation was not needed.';
+  }
+  const finishedAt = Date.now();
+  const report: SourceScanReport = {
+    status: CODEBASE_INDEX.skippedFiles > 0 ? 'partial' : 'complete',
+    scannedAt: finishedAt,
+    filesScanned: files.length,
+    totalFiles: CODEBASE_INDEX.fileCount,
+    bytesScanned: CODEBASE_INDEX.totalBytes,
+    skippedFiles: CODEBASE_INDEX.skippedFiles,
+    redactedFiles: CODEBASE_INDEX.redactedValues,
+    findings,
+    aiReview,
+    aiReviewStatus,
+    scope: 'Read-only scan of the build-time embedded repository snapshot. Eligible text/source files are included; environment files, credentials, dependency folders, build outputs, binaries and oversized files are excluded. Static rules cover dynamic execution, direct HTML injection, TypeScript suppression and debugger statements. This is not a full semantic proof or an automated test run.',
+  };
+  const next: CodeFixState = {
+    ...working,
+    lastSourceScan: report,
+    updatedAt: finishedAt,
+    activity: {
+      active: false,
+      line: findings.length ? 'SOURCE SCAN COMPLETE — REVIEW FINDINGS' : 'SOURCE SCAN COMPLETE — NO HIGH-SIGNAL PATTERNS',
+      status: 'complete',
+      updatedAt: finishedAt,
+      startedAt,
+      finishedAt,
+    },
+  };
+  await setJson(stateKey(userId), next);
+  return next;
 }
 
 async function deliverToPersonalGuri(userId: string, report: string) {
@@ -332,7 +519,23 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
       res.setHeader('Cache-Control', 'no-store, private');
       return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
     }
-    if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable or scan.' });
+    if (action === 'source-scan') {
+      const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
+      if (lock !== 'OK') return res.status(202).json({ state, activity: state.activity, integrations: integrations(), busy: true });
+      try {
+        const startedAt = Date.now();
+        const scanState = await persistActivity(owner.id, state, {
+          active: true, line: 'Starting read-only source-code scan', status: 'running',
+          updatedAt: startedAt, startedAt, finishedAt: null,
+        });
+        const next = await runSourceCodeScan(owner.id, scanState);
+        res.setHeader('Cache-Control', 'no-store, private');
+        return res.status(200).json({ state: next, activity: next.activity, integrations: integrations() });
+      } finally {
+        try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
+      }
+    }
+    if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable, scan or source-scan.' });
 
     const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
     if (lock !== 'OK') return res.status(202).json({ state, activity: state.activity, integrations: integrations(), skippedReport: true, busy: true });
