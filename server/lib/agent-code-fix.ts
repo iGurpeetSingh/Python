@@ -126,7 +126,6 @@ function defaultState(): CodeFixState {
 function integrations() {
   const githubActionsWorkflowInstalled = CODEBASE_INDEX.files.some((file) => file.path === '.github/workflows/agent-code-fix-verification.yml');
   const codeRepositoryConnected = Boolean(process.env.CODE_FIX_GITHUB_TOKEN);
-  const isolatedRunnerConnected = codeRepositoryConnected && githubActionsWorkflowInstalled;
   return {
     cloudflareAiConfigured: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN),
     groqAiConfigured: Boolean(process.env.GROQ_API_KEY),
@@ -137,8 +136,7 @@ function integrations() {
     codebaseFileCount: CODEBASE_INDEX.fileCount,
     codebaseTotalBytes: CODEBASE_INDEX.totalBytes,
     githubActionsWorkflowInstalled,
-    isolatedRunnerConnected,
-    autoFixReady: Boolean(process.env.GROQ_API_KEY && isolatedRunnerConnected),
+    autoFixReady: Boolean(process.env.GROQ_API_KEY && codeRepositoryConnected && githubActionsWorkflowInstalled),
     monitoringMode: 'browser-session',
     scanIntervalSeconds: 60,
   };
