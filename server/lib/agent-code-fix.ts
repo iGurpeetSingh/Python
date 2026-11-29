@@ -204,16 +204,16 @@ function inspectEmbeddedSource(files: EmbeddedSourceFile[]): SourceScanFinding[]
   const findings: SourceScanFinding[] = [];
   const seen = new Set<string>();
   const rules: Array<{ id: string; severity: SourceScanFinding['severity']; pattern: RegExp; reason: string }> = [
-    { id: 'dynamic-eval', severity: 'critical', pattern: /\\beval\\s*\\(/, reason: 'Dynamic eval can execute untrusted input and bypass normal code boundaries.' },
-    { id: 'dynamic-function', severity: 'high', pattern: /\\bnew\\s+Function\\s*\\(/, reason: 'Dynamic Function construction can execute generated strings and needs security review.' },
-    { id: 'unsafe-html', severity: 'medium', pattern: /dangerouslySetInnerHTML|\\.innerHTML\\s*=/, reason: 'Direct HTML injection requires proof that the value is safely sanitized.' },
+    { id: 'dynamic-eval', severity: 'critical', pattern: /\beval\s*\(/, reason: 'Dynamic eval can execute untrusted input and bypass normal code boundaries.' },
+    { id: 'dynamic-function', severity: 'high', pattern: /\bnew\s+Function\s*\(/, reason: 'Dynamic Function construction can execute generated strings and needs security review.' },
+    { id: 'unsafe-html', severity: 'medium', pattern: /dangerouslySetInnerHTML|\.innerHTML\s*=/, reason: 'Direct HTML injection requires proof that the value is safely sanitized.' },
     { id: 'typescript-check-disabled', severity: 'medium', pattern: /@ts-nocheck|@ts-ignore/, reason: 'TypeScript checking is suppressed at this location; verify that the suppression is narrow and justified.' },
-    { id: 'debugger-statement', severity: 'low', pattern: /\\bdebugger\\s*;?/, reason: 'A debugger statement appears in shipped source and may interrupt developer tools.' },
+    { id: 'debugger-statement', severity: 'low', pattern: /\bdebugger\s*;?/, reason: 'A debugger statement appears in shipped source and may interrupt developer tools.' },
   ];
   for (const file of files) {
     const extension = file.path.split('.').pop()?.toLowerCase() || '';
     if (!['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'kt', 'kts', 'py'].includes(extension)) continue;
-    const lines = file.content.split(/\\r?\\n/);
+    const lines = file.content.split(/\r?\n/);
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
       for (const rule of rules) {
