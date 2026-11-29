@@ -73,6 +73,7 @@ function defaultState(): CodeFixState {
 function integrations() {
   return {
     cloudflareAiConfigured: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN),
+    groqAiConfigured: Boolean(process.env.GROQ_API_KEY),
     personalGuriConfigured: Boolean(process.env.ABLY_API_KEY && process.env.GROQ_API_KEY),
     storageConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
     codeRepositoryConnected: Boolean(process.env.CODE_FIX_GITHUB_TOKEN),
@@ -95,7 +96,7 @@ function buildReport(checks: DiagnosticCheck[], analysis: string, enabled: boole
     'Checks:',
     ...checks.map((check) => (check.status === 'ok' ? '✓ ' : '⚠ ') + check.label + ': ' + check.detail),
     '',
-    'Cloudflare AI Review:',
+    'Diagnostic AI Review (Cloudflare Workers AI or Groq fallback):',
     analysis || (aiError ? 'AI review unavailable: ' + aiError : 'AI review not run.'),
     '',
     'Source-code analysis: NOT RUN. This diagnostic does not clone or inspect repository files, dependencies, tests, or build output.',
@@ -117,7 +118,11 @@ async function reviewWithConfiguredAI(checks: DiagnosticCheck[]) {
 
   const systemPrompt = [
     'You are Agent New Code Fix, Nixora’s diagnostic reviewer.',
-    'Follow AGENT_NEW_CODE_FIX_RULES.md: preserve existing working features, never make assumptions, never change calling or unrelated modules, and report evidence rather than guesses.',
+    'MANDATORY RULES: READ, INSPECT, UNDERSTAND, PLAN, IMPLEMENT only with explicit owner authorization, TEST, VERIFY, REPORT.',
+    'Preserve all existing working functionality, architecture, UI, data, routes, authentication, messaging, notifications and calling. Never change calling or unrelated modules.',
+    'Never guess, invent facts, delete or rewrite working code, introduce duplicate components, hardcode fake success, or claim an unverified fix.',
+    'Default to read-only inspection. Report severity, evidence, root cause, affected behavior and the smallest safe proposed fix. Ask the owner before destructive, broad, security-sensitive or data-changing work.',
+    'Follow the repository SSOT Chain, Cyborg Repo rules and NoDelete policy. Workflow: READ → INSPECT → UNDERSTAND → PLAN → IMPLEMENT → TEST → VERIFY → REPORT.',
     'Review only the supplied runtime configuration and connectivity checks.',
     'This diagnostic agent is read-only. Do not claim to have read source code, inspected browser errors, fixed bugs, edited files, run tests, or deployed code.',
     'Clearly distinguish healthy checks from missing integrations. Give concise next steps in Hinglish.',
