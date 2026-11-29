@@ -7,7 +7,7 @@ import { sendPushToUser } from './push.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 import { CODEBASE_INDEX } from '../generated/codebase-index.js';
 
-export const config = { maxDuration: 25 };
+export const config = { maxDuration: 60 };
 
 const AI_ID = 'nixora-ai-agent';
 const STATE_PREFIX = 'nixora:agent-new-code-fix:';
