@@ -24,7 +24,7 @@ type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missi
 type AgentSourceScanFinding = { path:string; line:number; severity:'critical'|'high'|'medium'|'low'; rule:string; evidence:string; reason:string };
 type AgentSourceScanReport = { status:'complete'|'partial'; scannedAt:number; filesScanned:number; totalFiles:number; bytesScanned:number; skippedFiles:number; redactedFiles:number; findings:AgentSourceScanFinding[]; aiReview:string; aiReviewStatus:'complete'|'unavailable'|'not-needed'; scope:string };
 type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean; lastSourceScan?:AgentSourceScanReport|null };
-type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
+type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; groqAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; codebaseSnapshotReady:boolean; codebaseFileCount:number; codebaseTotalBytes:number; githubActionsWorkflowInstalled:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 type AgentCodeFixActivity = { active:boolean; line:string; status:'idle'|'running'|'complete'|'error'; updatedAt:number; startedAt:number|null; finishedAt:number|null };
 const AI_ID = 'nixora-ai-agent';
 
@@ -1726,8 +1726,9 @@ export default function App() {
                 ['Personal Guri / Ably', agentCodeFixIntegrations?.personalGuriConfigured],
                 ['Redis storage', agentCodeFixIntegrations?.storageConfigured],
                 ['Project source snapshot', agentCodeFixIntegrations?.codebaseSnapshotReady],
+                ['GitHub Actions verification workflow', agentCodeFixIntegrations?.githubActionsWorkflowInstalled],
                 ['GitHub write access', agentCodeFixIntegrations?.codeRepositoryConnected],
-                ['Isolated build runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
+                ['Agent-connected sandbox runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
               ].map(([label, ok]) => (
                 <div className="nx-codefix-integration" key={String(label)}>
                   <span className={ok ? 'is-ok' : 'is-missing'}>{ok ? <ShieldCheck size={16}/> : <AlertTriangle size={16}/>}</span>
@@ -1745,7 +1746,7 @@ export default function App() {
                 {agentCodeFixBusy === 'source-scan' ? <RefreshCw size={15} className="nx-codefix-spinning"/> : <Code2 size={15}/>} Run Full Source Scan
               </button>
               {agentCodeFixStatus?.lastSourceScan && <p className="nx-codefix-footnote"><ShieldCheck size={15}/> {agentCodeFixStatus.lastSourceScan.filesScanned}/{agentCodeFixStatus.lastSourceScan.totalFiles} files scanned · {agentCodeFixStatus.lastSourceScan.findings.length} review candidates · {agentCodeFixStatus.lastSourceScan.status === 'complete' ? 'Complete snapshot' : 'Partial snapshot'}</p>}
-              <p>Source writing and verified auto-fix are still locked until a secure repository write path and isolated test runner are implemented. This scan is read-only; no source files are changed.</p>
+              <p>GitHub Actions में branch push पर build/test verification workflow मौजूद है। लेकिन Agent अभी उसे dashboard से trigger या poll नहीं कर सकता। Source writing और verified auto-fix के लिए server-side GitHub write permission चाहिए। यह scan read-only है; कोई source file edit नहीं होती।</p>
             </div>
           </section>
 
