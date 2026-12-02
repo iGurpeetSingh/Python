@@ -200,7 +200,11 @@ async function makeReportRows(): Promise<any[]> {
     const paper = paperMap.get(assignment.paperId);
     if (!paper) continue;
     for (const student of eligible) {
-      const attempt = await assignmentAttempt(assignment.id, student.id);
+      let attempt = await assignmentAttempt(assignment.id, student.id);
+      if (attempt?.status === 'in_progress' && now() > attempt.deadlineAt) {
+        attempt = { ...attempt, status: 'expired', submittedAt: now() };
+        await setJson(recordKey('attempts', attempt.id), attempt);
+      }
       rows.push({
         assignmentId: assignment.id, studentId: student.id, studentName: student.displayName,
         username: student.username, rollNumber: student.rollNumber || '',
@@ -240,6 +244,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'bootstrap-admin' && req.method === 'POST') {
+      if (!await enforceRateLimit(req, res, { scope: 'school-admin-bootstrap', limit: 5, windowSeconds: 3600 })) return;
       const expectedKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
       const suppliedKey = req.body.setupKey;
       if (!safeSecretMatch(suppliedKey, expectedKey)) return res.status(401).json({ error: 'Initial setup key is invalid.' });
@@ -339,12 +344,12 @@ export default async function handler(req: any, res: any) {
       ]);
       const isTeacher = staff.role === 'teacher';
       return res.status(200).json({
-        students: students.map(studentListItem).filter((x) => x.role === 'student'),
-        teachers: students.map(studentListItem).filter((x) => x.role === 'teacher'),
-        batches, courses,
+        students: isTeacher ? [] : students.map(studentListItem).filter((x) => x.role === 'student'),
+        teachers: isTeacher ? [] : students.map(studentListItem).filter((x) => x.role === 'teacher'),
+        batches: isTeacher ? [] : batches, courses,
         papers: isTeacher ? papers.map((p) => safePaper(p)) : papers.map((p) => ({ ...safePaper(p), questions: p.questions })),
-        assignments,
-        questions: isTeacher ? questions.map(({ correctIndex, answerGuide, rubric, ...question }: any) => question) : questions,
+        assignments: isTeacher ? [] : assignments,
+        questions: isTeacher ? [] : questions,
         reports: rows,
       });
     }
@@ -553,6 +558,7 @@ export default async function handler(req: any, res: any) {
       const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0);
       const id = clean(req.body.id, 80) || randomUUID();
       const previous = await getJson<Paper>(recordKey('papers', id));
+      if (previous?.status === 'scheduled') return res.status(409).json({ error: 'This paper is already scheduled. Duplicate it into a new draft before making changes.' });
       const paperType = ['objective', 'written', 'mixed'].includes(req.body.paperType) ? req.body.paperType : 'objective';
       const paper: Paper = {
         id, title: clean(req.body.title, 120), subject: clean(req.body.subject, 80),
