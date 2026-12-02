@@ -463,6 +463,21 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
   </div>;
 }
 
+function FirstLoginPassword({ user, logout, notify }: { user: User; logout: () => Promise<void>; notify: (message: string, kind?: 'success' | 'error' | 'info') => void }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const update = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true);
+    try {
+      await schoolApi('change-password', 'POST', { newPassword: password });
+      notify('Your new password has been saved.', 'success');
+      window.location.reload();
+    } catch (error) { notify(error instanceof Error ? error.message : 'Password could not be changed.', 'error'); }
+    finally { setBusy(false); }
+  };
+  return <div className="gl-auth-screen"><div className="gl-auth-card"><div className="gl-auth-brand"><span><GraduationCap size={25}/></span><div><b>Guri<span>Learn</span></b><small>Secure account setup</small></div></div><div className="gl-auth-intro"><span>FIRST SIGN IN · {user.role.toUpperCase()}</span><h1>Set your own<br/>password.</h1><p>Your institute-created temporary password must be replaced before you continue.</p></div><form className="gl-form" onSubmit={update}><label>New password<input type="password" minLength={10} maxLength={128} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters" required/></label><button className="gl-button primary full" disabled={busy}>{busy ? 'Updating…' : 'Update password'} <ArrowRight size={16}/></button><button type="button" className="gl-text-button" onClick={() => void logout()}>Sign out</button></form></div></div>;
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
@@ -519,7 +534,7 @@ export default function App() {
   };
   if (checking) return <div className="gl-splash"><span className="gl-splash-logo"><GraduationCap size={26}/></span><b>Guri<span>Learn</span></b><small>Checking your secure session…</small></div>;
   return <>
-    {!user ? <LoginScreen onLogin={login}/> : user.role === 'student' ? <StudentView user={user} logout={logout} notify={notify}/> : <AdminView user={user} data={adminData} refresh={refreshAdmin} notify={notify}/>}
+    {!user ? <LoginScreen onLogin={login}/> : user.role !== 'admin' && user.mustChangePassword ? <FirstLoginPassword user={user} logout={logout} notify={notify}/> : user.role === 'student' ? <StudentView user={user} logout={logout} notify={notify}/> : <AdminView user={user} data={adminData} refresh={refreshAdmin} notify={notify}/>}
     {toast && <div className={'gl-toast ' + toast.kind}><span>{toast.kind === 'success' ? <CheckCircle2 size={17}/> : toast.kind === 'error' ? <CircleHelp size={17}/> : <Activity size={17}/>}</span>{toast.message}<button onClick={() => setToast(null)} aria-label="Dismiss"><X size={15}/></button></div>}
   </>;
 }
