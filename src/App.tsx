@@ -44,7 +44,7 @@ async function legacyLogin(username: string, password: string) {
   return data;
 }
 async function recordDoubtDeskActivity(type: string, label: string) {
-  const response = await fetch('/api/doubt-desk?action=record-activity', {
+  const response = await fetch('/api/school?action=dd-record-activity', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ type, label }),
