@@ -662,11 +662,14 @@ export default async function handler(req: any, res: any) {
       if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
       if (attempt.status !== 'in_progress' || now() > attempt.deadlineAt) return res.status(409).json({ error: 'This attempt is no longer editable.' });
       const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
       const questionId = clean(req.body.questionId, 80);
-      if (!paper?.questions.some((q) => q.id === questionId)) return res.status(400).json({ error: 'Question does not belong to this paper.' });
       const answerEntries = isPlainObject(req.body.answers)
         ? Object.entries(req.body.answers)
         : [[questionId, req.body.answer] as [string, unknown]];
+      if (!isPlainObject(req.body.answers) && !paper.questions.some((q) => q.id === questionId)) {
+        return res.status(400).json({ error: 'Question does not belong to this paper.' });
+      }
       if (!answerEntries.length || answerEntries.length > 100) return res.status(400).json({ error: 'Send between 1 and 100 answer updates.' });
       const hset: Array<string | number> = ['HSET', 'school:attempt:answers:' + attempt.id];
       for (const [rawId, rawAnswer] of answerEntries) {
