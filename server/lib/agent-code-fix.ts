@@ -1,244 +1,111 @@
-import { createChatClient } from '@ably/chat';
-import { createRealtimeClient } from '@ably/pubsub-server';
 import { getJson, redis, setJson } from './store.js';
 import { isNixoraOwner } from './owner.js';
-import { sendPushToUser } from './push.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 
 export const config = { maxDuration: 25 };
 
-const AI_ID = 'nixora-ai-agent';
-const STATE_PREFIX = 'nixora:agent-new-code-fix:';
-const MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const STATE_PREFIX = 'nixora:planner-coding-agent:';
+const MODEL = 'openai/gpt-oss-120b';
 
-type DiagnosticCheck = {
+type PlanStatus = 'researching' | 'plan_ready' | 'approved' | 'blocked';
+type PlanRecord = {
   id: string;
-  label: string;
-  status: 'ok' | 'warning' | 'missing';
-  detail: string;
+  idea: string;
+  status: PlanStatus;
+  plan: string;
+  createdAt: number;
+  updatedAt: number;
 };
 
-type CodeFixState = {
-  enabled: boolean;
+type AgentState = {
+  active: boolean;
+  lastPlanId: string | null;
+  plans: PlanRecord[];
   updatedAt: number;
-  lastScanAt: number | null;
-  lastStatus: 'idle' | 'healthy' | 'warning' | 'error';
-  lastReport: string;
-  lastAnalysis: string;
-  lastChecks: DiagnosticCheck[];
-  lastHealthDigest: string;
-  reportDelivered: boolean;
 };
 
 function stateKey(userId: string) {
   return STATE_PREFIX + userId;
 }
 
-function defaultState(): CodeFixState {
-  return {
-    enabled: false,
-    updatedAt: Date.now(),
-    lastScanAt: null,
-    lastStatus: 'idle',
-    lastReport: '',
-    lastAnalysis: '',
-    lastChecks: [],
-    lastHealthDigest: '',
-    reportDelivered: false,
-  };
+function defaultState(): AgentState {
+  return { active: true, lastPlanId: null, plans: [], updatedAt: Date.now() };
 }
 
 function integrations() {
   return {
-    cloudflareAiConfigured: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN),
-    personalGuriConfigured: Boolean(process.env.ABLY_API_KEY && process.env.GROQ_API_KEY),
-    storageConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
-    codeRepositoryConnected: Boolean(process.env.CODE_FIX_GITHUB_TOKEN),
-    isolatedRunnerConnected: Boolean(process.env.CODE_FIX_SANDBOX_URL && process.env.CODE_FIX_SANDBOX_TOKEN),
-    // Repository write + sandbox execution and verified patch workflow have not been implemented yet.
-    autoFixReady: false,
-    monitoringMode: 'browser-session',
-    scanIntervalSeconds: 60,
+    plannerConfigured: Boolean(process.env.GROQ_API_KEY),
+    persistentStorageConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
+    repositoryAccessConfigured: Boolean(process.env.CODE_FIX_GITHUB_TOKEN),
+    isolatedRunnerConfigured: Boolean(process.env.CODE_FIX_SANDBOX_URL && process.env.CODE_FIX_SANDBOX_TOKEN),
+    codingExecutionReady: false,
+    executionReadinessNote: 'Coding execution stays locked until an isolated workspace runner is connected and verified.',
   };
 }
 
-function buildReport(checks: DiagnosticCheck[], analysis: string, enabled: boolean, scanAt: number, aiError = '') {
-  const warnings = checks.filter((check) => check.status !== 'ok');
-  const lines = [
-    'AGENT NEW CODE FIX — SYSTEM DIAGNOSTIC REPORT',
-    'Time: ' + new Date(scanAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' (IST)',
-    'Monitoring: ' + (enabled ? 'ON' : 'OFF'),
-    'Result: ' + (warnings.length ? 'Attention required' : 'Configured services look healthy'),
-    '',
-    'Checks:',
-    ...checks.map((check) => (check.status === 'ok' ? '✓ ' : '⚠ ') + check.label + ': ' + check.detail),
-    '',
-    'Cloudflare AI Review:',
-    analysis || (aiError ? 'AI review unavailable: ' + aiError : 'AI review not run.'),
-    '',
-    'Code changes: NONE. This version checks runtime configuration and storage connectivity only.',
-    'Auto-fix: Not enabled yet. A GitHub write integration, isolated build/test runner, and verified patch workflow are still required.',
-    'Monitoring scope: Scans run while the Nixora browser session is open. Closing the app stops browser-triggered scans.',
-  ];
-  return lines.join('\n');
+function plannerSystemPrompt() {
+  return [
+    'You are Nixora Planner & Researcher, a senior product strategist, business analyst and software architect.',
+    'The owner describes an idea in ordinary language; do not require the owner to write technical prompts.',
+    'Understand the product and create a practical, implementation-ready specification.',
+    'Research with your own existing knowledge, but do not pretend to have browsed live sources or inspected a repository unless the tools actually did so.',
+    'Clearly label assumptions, recommendations and facts. Never fabricate sources, links, statistics or market research.',
+    'If essential information is missing, list only blocking questions; otherwise choose reasonable defaults and continue.',
+    'Include: product summary, user types, workflows, pages/screens, features by priority, design direction, recommended stack, architecture, data model, API outline, milestones, dependencies, acceptance criteria, test plan, security/privacy, deployment/cost risks and open questions.',
+    'Return readable Markdown in the user language. Be concise but sufficiently detailed for a coding agent.',
+    'Do not write or claim to execute source code. The coding runner is a separate role and is not configured yet.',
+  ].join(' ');
 }
 
-async function reviewWithWorkersAI(checks: DiagnosticCheck[]) {
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const token = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
-  if (!accountId || !token) throw new Error('Cloudflare Workers AI credentials are missing in this deployment environment.');
-
-  const response = await fetch(
-    'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(accountId) + '/ai/run/' + MODEL,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'You are Agent New Code Fix, Nixora’s diagnostic reviewer.',
-              'Review only the supplied runtime configuration and connectivity checks.',
-              'Do not claim to have read source code, inspected browser errors, fixed bugs, edited files, run tests, or deployed code.',
-              'Clearly distinguish healthy checks from missing integrations. Give concise next steps in Hinglish.',
-              'Do not ask for or reveal credentials. Do not invent missing data.',
-            ].join(' '),
-          },
-          { role: 'user', content: 'Review these Nixora checks and give a concise diagnostic summary:\n' + JSON.stringify(checks) },
-        ],
-        max_tokens: 260,
-        temperature: 0.2,
-      }),
-      signal: AbortSignal.timeout(18000),
-    },
-  );
-
+async function planWithGroq(idea: string, previous: PlanRecord[]) {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new Error('Planner model is not configured. Add GROQ_API_KEY to the server environment.');
+  const context = previous.slice(0, 3).map((item) => ({
+    role: 'assistant',
+    content: 'Previous plan (' + item.id + '):\n' + item.plan.slice(0, 3000),
+  }));
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: MODEL,
+      messages: [
+        { role: 'system', content: plannerSystemPrompt() },
+        ...context,
+        { role: 'user', content: 'Create or refine an implementation plan for this idea:\n\n' + idea },
+      ],
+      max_completion_tokens: 5000,
+      temperature: 0.25,
+    }),
+    signal: AbortSignal.timeout(22000),
+  });
   const data = await response.json() as any;
-  if (!response.ok || data?.success === false) {
-    const detail = String(data?.errors?.[0]?.message || data?.error?.message || 'Workers AI request failed.').slice(0, 220);
-    throw new Error('Cloudflare Workers AI HTTP ' + response.status + ': ' + detail);
+  if (!response.ok) {
+    const detail = String(data?.error?.message || 'Planner request failed.').slice(0, 220);
+    throw new Error('Planner model HTTP ' + response.status + ': ' + detail);
   }
-  const answer = data?.result?.response
-    || data?.result?.choices?.[0]?.message?.content
-    || data?.result?.output_text;
-  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Workers AI returned an empty diagnostic response.');
-  return answer.trim().slice(0, 1800);
+  const answer = data?.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Planner returned an empty plan.');
+  return answer.trim().slice(0, 24000);
 }
 
-async function deliverToPersonalGuri(userId: string, report: string) {
-  const key = process.env.ABLY_API_KEY;
-  if (!key) throw new Error('Ably is not configured; report could not be sent to Personal Guri.');
-  const realtime = createRealtimeClient({ key, clientId: AI_ID });
-  try {
-    const chat = createChatClient(realtime);
-    const room = await chat.rooms.get('nixora:agent:' + userId);
-    await room.messages.send({
-      text: report,
-      metadata: {
-        senderName: 'Agent New Code Fix',
-        agent: true,
-        source: 'agent-new-code-fix',
-        agentAction: 'diagnostic-report',
-      },
-    });
-  } finally {
-    try { realtime.connection.close(); } catch { /* connection cleanup */ }
-  }
-}
-
-async function runDiagnostic(userId: string, previous: CodeFixState, silent: boolean) {
-  const scanAt = Date.now();
-  const checks: DiagnosticCheck[] = [];
-  const check = (id: string, label: string, status: DiagnosticCheck['status'], detail: string) => {
-    checks.push({ id, label, status, detail });
-  };
-
-  try {
-    const ping = await redis(['PING']);
-    check('storage', 'Upstash Redis', ping === 'PONG' ? 'ok' : 'warning', ping === 'PONG' ? 'Connection successful' : 'Unexpected PING response');
-  } catch (error) {
-    check('storage', 'Upstash Redis', 'warning', error instanceof Error ? error.message.slice(0, 180) : 'Storage check failed');
-  }
-
-  const env = integrations();
-  check('cloudflare', 'Cloudflare Workers AI', env.cloudflareAiConfigured ? 'ok' : 'missing',
-    env.cloudflareAiConfigured ? 'Account ID and API token are configured for this environment' : 'CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is missing');
-  check('ably', 'Personal Guri message channel', process.env.ABLY_API_KEY ? 'ok' : 'missing',
-    process.env.ABLY_API_KEY ? 'Ably server credential is configured' : 'ABLY_API_KEY is missing');
-  check('guri-model', 'Personal Guri model', process.env.GROQ_API_KEY ? 'ok' : 'missing',
-    process.env.GROQ_API_KEY ? 'Guri model credential is configured' : 'GROQ_API_KEY is missing');
-  check('github', 'GitHub repository access', env.codeRepositoryConnected ? 'ok' : 'missing',
-    env.codeRepositoryConnected ? 'A server-side repository credential is present' : 'No CODE_FIX_GITHUB_TOKEN is configured; source files cannot be patched by this agent');
-  check('sandbox', 'Isolated build/test runner', env.isolatedRunnerConnected ? 'ok' : 'missing',
-    env.isolatedRunnerConnected ? 'Runner credentials are present; verified patch execution is still not enabled' : 'No isolated code runner is configured');
-
-  const digest = JSON.stringify(checks.map(({ id, status, detail }) => ({ id, status, detail })));
-  const changed = digest !== previous.lastHealthDigest;
-  if (silent && !changed) {
-    const unchanged: CodeFixState = { ...previous, lastScanAt: scanAt, lastChecks: checks, updatedAt: scanAt };
-    await setJson(stateKey(userId), unchanged);
-    return { state: unchanged, skippedReport: true };
-  }
-
-  let analysis = '';
-  let aiError = '';
-  try {
-    analysis = await reviewWithWorkersAI(checks);
-  } catch (error) {
-    aiError = error instanceof Error ? error.message.slice(0, 220) : 'Workers AI diagnostic failed';
-  }
-
-  const hasWarning = checks.some((item) => item.status !== 'ok');
-  const report = buildReport(checks, analysis, previous.enabled, scanAt, aiError);
-  const next: CodeFixState = {
-    ...previous,
-    lastScanAt: scanAt,
-    lastStatus: aiError ? 'error' : hasWarning ? 'warning' : 'healthy',
-    lastReport: report,
-    lastAnalysis: analysis,
-    lastChecks: checks,
-    lastHealthDigest: digest,
-    updatedAt: scanAt,
-    reportDelivered: false,
-  };
-
-  try {
-    await deliverToPersonalGuri(userId, report);
-    next.reportDelivered = true;
-    try {
-      await sendPushToUser(userId, {
-        title: 'Agent New Code Fix',
-        body: report.slice(0, 150),
-        url: '/?chat=' + encodeURIComponent('agent:' + userId),
-        tag: 'nixora-code-fix-report',
-      });
-    } catch (error) {
-      console.error('Code Fix report push notification failed', error);
-    }
-  } catch (error) {
-    console.error('Code Fix report delivery failed', error);
-  }
-
-  await setJson(stateKey(userId), next);
-  return { state: next, skippedReport: false };
+async function getState(userId: string): Promise<AgentState> {
+  return await getJson<AgentState>(stateKey(userId)) || defaultState();
 }
 
 export async function handleAgentCodeFix(owner: any, req: any, res: any) {
-  if (!owner?.id || !isNixoraOwner(owner.id)) return res.status(403).json({ error: 'Agent New Code Fix is available only to the Nixora Owner.' });
+  // The legacy route name is retained for backward compatibility with the deployed UI.
+  if (!owner?.id || !isNixoraOwner(owner.id)) return res.status(403).json({ error: 'Planner & Coding Agent is available only to the Nixora Owner.' });
   if (owner.accountStatus === 'restricted') return res.status(403).json({ error: 'This account is read-only.' });
 
   if (req.method === 'GET') {
-    if (!await enforceRateLimit(req, res, { scope: 'code-fix-status', identity: owner.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
+    if (!await enforceRateLimit(req, res, { scope: 'planner-status', identity: owner.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
     try {
-      const state = await getJson<CodeFixState>(stateKey(owner.id)) || defaultState();
+      const state = await getState(owner.id);
       res.setHeader('Cache-Control', 'no-store, private');
       return res.status(200).json({ state, integrations: integrations() });
     } catch {
-      return res.status(503).json({ error: 'Code Fix status storage is temporarily unavailable.' });
+      return res.status(503).json({ error: 'Planner state storage is temporarily unavailable.' });
     }
   }
 
@@ -246,35 +113,77 @@ export async function handleAgentCodeFix(owner: any, req: any, res: any) {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'Method not allowed.' });
   }
-  if (!checkBodySize(req, res, 1024) || !isPlainObject(req.body)) {
-    if (!res.headersSent) res.status(400).json({ error: 'Invalid Agent New Code Fix request.' });
+  if (!checkBodySize(req, res, 12000) || !isPlainObject(req.body)) {
+    if (!res.headersSent) res.status(400).json({ error: 'Invalid Planner request.' });
     return;
   }
-  if (!await enforceRateLimit(req, res, { scope: 'code-fix-actions', identity: owner.id, keyMode: 'identity', limit: 20, windowSeconds: 300 })) return;
+  if (!await enforceRateLimit(req, res, { scope: 'planner-actions', identity: owner.id, keyMode: 'identity', limit: 12, windowSeconds: 300 })) return;
 
-  const action = String(req.body.action || '');
   try {
-    const state = await getJson<CodeFixState>(stateKey(owner.id)) || defaultState();
+    const action = String(req.body.action || '');
+    const state = await getState(owner.id);
+
+    if (action === 'status') {
+      return res.status(200).json({ state, integrations: integrations() });
+    }
+
     if (action === 'enable' || action === 'disable') {
-      const next = { ...state, enabled: action === 'enable', updatedAt: Date.now() };
+      const next = { ...state, active: action === 'enable', updatedAt: Date.now() };
       await setJson(stateKey(owner.id), next);
       res.setHeader('Cache-Control', 'no-store, private');
       return res.status(200).json({ state: next, integrations: integrations() });
     }
-    if (action !== 'scan') return res.status(400).json({ error: 'Choose enable, disable or scan.' });
 
-    const lock = await redis(['SET', STATE_PREFIX + 'scan-lock:' + owner.id, '1', 'NX', 'EX', 90]);
-    if (lock !== 'OK') return res.status(202).json({ state, integrations: integrations(), skippedReport: true, busy: true });
+    if (action === 'plan') {
+      const idea = String(req.body.idea || '').trim();
+      if (idea.length < 8) return res.status(400).json({ error: 'अपना idea थोड़ा विस्तार से बताओ (कम से कम 8 characters)।' });
+      if (idea.length > 8000) return res.status(413).json({ error: 'Idea बहुत बड़ा है। इसे 8,000 characters के अंदर रखें।' });
+      if (!state.active) return res.status(409).json({ error: 'Planner OFF है। पहले Planner को ON करें।' });
 
-    try {
-      const result = await runDiagnostic(owner.id, state, req.body.silent === true);
-      res.setHeader('Cache-Control', 'no-store, private');
-      return res.status(200).json({ ...result, integrations: integrations() });
-    } finally {
-      try { await redis(['DEL', STATE_PREFIX + 'scan-lock:' + owner.id]); } catch { /* lock expires automatically */ }
+      const placeholderId = 'plan_' + Date.now().toString(36);
+      const draft: PlanRecord = {
+        id: placeholderId,
+        idea,
+        status: 'researching',
+        plan: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      const working = { ...state, lastPlanId: placeholderId, plans: [draft, ...state.plans].slice(0, 12), updatedAt: Date.now() };
+      await setJson(stateKey(owner.id), working);
+
+      try {
+        const plan = await planWithGroq(idea, state.plans);
+        const completed: PlanRecord = { ...draft, status: 'plan_ready', plan, updatedAt: Date.now() };
+        const latest = await getState(owner.id);
+        const next = { ...latest, lastPlanId: completed.id, plans: [completed, ...latest.plans.filter((item) => item.id !== completed.id)].slice(0, 12), updatedAt: Date.now() };
+        await setJson(stateKey(owner.id), next);
+        res.setHeader('Cache-Control', 'no-store, private');
+        return res.status(200).json({ state: next, plan: completed, integrations: integrations() });
+      } catch (error) {
+        const failed: PlanRecord = { ...draft, status: 'blocked', plan: error instanceof Error ? error.message : 'Planner failed.', updatedAt: Date.now() };
+        const latest = await getState(owner.id);
+        const next = { ...latest, plans: [failed, ...latest.plans.filter((item) => item.id !== failed.id)].slice(0, 12), updatedAt: Date.now() };
+        await setJson(stateKey(owner.id), next);
+        throw error;
+      }
     }
+
+    if (action === 'approve') {
+      const planId = String(req.body.planId || '').trim();
+      const selected = state.plans.find((item) => item.id === planId);
+      if (!selected || selected.status !== 'plan_ready') return res.status(404).json({ error: 'Ready plan नहीं मिला। पहले Planner चलाएँ।' });
+      // Approval records intent only; no code execution until an isolated runner is configured.
+      const approved: PlanRecord = { ...selected, status: 'approved', updatedAt: Date.now() };
+      const next = { ...state, plans: state.plans.map((item) => item.id === planId ? approved : item), updatedAt: Date.now() };
+      await setJson(stateKey(owner.id), next);
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(200).json({ state: next, plan: approved, integrations: integrations(), executionQueued: false });
+    }
+
+    return res.status(400).json({ error: 'Choose plan, approve, enable or disable.' });
   } catch (error) {
-    console.error('Agent New Code Fix request failed', error);
-    return res.status(503).json({ error: error instanceof Error ? error.message : 'Agent New Code Fix is temporarily unavailable.' });
+    console.error('Planner & Coding Agent request failed', error);
+    return res.status(502).json({ error: error instanceof Error ? error.message : 'Planner is temporarily unavailable.' });
   }
 }
