@@ -17,7 +17,7 @@ type Paper = { id: string; title: string; subject: string; className: string; pa
 type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number };
 type ReportRow = { assignmentId: string; studentId: string; studentName: string; username: string; rollNumber: string; batchName: string; paperId: string; paperTitle: string; startAt: number; endAt: number; status: string; submittedAt: number | null; marks: number | null; totalMarks: number; percentage: number | null; attemptId: string | null };
 type AdminData = { students: User[]; teachers: User[]; batches: Batch[]; courses: Course[]; papers: Paper[]; assignments: Assignment[]; questions: Question[]; reports: ReportRow[] };
-type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: string; startedAt: number; deadlineAt: number; totalMarks: number; finalMarks?: number; objectiveMarks?: number; percentage?: number };
+type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: string; startedAt: number; deadlineAt: number; totalMarks: number; submittedAt?: number; finalMarks?: number; objectiveMarks?: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }> };
 type Exam = { attempt: Attempt; paper: Paper };
 type ReviewDetails = { attempt: Attempt; student: { displayName: string; username: string; rollNumber: string; batchId: string }; paper: Paper; answers: Record<string, any> };
 
