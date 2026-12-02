@@ -20,7 +20,7 @@ type Message = { id: string; sender: string; text: string; time: string; type: '
 type DirectoryMember = { id:string; username:string; displayName:string; avatarUrl:string; createdAt:number; lastLoginAt:number | null; friendStatus:'added' | 'not-added' };
 type MemberDirectoryResponse = { members:DirectoryMember[]; counts:{ totalRegistered:number; addedFriends:number; notAdded:number; newToday:number; newThisWeek:number }; indexing:boolean; page:number; pageSize:number; hasMore:boolean };
 type AgentCodeFixCheck = { id:string; label:string; status:'ok'|'warning'|'missing'; detail:string };
-type AgentCodeFixState = { enabled:boolean; updatedAt:number; lastScanAt:number|null; lastStatus:'idle'|'healthy'|'warning'|'error'; lastReport:string; lastAnalysis:string; lastChecks:AgentCodeFixCheck[]; lastHealthDigest:string; reportDelivered:boolean };
+type AgentCodeFixState = { active:boolean; lastPlanId:string|null; plans:any[]; updatedAt:number };
 type AgentCodeFixIntegrations = { cloudflareAiConfigured:boolean; personalGuriConfigured:boolean; storageConfigured:boolean; codeRepositoryConnected:boolean; isolatedRunnerConnected:boolean; autoFixReady:boolean; monitoringMode:string; scanIntervalSeconds:number };
 
 const AI_ID = 'nixora-ai-agent';
@@ -179,13 +179,13 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentCodeFixOpen, setAgentCodeFixOpen] = useState(false);
   const [agentCodeFixStatus, setAgentCodeFixStatus] = useState<any>(null);
-  const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<AgentCodeFixIntegrations | null>(null);
+  const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<any>(null);
   const [agentCodeFixBusy, setAgentCodeFixBusy] = useState('');
   const [agentCodeFixError, setAgentCodeFixError] = useState('');
   const [agentPlannerIdea, setAgentPlannerIdea] = useState('');
   const [agentPlannerDraft, setAgentPlannerDraft] = useState<any>(null);
   const [agentPlannerHistory, setAgentPlannerHistory] = useState<any[]>([]);
-  const [agentPlannerReview, setAgentPlannerReview] = useState('');
+  
   const [rulesText, setRulesText] = useState('');
   const [rulesLoading, setRulesLoading] = useState(false);
   const [rulesSaving, setRulesSaving] = useState(false);
@@ -317,8 +317,8 @@ export default function App() {
       const result = await api<{state:any;integrations:any}>('/api/agent/reply?mode=code-fix', {
         method: 'POST', body: JSON.stringify({ action: action === 'scan' ? 'status' : action }),
       });
-      setAgentCodeFixStatus(result.state as AgentCodeFixState);
-      setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
+      setAgentCodeFixStatus(result.state);
+      setAgentCodeFixIntegrations(result.integrations);
       setAgentPlannerHistory(result.state.plans || []);
     } catch (error) {
       setAgentCodeFixError(error instanceof Error ? error.message : 'Planner action पूरा नहीं हो पाया।');
