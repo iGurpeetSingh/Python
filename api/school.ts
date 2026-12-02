@@ -42,10 +42,10 @@ const recordKey = (collection: string, id: string) => 'school:' + collection + '
 async function records<T>(collection: string): Promise<T[]> {
   const ids = await getSet(INDEX[collection]);
   if (!ids.length) return [];
-  const values = await Promise.all(ids.map((id) => getJson<T>(collection === 'students' ? 'school:user:' + id : recordKey(collection, id))));
-  return values.filter((value): value is T => Boolean(value));
+  const values: Array<T | null> = await Promise.all(ids.map(async (id) => (await getJson<T>(collection === 'students' ? 'school:user:' + id : recordKey(collection, id))) as T | null));
+  return values.filter((value) => value !== null) as T[];
 }
-async function putRecord(collection: string, value: { id: string }) {
+async function putRecord<T extends { id: string }>(collection: string, value: T) {
   await setJson(recordKey(collection, value.id), value);
   await addToSet(INDEX[collection], value.id);
 }
