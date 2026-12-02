@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { currentSchoolAccount, type SchoolAccount } from './auth.js';
 import { addToSet, getJson, getSet, redis, setJson } from './store.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
+import { removePushSubscription, savePushSubscription, sendPushToUser, type PushSubscriptionRecord } from './push.js';
 
 export const config = { maxDuration: 25 };
 
@@ -86,15 +87,27 @@ async function readStudentItems<T>(kind: string, studentId: string): Promise<T[]
 }
 async function pushNotification(studentId: string, title: string, body: string, type: string): Promise<void> {
   const preferences = await getJson<StudentPreferences>(key('preferences', studentId));
-  if (preferences?.inAppNotifications === false) return;
   if (type === 'achievement' && preferences?.achievementAlerts === false) return;
   if (type === 'study' && preferences?.studyReminders === false) return;
   const notification: NotificationRecord = {
     id: randomUUID(), studentId, title: clean(title, 100), body: clean(body, 500),
     type: clean(type, 40), readAt: null, createdAt: stamp(),
   };
-  await setJson(key('notification', notification.id), notification);
-  await addToSet(idsKey('notifications', studentId), notification.id);
+  if (preferences?.inAppNotifications !== false) {
+    await setJson(key('notification', notification.id), notification);
+    await addToSet(idsKey('notifications', studentId), notification.id);
+  }
+  try {
+    await sendPushToUser(studentId, {
+      title: notification.title,
+      body: notification.body,
+      url: '/?notice=' + encodeURIComponent(notification.id),
+      tag: 'doubtdesk-' + notification.type,
+      urgency: notification.type === 'helper' ? 'high' : 'normal',
+    });
+  } catch (error) {
+    console.warn('DoubtDesk browser push delivery failed:', error instanceof Error ? error.message : 'Push unavailable');
+  }
 }
 async function recordActivity(studentId: string, activityType: string, detail: Record<string, unknown> = {}): Promise<void> {
   const at = stamp();
@@ -229,8 +242,12 @@ async function getHelperMessages(requestId: string): Promise<HelperMessage[]> {
   return messages.filter((message): message is HelperMessage => Boolean(message)).sort((a, b) => a.createdAt - b.createdAt);
 }
 async function canAccessHelperRequest(account: SchoolAccount, request: HelperRequest): Promise<boolean> {
-  if (account.role === 'admin' || account.role === 'teacher' || request.studentId === account.id) return true;
-  return account.role === 'student' && Boolean(account.batchId) && account.batchId === request.batchId;
+  if (account.role === 'admin') return true;
+  if (account.role === 'teacher') {
+    return request.assignedTeacherId === account.id || !account.batchId || account.batchId === request.batchId;
+  }
+  if (request.studentId === account.id) return true;
+  return account.role === 'student' && request.status !== 'closed' && Boolean(account.batchId) && account.batchId === request.batchId;
 }
 
 export default async function handler(req: any, res: any) {
@@ -483,7 +500,7 @@ export default async function handler(req: any, res: any) {
       const value = await getJson<any>(key('recommendations', student.id));
       if (value?.items?.length) return res.status(200).json(value);
       const metrics = await practiceMetrics(student.id);
-      const items = metrics.topics.filter((x) => x.attempted >= 2 && x.accuracy < 75).slice(0, 4).map((x) => ({
+      const items = metrics.topics.filter((x) => x.attempted >= 3 && x.accuracy < 75).slice(0, 4).map((x) => ({
         id: randomUUID(), title: 'Practise ' + x.topic, body: x.subject + ' accuracy is ' + x.accuracy + '%. Try a short focused revision set.', subject: x.subject, topic: x.topic, action: 'practice', createdAt: stamp(),
       }));
       if (!items.length) items.push({ id: randomUUID(), title: 'Build your learning baseline', body: 'Complete a short practice set so DoubtDesk can identify your strong and weak topics.', subject: 'Mathematics', topic: 'Core concepts', action: 'practice', createdAt: stamp() });
@@ -561,6 +578,40 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ ok: true });
     }
 
+    if (action === 'push-key' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const publicKey = process.env.VAPID_PUBLIC_KEY || '';
+      if (!publicKey) return res.status(503).json({ error: 'Browser push notifications are not configured on this deployment.' });
+      return res.status(200).json({ publicKey });
+    }
+
+    if (action === 'save-push-subscription' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const raw = req.body.subscription || {};
+      const endpoint = clean(raw.endpoint, 2048);
+      const p256dh = clean(raw.keys?.p256dh, 256);
+      const auth = clean(raw.keys?.auth, 128);
+      let parsedEndpoint: URL;
+      try { parsedEndpoint = new URL(endpoint); } catch { return res.status(400).json({ error: 'Invalid browser push endpoint.' }); }
+      if (parsedEndpoint.protocol !== 'https:' || !p256dh || !auth) return res.status(400).json({ error: 'Invalid browser push subscription.' });
+      const subscription: PushSubscriptionRecord = {
+        endpoint,
+        expirationTime: typeof raw.expirationTime === 'number' ? raw.expirationTime : null,
+        keys: { p256dh, auth },
+        preferences: { vibration: req.body.vibration !== false },
+      };
+      await savePushSubscription(student.id, subscription);
+      return res.status(200).json({ subscribed: true });
+    }
+
+    if (action === 'remove-push-subscription' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const endpoint = clean(req.body.endpoint, 2048);
+      if (!endpoint) return res.status(400).json({ error: 'Push endpoint is required.' });
+      await removePushSubscription(student.id, endpoint);
+      return res.status(200).json({ unsubscribed: true });
+    }
+
     if (action === 'preferences' && req.method === 'GET') {
       const student = await studentFor(req, res); if (!student) return;
       const preferences = await getJson<StudentPreferences>(key('preferences', student.id));
@@ -583,8 +634,10 @@ export default async function handler(req: any, res: any) {
       const ids = await getSet(prefix + 'helper-requests:index');
       const all = (await Promise.all(ids.map((id) => getJson<HelperRequest>(key('helper-request', id))))).filter((x): x is HelperRequest => Boolean(x));
       const items = account.role === 'student'
-        ? all.filter((item) => item.studentId === account.id || (item.status === 'open' && Boolean(account.batchId) && item.batchId === account.batchId))
-        : all.filter((item) => item.status !== 'closed' || item.updatedAt > stamp() - 7 * 86400000);
+        ? all.filter((item) => item.studentId === account.id || (item.status !== 'closed' && Boolean(account.batchId) && item.batchId === account.batchId))
+        : account.role === 'teacher'
+          ? all.filter((item) => !account.batchId || item.batchId === account.batchId || item.assignedTeacherId === account.id)
+          : all;
       return res.status(200).json({ items: items.sort((a, b) => b.updatedAt - a.updatedAt).map((item) => ({ ...item, isOwner: item.studentId === account.id })) });
     }
 
