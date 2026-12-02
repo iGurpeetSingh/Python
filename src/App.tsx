@@ -1454,24 +1454,24 @@ export default function App() {
       </header>
 
       {agentCodeFixOpen ? (
-        <main className="nx-codefix-shell">
+        <main className="nx-codefix-shell nx-planner-shell">
           <div className="nx-codefix-heading">
             <button className="nx-back-link" type="button" onClick={() => setAgentCodeFixOpen(false)}><ArrowLeft size={18}/> <span>Back to chats</span></button>
             <div className="nx-codefix-title-row">
               <div>
-                <span className="nx-codefix-eyebrow">NIXORA DEVELOPER AGENT</span>
-                <h1><Code2 size={27}/> Agent New Code Fix</h1>
-                <p>Runtime diagnostics और AI health review. यह Personal Guri से अलग Owner-only Agent है।</p>
+                <span className="nx-codefix-eyebrow">NIXORA DEVELOPER WORKSPACE</span>
+                <h1><Code2 size={27}/> Planner &amp; Coding Agent</h1>
+                <p>एक ही workspace में पहले idea समझेगा और plan बनाएगा, फिर approved plan coding agent को दिया जाएगा।</p>
               </div>
-              <span className={'nx-codefix-state-pill ' + (agentCodeFixStatus?.enabled ? 'is-enabled' : 'is-disabled')}>
-                <i/> {agentCodeFixStatus?.enabled ? 'MONITORING ON' : 'MONITORING OFF'}
+              <span className={'nx-codefix-state-pill ' + (agentCodeFixStatus?.active !== false ? 'is-enabled' : 'is-disabled')}>
+                <i/> {agentCodeFixStatus?.active !== false ? 'PLANNER ON' : 'PLANNER OFF'}
               </span>
             </div>
           </div>
 
-          <section className="nx-codefix-monitor" aria-label="Agent activity visualizer">
+          <section className="nx-codefix-monitor" aria-label="Agent workflow status">
             <div className="nx-codefix-matrix" aria-hidden="true">
-              <span>01001101 10100110 01101001 11001010 010101</span>
+              <span>IDEA → RESEARCH → PLAN → REVIEW → CODE</span>
               <span>10110100 01001110 11001001 00110101 101010</span>
               <span>00101101 11010010 10100111 01011010 001011</span>
               <span>11001010 00110101 10101100 01001110 110100</span>
@@ -1481,70 +1481,102 @@ export default function App() {
             <div className="nx-codefix-scanline" aria-hidden="true"/>
             <div className="nx-codefix-monitor-copy">
               <span className="nx-codefix-live-dot"/>
-              <b>DIAGNOSTIC VISUALIZER</b>
-              <small>Green data stream remains animated even when the Agent is OFF.</small>
+              <b>ONE CHAT · TWO AGENTS</b>
+              <small>Planner prepares the blueprint. Coding agent works only after approval and runner verification.</small>
             </div>
           </section>
 
-          <section className="nx-codefix-control-card">
-            <div className="nx-codefix-control-copy">
-              <span className="nx-codefix-section-label">SYSTEM CONTROL</span>
-              <h2>{agentCodeFixStatus?.enabled ? 'Monitoring is active' : 'Monitoring is paused'}</h2>
-              <p>ON करने पर Nixora खुला रहने तक हर 60 सेकंड में runtime configuration check होगा। Problem status बदलेगा तो report Personal Guri Chat में भेजी जाएगी।</p>
-            </div>
-            <button
-              type="button"
-              className={'nx-codefix-toggle ' + (agentCodeFixStatus?.enabled ? 'is-on' : '')}
-              aria-pressed={Boolean(agentCodeFixStatus?.enabled)}
-              disabled={Boolean(agentCodeFixBusy)}
-              onClick={() => void performAgentCodeFixAction(agentCodeFixStatus?.enabled ? 'disable' : 'enable')}
-            >
-              {agentCodeFixBusy === 'enable' || agentCodeFixBusy === 'disable' ? <RefreshCw size={17} className="nx-codefix-spinning"/> : agentCodeFixStatus?.enabled ? <Pause size={17}/> : <Play size={17}/>}
-              {agentCodeFixStatus?.enabled ? 'Turn Monitoring OFF' : 'Turn Monitoring ON'}
-            </button>
-          </section>
-
-          <section className="nx-codefix-stats">
-            <article><span>Agent status</span><b>{agentCodeFixStatus?.enabled ? 'ON' : 'OFF'}</b><small>Owner control</small></article>
-            <article><span>Last diagnostic</span><b>{agentCodeFixStatus?.lastScanAt ? new Date(agentCodeFixStatus.lastScanAt).toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'}) : 'Not yet'}</b><small>{agentCodeFixStatus?.lastScanAt ? new Date(agentCodeFixStatus.lastScanAt).toLocaleDateString('en-IN') : 'Waiting for first scan'}</small></article>
-            <article><span>Diagnostic result</span><b className={agentCodeFixStatus?.lastStatus === 'healthy' ? 'is-ok' : agentCodeFixStatus?.lastStatus === 'idle' || !agentCodeFixStatus?.lastStatus ? '' : 'is-warning'}>{agentCodeFixStatus?.lastStatus === 'healthy' ? 'Healthy' : agentCodeFixStatus?.lastStatus === 'warning' ? 'Attention' : agentCodeFixStatus?.lastStatus === 'error' ? 'Error' : 'Pending'}</b><small>Configuration + storage checks</small></article>
-            <article><span>Guri report</span><b>{agentCodeFixStatus?.reportDelivered ? 'Delivered' : agentCodeFixStatus?.lastReport ? 'Not delivered' : 'No report'}</b><small>Personal AI chat</small></article>
-          </section>
-
-          <section className="nx-codefix-grid">
+          <section className="nx-codefix-grid nx-agent-roles">
             <div className="nx-codefix-card">
-              <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">CONNECTED SERVICES</span><h3>Integration status</h3></div><button type="button" className="nx-codefix-refresh" onClick={() => void performAgentCodeFixAction('scan')} disabled={Boolean(agentCodeFixBusy)}><RefreshCw size={15}/> Run Scan</button></div>
-              {[
-                ['Cloudflare Workers AI', agentCodeFixIntegrations?.cloudflareAiConfigured],
-                ['Personal Guri / Ably', agentCodeFixIntegrations?.personalGuriConfigured],
-                ['Redis storage', agentCodeFixIntegrations?.storageConfigured],
-                ['GitHub repository write', agentCodeFixIntegrations?.codeRepositoryConnected],
-                ['Isolated build runner', agentCodeFixIntegrations?.isolatedRunnerConnected],
-              ].map(([label, ok]) => (
-                <div className="nx-codefix-integration" key={String(label)}>
-                  <span className={ok ? 'is-ok' : 'is-missing'}>{ok ? <ShieldCheck size={16}/> : <AlertTriangle size={16}/>}</span>
-                  <b>{label}</b>
-                  <small>{ok ? 'Connected' : 'Not connected'}</small>
+              <span className="nx-codefix-section-label">AGENT 01 · PLANNER / RESEARCHER</span>
+              <h3>Idea से development plan</h3>
+              <p>तुम normal language में website/app का idea बताओ। Planner requirements, screens, features, architecture, milestones और testing criteria वाला detailed plan बनाएगा।</p>
+              <div className="nx-codefix-footnote"><ShieldCheck size={15}/> Plan Redis में save होगा और इसी workspace से दोबारा खुल सकेगा।</div>
+            </div>
+            <div className="nx-codefix-card">
+              <span className="nx-codefix-section-label">AGENT 02 · CODING / EXECUTION</span>
+              <h3>Approved plan से implementation</h3>
+              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>Runner connection required</b></div>
+              <p>इस repo में अभी सुरक्षित isolated workspace/terminal runner configured नहीं है। इसलिए अभी code execute होने का झूठा status नहीं दिखाया जाएगा। Runner connect होने के बाद ही files edit, build और tests चलेंगे।</p>
+              <div className="nx-codefix-footnote"><ShieldCheck size={15}/> Production deploy और merge owner approval के बिना नहीं होंगे।</div>
+            </div>
+          </section>
+
+          <section className="nx-codefix-card nx-planner-compose">
+            <div className="nx-codefix-card-head">
+              <div><span className="nx-codefix-section-label">START WITH YOUR IDEA</span><h3>तुम क्या बनाना चाहते हो?</h3></div>
+              <span className="nx-codefix-delivery-label">OWNER WORKSPACE</span>
+            </div>
+            <textarea
+              className="nx-planner-idea-input"
+              value={agentPlannerIdea}
+              onChange={(event) => setAgentPlannerIdea(event.target.value)}
+              maxLength={8000}
+              rows={5}
+              placeholder="Example: मुझे coaching institute के लिए एक professional website और management system बनाना है। इसमें students, enquiries, admissions, fees और online tests होने चाहिए…"
+              disabled={Boolean(agentCodeFixBusy) || agentCodeFixStatus?.active === false}
+            />
+            <div className="nx-planner-compose-footer">
+              <span>{agentPlannerIdea.length.toLocaleString()} / 8,000 · Technical prompt लिखने की जरूरत नहीं</span>
+              <button type="button" className="nx-primary" onClick={() => void createAgentPlan()} disabled={agentPlannerIdea.trim().length < 8 || Boolean(agentCodeFixBusy) || agentCodeFixStatus?.active === false}>
+                {agentCodeFixBusy === 'plan' ? <><RefreshCw size={16} className="nx-codefix-spinning"/> Researching &amp; planning…</> : <><Zap size={16}/> Research &amp; create plan</>}
+              </button>
+            </div>
+          </section>
+
+          {agentPlannerDraft && (
+            <section className="nx-codefix-card nx-planner-result">
+              <div className="nx-codefix-card-head">
+                <div><span className="nx-codefix-section-label">PLANNER OUTPUT · {String(agentPlannerDraft.status || 'plan_ready').replace('_',' ').toUpperCase()}</span><h3>Development blueprint</h3></div>
+                <span className="nx-codefix-delivery-label">{new Date(agentPlannerDraft.updatedAt).toLocaleString('en-IN')}</span>
+              </div>
+              <pre className="nx-planner-plan">{agentPlannerDraft.plan}</pre>
+              {agentPlannerDraft.status === 'plan_ready' && (
+                <div className="nx-planner-approval">
+                  <label htmlFor="nx-planner-review">Review notes (optional)</label>
+                  <textarea id="nx-planner-review" value={agentPlannerReview} onChange={(event) => setAgentPlannerReview(event.target.value)} rows={3} placeholder="Plan में क्या बदलना है, वह यहाँ लिखो। इसे ChatGPT/chat में review करके फिर approve कर सकते हो।"/>
+                  <div className="nx-planner-compose-footer">
+                    <span>Approval सिर्फ इस plan को approve करेगा; अभी code execution शुरू नहीं होगा।</span>
+                    <button type="button" className="nx-primary" disabled={Boolean(agentCodeFixBusy)} onClick={() => void approveAgentPlan(agentPlannerDraft.id)}>
+                      {agentCodeFixBusy === 'approve' ? 'Approving…' : 'Approve plan'}
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
-            <div className="nx-codefix-card">
-              <span className="nx-codefix-section-label">AUTOMATIC CODE REPAIR</span>
-              <h3>Code Fix Engine</h3>
-              <div className="nx-codefix-lock-state"><ShieldAlert size={20}/><b>Not enabled yet</b></div>
-              <p>अभी Agent runtime configuration और storage health जाँच सकता है। Source code पढ़ने/लिखने, isolated build चलाने और verified patch बनाने के लिए GitHub App access तथा secure Sandbox runner जोड़ना बाकी है।</p>
-              <div className="nx-codefix-footnote"><ShieldCheck size={15}/> कोई source file अपने-आप edit या Production में deploy नहीं होगी।</div>
-            </div>
-          </section>
+              )}
+              {agentPlannerDraft.status === 'approved' && <div className="nx-codefix-footnote"><ShieldCheck size={15}/> Plan approved. Waiting for isolated Coding Agent runner.</div>}
+              {agentPlannerDraft.status === 'blocked' && <div className="nx-codefix-error">{agentPlannerDraft.plan}</div>}
+            </section>
+          )}
 
-          <section className="nx-codefix-card nx-codefix-report-card">
-            <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">PERSONAL GURI DELIVERY</span><h3>Latest diagnostic report</h3></div><span className="nx-codefix-delivery-label">{agentCodeFixStatus?.reportDelivered ? 'Sent to Guri' : 'Waiting for report'}</span></div>
-            {agentCodeFixStatus?.lastAnalysis && <p className="nx-codefix-analysis">{agentCodeFixStatus.lastAnalysis}</p>}
-            {agentCodeFixStatus?.lastReport ? <pre className="nx-codefix-report">{agentCodeFixStatus.lastReport}</pre> : <div className="nx-codefix-empty"><Activity size={23}/><b>No diagnostics yet</b><span>Monitoring ON करें या Run Scan दबाकर पहला diagnostic चलाएँ।</span></div>}
+          {agentPlannerHistory.length > 0 && (
+            <section className="nx-codefix-card">
+              <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">SAVED WORK</span><h3>Recent plans</h3></div><span className="nx-codefix-delivery-label">{agentPlannerHistory.length} saved</span></div>
+              {agentPlannerHistory.map((plan:any) => (
+                <button type="button" className="nx-planner-history-row" key={plan.id} onClick={() => { setAgentPlannerDraft(plan); setAgentPlannerReview(''); }}>
+                  <span><b>{String(plan.idea || '').slice(0,100)}</b><small>{new Date(plan.updatedAt).toLocaleString('en-IN')}</small></span>
+                  <span className={'nx-planner-status ' + plan.status}>{String(plan.status).replace('_',' ')}</span>
+                </button>
+              ))}
+            </section>
+          )}
+
+          <section className="nx-codefix-card">
+            <div className="nx-codefix-card-head"><div><span className="nx-codefix-section-label">INTEGRATION READINESS</span><h3>Services</h3></div></div>
+            {[
+              ['Planner model', Boolean(agentCodeFixIntegrations?.plannerConfigured)],
+              ['Persistent storage', Boolean(agentCodeFixIntegrations?.persistentStorageConfigured)],
+              ['GitHub repository credential', Boolean(agentCodeFixIntegrations?.repositoryAccessConfigured)],
+              ['Isolated code runner', Boolean(agentCodeFixIntegrations?.isolatedRunnerConfigured)],
+            ].map(([label, ok]) => (
+              <div className="nx-codefix-integration" key={String(label)}>
+                <span className={ok ? 'is-ok' : 'is-missing'}>{ok ? <ShieldCheck size={16}/> : <AlertTriangle size={16}/>}</span>
+                <b>{label}</b><small>{ok ? 'Configured' : 'Not configured'}</small>
+              </div>
+            ))}
+            <div className="nx-codefix-note"><Clock3 size={16}/> Current milestone: Planner and saved plan workflow. Coding execution requires a separate isolated runner; Vercel serverless functions do not provide a durable repo workspace.</div>
           </section>
 
           {agentCodeFixError && <div className="nx-codefix-error" role="alert">{agentCodeFixError}</div>}
-          <div className="nx-codefix-note"><Clock3 size={16}/> Browser-session monitoring: tab/browser बंद होने पर automatic scans रुक जाते हैं। True 24/7 background monitoring के लिए अलग always-on Cloudflare Worker scheduler अभी deploy करना बाकी है।</div>
         </main>      ) : settingsOpen ? (
         <main className="nx-settings-shell">
           <button className="nx-back-link" type="button" onClick={() => { setSettingsOpen(false); setSelectedId(''); }}><ArrowLeft size={18}/> <span>Back to chats</span></button>
