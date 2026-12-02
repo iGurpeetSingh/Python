@@ -495,3 +495,8 @@ button:disabled{cursor:not-allowed;opacity:.56}
 @media(max-width:390px){.gl-side nav button{padding:0 7px;font-size:7px}.gl-side nav button svg{display:none}.gl-stats{grid-template-columns:1fr 1fr}.gl-role-chip{max-width:100px;overflow:hidden;text-overflow:ellipsis}.gl-shortcuts{grid-template-columns:1fr}}
 
 .gl-role-switch{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+.gl-admin-setup{margin-top:17px;padding-top:14px;border-top:1px solid #f1e5eb}
+.gl-admin-setup>.gl-text-button{width:100%;justify-content:center;text-align:center;line-height:1.5}
+.gl-setup-form{margin-top:13px;padding:13px;border:1px solid #f1dce7;border-radius:10px;background:#fff7fb}
+.gl-setup-form .gl-button{width:100%}
