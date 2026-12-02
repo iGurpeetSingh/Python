@@ -16,24 +16,15 @@ The student experience is organised around a complete learning cycle:
 8. Receive objective grading or written evaluation.
 9. Review marks, percentage, answer-level feedback and learning recommendations.
 
-## UI implemented in phase 1
+## Current implementation on this feature branch
 
-The root `src/App.tsx` now provides a student-portal UI shell with these routes/views:
+The root `src/App.tsx` now switches between verified Student, Teacher and Admin workspaces. Admin views include Overview, Students & Batches, Courses & Material, AI Paper Creator, Question Bank, Paper Schedule, and Reports & Examiner. Student views include Overview, My Courses, My Papers and My Results. The design retains the rose/pink palette, white surfaces, DM Sans / Plus Jakarta Sans typography and responsive navigation.
 
-- Dashboard
-- My Courses
-- Study Material
-- Practice Tests
-- My Papers
-- My Results
-- My Progress
-- Calendar
+The former static sample course, progress and result records have been removed from the authenticated app. Student content, papers, submissions and marks now load from the school API and are scoped to the signed-in student. Admin can create student and teacher accounts, issue one-time temporary passwords, create batches, add batch-scoped courses and resources, generate editable AI drafts, schedule papers to batches/individual accounts, and review the consolidated assignment report.
 
-The visual system uses the existing product direction requested by the owner: rose/pink accents, white surfaces, soft pink cards, DM Sans / Plus Jakarta Sans typography, responsive sidebar navigation and compact mobile navigation.
+Student exam attempts are individual per account. The exam room includes a server-issued deadline, countdown, per-answer autosave/resume, manual submission and objective auto-grading. Written answers can be analysed by the AI Examiner to propose question-level marks and feedback, but the result remains unpublished until a teacher/admin approves the marks.
 
-Any visible learning figures, courses, resource examples, calendar entries and prior results on the current UI are preview data. They must never be presented as live student records. The UI labels itself as a preview until the student account and course data services are connected.
-
-The My Papers page makes a read-only request to `GET {VITE_EXAMS_API_URL}/api/exams/published` when configured. It deliberately does not start an exam yet: current paper attempts accept a user-entered name and roll number, not a verified student session or a paper assignment check. Exam start remains disabled until that security and identity gap is closed.
+The existing FastAPI `/api/exams/published` endpoints are not used for secure student attempts; the new Vercel `/api/school` route owns the authenticated account and assignment workflow. The separate old paper publishing API remains available for its existing Android workflow.
 
 ## Roles and account model (next backend phase)
 
@@ -46,7 +37,7 @@ Implement server-side roles:
 
 Student accounts should be created/invited by an admin or imported from a validated spreadsheet. Student self-registration should not grant enrolment or access to unassigned papers. Use an immutable student ID and a unique roll number scoped to an institution/batch where appropriate.
 
-Authentication must use password hashing (Argon2id or bcrypt), short-lived server-side sessions in secure HttpOnly/SameSite cookies, CSRF protection for cookie-authenticated mutations, rate limits and audit events. Never store passwords, admin tokens or answer keys in the browser bundle.
+The current web prototype uses the existing server-side scrypt password hashing helper, signed seven-day HttpOnly/SameSite=Lax school-session cookies (Secure on Vercel), same-origin checks on POST mutations, IP/user rate limits and server-side role checks. Student/teacher accounts cannot self-register; only the configured platform owner can create them. Temporary passwords are returned once and must be changed on first login. Admin login reuses the existing owner account, and the Guri Learn student/teacher cookie is separate from the legacy device-bound messenger cookie. Passwords and marking keys are never placed in the client bundle.
 
 ## Core data entities
 
@@ -62,7 +53,7 @@ A production model should support:
 - evaluations, evaluation_question_marks, teacher_approvals
 - notifications, audit_events
 
-The current paper API stores the two initial paper types and attempts as private JSON files in GitHub. That is a useful no-database prototype and the first milestone should preserve it while the API contract is stabilised. However, simultaneous student attempts, frequent autosaves, unique constraints, reporting queries and transactional grading will eventually require transactional storage (for example PostgreSQL). Do not silently migrate storage or introduce a paid service without an explicit owner decision. Put storage behind a repository/service interface so JSON storage can remain an adapter during the prototype.
+The new web school API stores school account, batch, course, question, paper, assignment and attempt records in the configured Upstash Redis instance. Attempt answers are stored as per-attempt Redis hashes and each attempt has an independent student ID. This reuses the already-configured Redis service and avoids introducing another paid service. Redis is currently the persistence layer, but the prototype does not yet implement a fully transactional repository or robust concurrent uniqueness/locking across every multi-key write. Load testing, atomic submission receipts, write versioning and a relational database migration should be addressed before high-volume institutional deployment. The older FastAPI paper API continues to use its GitHub JSON storage independently.
 
 ## Paper lifecycle
 
@@ -131,18 +122,27 @@ A scheduled paper should be visible based on server time and assignment eligibil
 - All admin/teacher mutations are authorised and auditable.
 - Written AI marks remain provisional until teacher approval.
 
-## Delivery phases
+## Delivery status on this branch
 
-1. Student portal shell and rose/pink responsive design (implemented in this branch).
-2. Student authentication, role-based access, account and batch management.
-3. Courses, subjects, chapters, lessons and resource library.
-4. Question bank and AI Paper Creator draft/approval workflow.
-5. Paper scheduling, batch/individual assignment and notifications.
-6. Secure exam room, server deadline, autosave, submission receipt.
-7. Objective grading, AI-assisted written evaluation and teacher approval.
-8. Consolidated results, analytics, exports and QA.
-9. Production security review and deployment configuration.
+1. Pink responsive portal, Student/Admin/Teacher login switch and account-specific workspaces — implemented.
+2. Admin-created student and teacher accounts, unique school usernames, temporary credentials and first-login password reset — implemented.
+3. Batch creation and student-to-batch assignment — implemented.
+4. Persistent courses, chapters and external study-resource links with optional batch scope — implemented.
+5. Manual question-bank entry and AI paper draft generation/validation/edit/save — implemented; each AI paper is rate-limited and remains a draft.
+6. Paper schedule with batch/individual account scope and start/end windows — implemented.
+7. Student-specific exam attempt, server-side deadline, autosave/resume, submit and deterministic objective grading — implemented.
+8. AI written marking proposals and teacher/admin approval before publication — implemented.
+9. Per-account submission/marks report — implemented. Advanced analytics charts, export, audit log UI and automated reminders remain future work.
+10. Production QA, concurrency tests and security audit — still required.
 
-## Current limitations
+## Current limitations and deployment notes
 
-This branch is phase 1 UI work. It does not yet contain verified student authentication, real account enrolments, course/resource persistence, paper-to-student assignment, attempt start integration, answer autosave, AI evaluation or live analytics. The sample data shown on most pages is explicitly illustrative. The existing FastAPI paper endpoints are retained as a prototype foundation and are not treated as a complete multi-account production system.
+- This is a Redis-backed prototype, not a high-volume transactional exam platform. It requires the existing Vercel Upstash Redis credentials and the existing Groq secret for AI generation/evaluation.
+- Admin login requires the already-configured owner login and a valid `NIXORA_OWNER_USER_ID`. The owner creates student and teacher usernames. There is no public student self-registration or password-recovery screen.
+- A teacher can view consolidated reports and review/approve submitted written work. Detailed teacher-to-subject/batch scoping and multi-teacher assignment management are not yet available.
+- Study resources are stored as secure HTTPS/site-relative links; direct file upload, storage quota, video streaming and signed-file permissions are not yet implemented.
+- Practice tests, homework management, student notifications, export to CSV/PDF, analytics charts and detailed audit logs are not yet part of this milestone.
+- AI Paper Creator and AI Examiner require the configured Groq API key and are subject to model/provider availability and rate limits. AI suggestions must be checked; only a teacher/admin approval publishes written marks.
+- Automated tests with real admin/student accounts, multi-browser concurrency, data retention/backups and security review are still required before relying on the platform for high-stakes examinations.
+- The legacy FastAPI paper endpoints remain separate for the Android Coaching & Exam Control workflow and are not the source of truth for web student attempts.
+- The local Guri Windows/Android runtime stays intact and separate from the web school portal.
