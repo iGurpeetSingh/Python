@@ -327,10 +327,6 @@ export default function App() {
     }
   };
 
-  const [agentPlannerIdea, setAgentPlannerIdea] = useState('');
-  const [agentPlannerDraft, setAgentPlannerDraft] = useState<any>(null);
-  const [agentPlannerHistory, setAgentPlannerHistory] = useState<any[]>([]);
-  const [agentPlannerReview, setAgentPlannerReview] = useState('');
 
   const createAgentPlan = async () => {
     const idea = agentPlannerIdea.trim();
