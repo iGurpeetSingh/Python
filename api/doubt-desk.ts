@@ -72,7 +72,7 @@ function sameOrigin(req: any): boolean {
 async function listIndexed<T>(index: string, recordPrefix: string): Promise<T[]> {
   const ids = await getSet(index);
   const rows = await Promise.all(ids.map((id) => getJson<T>(recordPrefix + id)));
-  return rows.filter((item): item is T => Boolean(item));
+  return rows.filter((item) => item !== null) as T[];
 }
 async function readStudentItems<T>(kind: string, studentId: string): Promise<T[]> {
   const storageKind: Record<string, string> = {
@@ -82,7 +82,7 @@ async function readStudentItems<T>(kind: string, studentId: string): Promise<T[]
   const ids = await getSet(idsKey(kind, studentId));
   const collection = storageKind[kind] || kind;
   const rows = await Promise.all(ids.map((id) => getJson<T>(key(collection, id))));
-  return rows.filter((item): item is T => Boolean(item));
+  return rows.filter((item) => item !== null) as T[];
 }
 async function pushNotification(studentId: string, title: string, body: string, type: string): Promise<void> {
   const preferences = await getJson<StudentPreferences>(key('preferences', studentId));
