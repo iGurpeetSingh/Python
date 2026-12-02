@@ -1,0 +1,638 @@
+import { randomUUID } from 'node:crypto';
+import { currentSchoolAccount, type SchoolAccount } from '../server/lib/auth.js';
+import { addToSet, getJson, getSet, redis, setJson } from '../server/lib/store.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
+
+export const config = { maxDuration: 25 };
+
+type DoubtMessage = { id: string; role: 'student' | 'assistant'; text: string; createdAt: number };
+type DoubtRecord = {
+  id: string; studentId: string; subject: string; chapter: string; question: string;
+  status: 'waiting' | 'answered' | 'archived'; messages: DoubtMessage[];
+  createdAt: number; updatedAt: number;
+};
+type PracticeQuestion = { id: string; prompt: string; options: string[]; correctIndex: number; explanation: string; difficulty: string };
+type PracticeTest = { id: string; studentId: string; subject: string; chapter: string; difficulty: string; title: string; questions: PracticeQuestion[]; createdAt: number };
+type PracticeAttempt = {
+  id: string; studentId: string; testId: string; subject: string; chapter: string;
+  answers: Record<string, number>; score: number; correct: number; attempted: number;
+  total: number; percentage: number; createdAt: number;
+};
+type PlanTask = { id: string; subject: string; topic: string; title: string; durationMinutes: number; taskType: string; priority: 'high' | 'medium' | 'low'; status: 'pending' | 'in_progress' | 'completed' };
+type StudyPlan = { id: string; studentId: string; date: string; title: string; availableMinutes: number; generatedBy: 'AI' | 'Smart rules'; tasks: PlanTask[]; createdAt: number; updatedAt: number };
+type HelperRequest = {
+  id: string; studentId: string; studentName: string; batchId: string; subject: string;
+  topic: string; question: string; status: 'open' | 'in_progress' | 'answered' | 'closed';
+  assignedTeacherId?: string; assignedTeacherName?: string; createdAt: number; updatedAt: number;
+};
+type HelperMessage = { id: string; requestId: string; senderId: string; senderName: string; senderRole: string; text: string; helpful?: boolean; createdAt: number };
+type NotificationRecord = { id: string; studentId: string; title: string; body: string; type: string; readAt: number | null; createdAt: number };
+type Achievement = { id: string; title: string; description: string; icon: string; unlockedAt: number };
+type StudentPreferences = { inAppNotifications: boolean; studyReminders: boolean; achievementAlerts: boolean };
+
+const prefix = 'school:dd:';
+const stamp = () => Date.now();
+const clean = (value: unknown, max = 240) => String(value ?? '').trim().slice(0, max);
+const key = (kind: string, id: string) => prefix + kind + ':' + id;
+const idsKey = (kind: string, studentId: string) => prefix + kind + ':student:' + studentId;
+
+function todayKey(at = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+function shiftDay(day: string, amount: number): string {
+  const date = new Date(day + 'T00:00:00.000Z');
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+}
+async function studentFor(req: any, res: any): Promise<SchoolAccount | null> {
+  const account = await currentSchoolAccount(req);
+  if (!account || account.disabled || account.role !== 'student') {
+    res.status(401).json({ error: 'Please sign in with your student account.' });
+    return null;
+  }
+  return account;
+}
+async function staffFor(req: any, res: any): Promise<SchoolAccount | null> {
+  const account = await currentSchoolAccount(req);
+  if (!account || account.disabled || !['teacher', 'admin'].includes(account.role)) {
+    res.status(403).json({ error: 'Teacher or admin access is required.' });
+    return null;
+  }
+  return account;
+}
+function sameOrigin(req: any): boolean {
+  const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim().toLowerCase();
+  const origin = String(req.headers?.origin || req.headers?.referer || '');
+  if (!host || !origin) return false;
+  try {
+    const parsed = new URL(origin);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.host.toLowerCase() === host;
+  } catch { return false; }
+}
+async function listIndexed<T>(index: string, recordPrefix: string): Promise<T[]> {
+  const ids = await getSet(index);
+  const rows = await Promise.all(ids.map((id) => getJson<T>(recordPrefix + id)));
+  return rows.filter((item): item is T => Boolean(item));
+}
+async function readStudentItems<T>(kind: string, studentId: string): Promise<T[]> {
+  return listIndexed<T>(idsKey(kind, studentId), key(kind, ''));
+}
+async function pushNotification(studentId: string, title: string, body: string, type: string): Promise<void> {
+  const preferences = await getJson<StudentPreferences>(key('preferences', studentId));
+  if (preferences?.inAppNotifications === false) return;
+  const notification: NotificationRecord = {
+    id: randomUUID(), studentId, title: clean(title, 100), body: clean(body, 500),
+    type: clean(type, 40), readAt: null, createdAt: stamp(),
+  };
+  await setJson(key('notification', notification.id), notification);
+  await addToSet(idsKey('notifications', studentId), notification.id);
+}
+async function recordActivity(studentId: string, activityType: string, detail: Record<string, unknown> = {}): Promise<void> {
+  const at = stamp();
+  const day = todayKey(new Date(at));
+  await addToSet(prefix + 'activity-days:' + studentId, day);
+  const activity = { id: randomUUID(), studentId, type: clean(activityType, 40), detail, createdAt: at, day };
+  await setJson(key('activity', activity.id), activity);
+  await addToSet(idsKey('activities', studentId), activity.id);
+}
+async function getStreak(studentId: string): Promise<{ current: number; activeDays: string[] }> {
+  const days = (await getSet(prefix + 'activity-days:' + studentId)).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
+  const active = new Set(days);
+  const today = todayKey();
+  let cursor = active.has(today) ? today : shiftDay(today, -1);
+  let current = 0;
+  while (active.has(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
+  return { current, activeDays: days.slice(-35) };
+}
+async function unlockAchievement(studentId: string, achievement: Omit<Achievement, 'unlockedAt'>): Promise<void> {
+  const unlockKey = key('achievement-unlocked', studentId + ':' + achievement.id);
+  const reserved = await redis(['SET', unlockKey, String(stamp()), 'NX']);
+  if (reserved !== 'OK') return;
+  const record: Achievement = { ...achievement, unlockedAt: stamp() };
+  await setJson(key('achievement', studentId + ':' + achievement.id), record);
+  await addToSet(idsKey('achievements', studentId), achievement.id);
+  await pushNotification(studentId, 'Achievement unlocked: ' + achievement.title, achievement.description, 'achievement');
+}
+async function evaluateAchievements(studentId: string): Promise<void> {
+  const [doubts, practiceAttempts, streak, helpfulCount] = await Promise.all([
+    readStudentItems<DoubtRecord>('doubts', studentId),
+    readStudentItems<PracticeAttempt>('practice-attempts', studentId),
+    getStreak(studentId),
+    redis(['GET', key('helpful-count', studentId)]),
+  ]);
+  const answeredQuestions = practiceAttempts.reduce((sum, attempt) => sum + attempt.attempted, 0);
+  const solvedDoubts = doubts.filter((doubt) => doubt.status === 'answered').length;
+  const totalQuestions = practiceAttempts.reduce((sum, attempt) => sum + attempt.total, 0);
+  const correct = practiceAttempts.reduce((sum, attempt) => sum + attempt.correct, 0);
+  const mathAttempts = practiceAttempts.filter((attempt) => /math/i.test(attempt.subject));
+  const mathTotal = mathAttempts.reduce((sum, attempt) => sum + attempt.attempted, 0);
+  const mathCorrect = mathAttempts.reduce((sum, attempt) => sum + attempt.correct, 0);
+  const badges = [
+    ...(doubts.length ? [{ id: 'first_doubt', title: 'Curious Mind', description: 'Asked your first learning doubt.', icon: 'message-circle-question' }] : []),
+    ...(practiceAttempts.length >= 10 ? [{ id: 'quick_learner', title: 'Quick Learner', description: 'Completed 10 practice tests.', icon: 'zap' }] : []),
+    ...(mathTotal >= 10 && mathCorrect / mathTotal >= 0.9 ? [{ id: 'math_master', title: 'Math Master', description: 'Scored at least 90% across 10 or more Mathematics questions.', icon: 'calculator' }] : []),
+    ...(streak.current >= 7 ? [{ id: 'consistent_learner', title: 'Consistent Learner', description: 'Maintained a 7-day learning streak.', icon: 'flame' }] : []),
+    ...(answeredQuestions >= 100 ? [{ id: 'knowledge_champion', title: 'Knowledge Champion', description: 'Attempted 100 practice questions.', icon: 'trophy' }] : []),
+    ...(Number(helpfulCount || 0) >= 20 ? [{ id: 'helpful_student', title: 'Helpful Student', description: 'Had 20 peer answers marked helpful.', icon: 'heart-handshake' }] : []),
+    ...(solvedDoubts >= 5 ? [{ id: 'doubt_solver', title: 'Doubt Solver', description: 'Solved five learning doubts with AI support.', icon: 'lightbulb' }] : []),
+  ];
+  for (const badge of badges) await unlockAchievement(studentId, badge);
+}
+async function groqJson(system: string, prompt: string, maxTokens = 4000): Promise<any> {
+  const apiKey = process.env.GROQ_API_KEY || '';
+  if (!apiKey) throw new Error('AI is not configured on this deployment. Add GROQ_API_KEY to enable AI generation.');
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-120b',
+      messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+      response_format: { type: 'json_object' }, max_completion_tokens: maxTokens, temperature: 0.25,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error(String(data?.error?.message || 'AI request failed.').slice(0, 220));
+  const raw = data?.choices?.[0]?.message?.content;
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('AI returned an empty response.');
+  return JSON.parse(raw);
+}
+async function practiceMetrics(studentId: string) {
+  const [attempts, doubts, streak, plans] = await Promise.all([
+    readStudentItems<PracticeAttempt>('practice-attempts', studentId),
+    readStudentItems<DoubtRecord>('doubts', studentId),
+    getStreak(studentId),
+    readStudentItems<StudyPlan>('plans', studentId),
+  ]);
+  const questions = attempts.reduce((sum, a) => sum + a.attempted, 0);
+  const correct = attempts.reduce((sum, a) => sum + a.correct, 0);
+  const bySubject = new Map<string, { subject: string; correct: number; attempted: number; tests: number }>();
+  const byTopic = new Map<string, { subject: string; topic: string; correct: number; attempted: number }>();
+  for (const attempt of attempts) {
+    const subject = bySubject.get(attempt.subject) || { subject: attempt.subject, correct: 0, attempted: 0, tests: 0 };
+    subject.correct += attempt.correct; subject.attempted += attempt.attempted; subject.tests += 1; bySubject.set(attempt.subject, subject);
+    const topicKey = attempt.subject + '::' + attempt.chapter;
+    const topic = byTopic.get(topicKey) || { subject: attempt.subject, topic: attempt.chapter, correct: 0, attempted: 0 };
+    topic.correct += attempt.correct; topic.attempted += attempt.attempted; byTopic.set(topicKey, topic);
+  }
+  const subjects = [...bySubject.values()].map((x) => ({ ...x, accuracy: x.attempted ? Math.round((x.correct / x.attempted) * 100) : 0 })).sort((a, b) => a.accuracy - b.accuracy);
+  const topics = [...byTopic.values()].map((x) => ({ ...x, accuracy: x.attempted ? Math.round((x.correct / x.attempted) * 100) : 0 })).sort((a, b) => a.accuracy - b.accuracy);
+  const solvedDoubts = doubts.filter((d) => d.status === 'answered').length;
+  const latestPlans = plans.sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
+  return {
+    totalTests: attempts.length, totalQuestions: questions, correctAnswers: correct,
+    overallAccuracy: questions ? Math.round((correct / questions) * 100) : 0,
+    solvedDoubts, totalDoubts: doubts.length, streak: streak.current,
+    subjects, topics, attempts: attempts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20), latestPlans,
+  };
+}
+async function notificationList(studentId: string): Promise<NotificationRecord[]> {
+  const items = await readStudentItems<NotificationRecord>('notifications', studentId);
+  return items.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+}
+async function planForToday(studentId: string): Promise<StudyPlan | null> {
+  const plans = await readStudentItems<StudyPlan>('plans', studentId);
+  return plans.filter((plan) => plan.date === todayKey()).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
+}
+function buildFallbackPlan(subjects: string[], weakTopics: Array<{ subject: string; topic: string }>, availableMinutes: number): Omit<StudyPlan, 'id' | 'studentId' | 'createdAt' | 'updatedAt'> {
+  const focus = [...new Set([...weakTopics.map((x) => x.subject), ...subjects])].filter(Boolean).slice(0, 5);
+  if (!focus.length) focus.push('Mathematics', 'Science', 'English');
+  const topics = weakTopics.length ? weakTopics : focus.map((subject) => ({ subject, topic: 'Core concepts' }));
+  let remaining = availableMinutes;
+  const tasks: PlanTask[] = [];
+  for (let i = 0; i < Math.min(6, topics.length + 1) && remaining >= 10; i += 1) {
+    const item = topics[i % topics.length];
+    const duration = Math.min(remaining, i === 0 ? 30 : 20);
+    tasks.push({ id: randomUUID(), subject: item.subject, topic: item.topic, title: (i === 0 ? 'Revise ' : 'Practise ') + item.topic, durationMinutes: duration, taskType: i === tasks.length ? 'revision' : 'practice', priority: i === 0 ? 'high' : 'medium', status: 'pending' });
+    remaining -= duration;
+  }
+  if (remaining >= 10) tasks.push({ id: randomUUID(), subject: 'Mixed', topic: 'Recall', title: 'Quick recap and self-check', durationMinutes: remaining, taskType: 'revision', priority: 'low', status: 'pending' });
+  return { date: todayKey(), title: 'Your daily study plan', availableMinutes, generatedBy: 'Smart rules', tasks };
+}
+async function getHelperMessages(requestId: string): Promise<HelperMessage[]> {
+  const ids = await getSet(key('helper-message-ids', requestId));
+  const messages = await Promise.all(ids.map((id) => getJson<HelperMessage>(key('helper-message', id))));
+  return messages.filter((message): message is HelperMessage => Boolean(message)).sort((a, b) => a.createdAt - b.createdAt);
+}
+async function canAccessHelperRequest(account: SchoolAccount, request: HelperRequest): Promise<boolean> {
+  if (account.role === 'admin' || account.role === 'teacher' || request.studentId === account.id) return true;
+  return account.role === 'student' && Boolean(account.batchId) && account.batchId === request.batchId;
+}
+
+export default async function handler(req: any, res: any) {
+  const action = String(req.query?.action || new URL(req.url || '/', 'https://gurilearn.local').searchParams.get('action') || '').toLowerCase();
+  res.setHeader('Cache-Control', 'no-store, private');
+  try {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return res.status(403).json({ error: 'Cross-origin request blocked.' });
+      if (!checkBodySize(req, res, 250000) || !isPlainObject(req.body)) {
+        if (!res.headersSent) return res.status(400).json({ error: 'Invalid request body.' });
+        return;
+      }
+    }
+    if (!await enforceRateLimit(req, res, { scope: 'doubt-desk-ip', limit: 180, windowSeconds: 60 })) return;
+
+    const account = await currentSchoolAccount(req);
+    if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your verified school account.' });
+
+    if (action === 'dashboard' && req.method === 'GET') {
+      if (account.role !== 'student') return res.status(403).json({ error: 'Student dashboard only.' });
+      const [metrics, plan, doubts, recommendations, notifications, achievements, activities] = await Promise.all([
+        practiceMetrics(account.id), planForToday(account.id), readStudentItems<DoubtRecord>('doubts', account.id),
+        getJson<any>(key('recommendations', account.id)), notificationList(account.id),
+        readStudentItems<Achievement>('achievements', account.id), readStudentItems<any>('activities', account.id),
+      ]);
+      const activePlan = plan || null;
+      const activeTasks = activePlan?.tasks || [];
+      const unread = notifications.filter((item) => !item.readAt).length;
+      const recentDoubts = doubts.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
+      const todayActivity = activities.filter((item) => item.day === todayKey()).length;
+      return res.status(200).json({
+        student: { id: account.id, name: account.displayName, batchId: account.batchId, className: '' },
+        greeting: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }),
+        metrics: { streak: metrics.streak, openDoubts: doubts.filter((x) => x.status === 'waiting').length, solvedDoubts: metrics.solvedDoubts, tests: metrics.totalTests, accuracy: metrics.overallAccuracy, questions: metrics.totalQuestions, todayTasks: activeTasks.length, completedTasks: activeTasks.filter((t) => t.status === 'completed').length, unreadNotifications: unread, achievements: achievements.length, todayActivity },
+        plan: activePlan, recentDoubts, recommendations: Array.isArray(recommendations?.items) ? recommendations.items : [],
+        achievements: achievements.sort((a, b) => b.unlockedAt - a.unlockedAt).slice(0, 6),
+        weeklyActivity: (await getSet(prefix + 'activity-days:' + account.id)).filter((d) => d >= shiftDay(todayKey(), -6)).sort(),
+      });
+    }
+
+    if (action === 'doubts' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const items = await readStudentItems<DoubtRecord>('doubts', student.id);
+      return res.status(200).json({ items: items.sort((a, b) => b.updatedAt - a.updatedAt) });
+    }
+
+    if (action === 'create-doubt' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-ai-doubt', identity: student.id, keyMode: 'identity', limit: 12, windowSeconds: 3600 })) return;
+      const subject = clean(req.body.subject, 80), chapter = clean(req.body.chapter, 120), question = clean(req.body.question, 4000);
+      if (!subject || question.length < 8) return res.status(400).json({ error: 'Choose a subject and enter a doubt of at least 8 characters.' });
+      const at = stamp();
+      const doubt: DoubtRecord = { id: randomUUID(), studentId: student.id, subject, chapter, question, status: 'waiting', messages: [{ id: randomUUID(), role: 'student', text: question, createdAt: at }], createdAt: at, updatedAt: at };
+      await setJson(key('doubt', doubt.id), doubt);
+      await addToSet(idsKey('doubts', student.id), doubt.id);
+      await recordActivity(student.id, 'doubt_asked', { subject, chapter });
+      try {
+        const answer = await groqJson(
+          'You are DoubtDesk, a patient school tutor. Explain the provided student doubt in simple, age-appropriate language. Show clear numbered working steps, define symbols, and do not invent facts. Return JSON only: answer (string), steps (array of strings), keyConcepts (array of strings), followUpQuestions (array of strings).',
+          'Student class/batch: ' + (student.batchId || 'not specified') + '. Subject: ' + subject + '. Chapter: ' + chapter + '. Doubt: ' + question,
+          2600,
+        );
+        const responseText = [clean(answer.answer, 3500), ...(Array.isArray(answer.steps) ? answer.steps.slice(0, 8).map((x: unknown, i: number) => (i + 1) + '. ' + clean(x, 500)) : [])].filter(Boolean).join('\n\n');
+        const aiMessage: DoubtMessage = { id: randomUUID(), role: 'assistant', text: responseText || 'Let us work through this concept one step at a time.', createdAt: stamp() };
+        doubt.messages.push(aiMessage); doubt.status = 'answered'; doubt.updatedAt = stamp();
+        await setJson(key('doubt', doubt.id), doubt);
+        await pushNotification(student.id, 'Your doubt has been answered', subject + ': ' + question.slice(0, 100), 'doubt');
+        await evaluateAchievements(student.id);
+        return res.status(201).json({ doubt, ai: { keyConcepts: Array.isArray(answer.keyConcepts) ? answer.keyConcepts.slice(0, 8).map((x: unknown) => clean(x, 100)) : [], followUpQuestions: Array.isArray(answer.followUpQuestions) ? answer.followUpQuestions.slice(0, 5).map((x: unknown) => clean(x, 180)) : [] } });
+      } catch (error) {
+        console.error('DoubtDesk doubt solver failed', error);
+        doubt.status = 'waiting'; doubt.updatedAt = stamp();
+        await setJson(key('doubt', doubt.id), doubt);
+        return res.status(202).json({ doubt, warning: error instanceof Error ? error.message.slice(0, 180) : 'AI could not answer this doubt yet.' });
+      }
+    }
+
+    if (action === 'reply-doubt' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const doubtId = clean(req.body.doubtId, 80), text = clean(req.body.text, 2500);
+      const doubt = await getJson<DoubtRecord>(key('doubt', doubtId));
+      if (!doubt || doubt.studentId !== student.id) return res.status(404).json({ error: 'Doubt not found.' });
+      if (!text) return res.status(400).json({ error: 'Enter a follow-up message.' });
+      doubt.messages.push({ id: randomUUID(), role: 'student', text, createdAt: stamp() });
+      doubt.updatedAt = stamp(); doubt.status = 'waiting';
+      await setJson(key('doubt', doubt.id), doubt);
+      try {
+        const answer = await groqJson(
+          'You are DoubtDesk, a patient tutor continuing an existing lesson. Answer the latest student message in context. Keep the explanation simple and correct. Return JSON only with answer (string) and steps (array of strings).',
+          JSON.stringify({ subject: doubt.subject, chapter: doubt.chapter, conversation: doubt.messages.slice(-12).map((m) => ({ role: m.role, text: m.text })) }),
+          2200,
+        );
+        const answerText = [clean(answer.answer, 3000), ...(Array.isArray(answer.steps) ? answer.steps.slice(0, 6).map((x: unknown, i: number) => (i + 1) + '. ' + clean(x, 450)) : [])].filter(Boolean).join('\n\n');
+        doubt.messages.push({ id: randomUUID(), role: 'assistant', text: answerText || 'Let us break it down into smaller steps.', createdAt: stamp() });
+        doubt.status = 'answered'; doubt.updatedAt = stamp();
+        await setJson(key('doubt', doubt.id), doubt);
+        await pushNotification(student.id, 'Doubt follow-up answered', doubt.subject + ': your tutor replied.', 'doubt');
+        await evaluateAchievements(student.id);
+        return res.status(200).json({ doubt });
+      } catch (error) {
+        await setJson(key('doubt', doubt.id), doubt);
+        return res.status(202).json({ doubt, warning: error instanceof Error ? error.message.slice(0, 180) : 'AI reply is temporarily unavailable.' });
+      }
+    }
+
+    if (action === 'study-plan' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const plans = await readStudentItems<StudyPlan>('plans', student.id);
+      return res.status(200).json({ items: plans.sort((a, b) => b.createdAt - a.createdAt).slice(0, 14), today: plans.filter((p) => p.date === todayKey()).sort((a, b) => b.createdAt - a.createdAt)[0] || null });
+    }
+
+    if (action === 'generate-study-plan' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-ai-plan', identity: student.id, keyMode: 'identity', limit: 10, windowSeconds: 3600 })) return;
+      const availableMinutes = Math.max(20, Math.min(480, Math.floor(Number(req.body.availableMinutes) || 120)));
+      const requestedSubjects = Array.isArray(req.body.subjects) ? req.body.subjects.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 6) : [];
+      const metrics = await practiceMetrics(student.id);
+      const weakTopics = metrics.topics.filter((topic) => topic.attempted >= 3 && topic.accuracy < 70).slice(0, 5);
+      let generatedBy: 'AI' | 'Smart rules' = 'AI';
+      let tasks: PlanTask[] = [];
+      let title = 'Your personalised study plan';
+      try {
+        const ai = await groqJson(
+          'You are an evidence-based learning planner. Create a balanced daily plan for a school student. Prioritise weak topics supported by performance data; include revision, practice and breaks. Task minutes must be integers 10-60. Return JSON only: title and tasks array with subject, topic, title, durationMinutes, taskType, priority. Do not exceed the available minutes.',
+          JSON.stringify({ studentName: student.displayName, availableMinutes, requestedSubjects, weakTopics, recentSubjectPerformance: metrics.subjects }),
+          2600,
+        );
+        title = clean(ai.title || title, 100);
+        const maxTasks = Array.isArray(ai.tasks) ? ai.tasks.slice(0, 10) : [];
+        tasks = maxTasks.map((task: any) => ({
+          id: randomUUID(), subject: clean(task.subject || 'General', 80), topic: clean(task.topic || '', 120),
+          title: clean(task.title || 'Study session', 140),
+          durationMinutes: Math.max(10, Math.min(60, Math.floor(Number(task.durationMinutes) || 20))),
+          taskType: clean(task.taskType || 'study', 30),
+          priority: ['high', 'medium', 'low'].includes(task.priority) ? task.priority : 'medium', status: 'pending',
+        }));
+        let remaining = availableMinutes;
+        tasks = tasks.map((task) => { const durationMinutes = Math.min(task.durationMinutes, Math.max(0, remaining)); remaining -= durationMinutes; return { ...task, durationMinutes }; }).filter((task) => task.durationMinutes >= 10);
+        if (!tasks.length) throw new Error('AI did not return a usable daily plan.');
+      } catch (error) {
+        generatedBy = 'Smart rules';
+        const fallback = buildFallbackPlan(requestedSubjects, weakTopics, availableMinutes);
+        title = fallback.title; tasks = fallback.tasks;
+        console.warn('DoubtDesk planner used fallback:', error instanceof Error ? error.message : 'AI unavailable');
+      }
+      const plan: StudyPlan = { id: randomUUID(), studentId: student.id, date: todayKey(), title, availableMinutes, generatedBy, tasks, createdAt: stamp(), updatedAt: stamp() };
+      await setJson(key('plan', plan.id), plan); await addToSet(idsKey('plans', student.id), plan.id);
+      await recordActivity(student.id, 'plan_created', { generatedBy });
+      return res.status(201).json({ plan });
+    }
+
+    if (action === 'complete-study-task' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const planId = clean(req.body.planId, 80), taskId = clean(req.body.taskId, 80);
+      const plan = await getJson<StudyPlan>(key('plan', planId));
+      if (!plan || plan.studentId !== student.id) return res.status(404).json({ error: 'Study plan not found.' });
+      const task = plan.tasks.find((item) => item.id === taskId);
+      if (!task) return res.status(404).json({ error: 'Study task not found.' });
+      task.status = req.body.status === 'in_progress' ? 'in_progress' : 'completed';
+      plan.updatedAt = stamp();
+      await setJson(key('plan', plan.id), plan);
+      if (task.status === 'completed') {
+        await recordActivity(student.id, 'study_task_completed', { subject: task.subject, topic: task.topic, durationMinutes: task.durationMinutes });
+        await pushNotification(student.id, 'Study task completed', task.title + ' has been marked complete.', 'study');
+        await evaluateAchievements(student.id);
+      }
+      return res.status(200).json({ plan });
+    }
+
+    if (action === 'generate-practice' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-ai-practice', identity: student.id, keyMode: 'identity', limit: 12, windowSeconds: 3600 })) return;
+      const subject = clean(req.body.subject, 80), chapter = clean(req.body.chapter, 120);
+      const difficulty = ['easy', 'medium', 'hard', 'mixed'].includes(req.body.difficulty) ? req.body.difficulty : 'mixed';
+      const questionCount = Math.max(5, Math.min(20, Math.floor(Number(req.body.questionCount) || 10)));
+      if (!subject || !chapter) return res.status(400).json({ error: 'Choose a subject and chapter.' });
+      const ai = await groqJson(
+        'You are an expert school question setter. Generate accurate, age-appropriate MCQs. Each question must have exactly four distinct options and a verified zero-based correctIndex. Include a clear short explanation. Avoid ambiguous wording. Return JSON only with title and questions array of prompt, options, correctIndex, explanation, difficulty.',
+        JSON.stringify({ subject, chapter, difficulty, questionCount }),
+        6500,
+      );
+      if (!Array.isArray(ai.questions) || ai.questions.length !== questionCount) return res.status(502).json({ error: 'AI returned an incorrect question count. Please try again.' });
+      const questions: PracticeQuestion[] = ai.questions.map((raw: any) => {
+        const options = Array.isArray(raw.options) ? raw.options.slice(0, 4).map((x: unknown) => clean(x, 300)) : [];
+        const correctIndex = Number(raw.correctIndex);
+        if (!clean(raw.prompt, 2000) || options.length !== 4 || options.some((x: string) => !x) || new Set(options).size !== 4 || !Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex > 3) {
+          throw new Error('AI generated an invalid MCQ or answer key. Please generate the test again.');
+        }
+        return { id: randomUUID(), prompt: clean(raw.prompt, 2000), options, correctIndex, explanation: clean(raw.explanation, 1200), difficulty: clean(raw.difficulty || difficulty, 20) };
+      });
+      const test: PracticeTest = { id: randomUUID(), studentId: student.id, subject, chapter, difficulty, title: clean(ai.title || (subject + ' · ' + chapter), 120), questions, createdAt: stamp() };
+      await setJson(key('practice-test', test.id), test); await addToSet(idsKey('practice-tests', student.id), test.id);
+      return res.status(201).json({ test: { ...test, questions: test.questions.map(({ correctIndex, explanation, ...q }) => q) } });
+    }
+
+    if (action === 'practice-tests' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const [tests, attempts] = await Promise.all([
+        readStudentItems<PracticeTest>('practice-tests', student.id), readStudentItems<PracticeAttempt>('practice-attempts', student.id),
+      ]);
+      const latest = new Map<string, PracticeAttempt>();
+      for (const attempt of attempts.sort((a, b) => b.createdAt - a.createdAt)) if (!latest.has(attempt.testId)) latest.set(attempt.testId, attempt);
+      return res.status(200).json({ items: tests.sort((a, b) => b.createdAt - a.createdAt).slice(0, 30).map((test) => ({
+        ...test, questions: test.questions.map(({ correctIndex, explanation, ...q }) => q), latestAttempt: latest.get(test.id) || null,
+      })) });
+    }
+
+    if (action === 'submit-practice' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const testId = clean(req.body.testId, 80), rawAnswers = isPlainObject(req.body.answers) ? req.body.answers : {};
+      const test = await getJson<PracticeTest>(key('practice-test', testId));
+      if (!test || test.studentId !== student.id) return res.status(404).json({ error: 'Practice test not found.' });
+      const answers: Record<string, number> = {};
+      let correct = 0, attempted = 0;
+      const review = test.questions.map((question) => {
+        const selection = Number(rawAnswers[question.id]);
+        const valid = Object.prototype.hasOwnProperty.call(rawAnswers, question.id) && Number.isInteger(selection) && selection >= 0 && selection < question.options.length;
+        if (valid) { attempted += 1; answers[question.id] = selection; }
+        const isCorrect = valid && selection === question.correctIndex;
+        if (isCorrect) correct += 1;
+        return { questionId: question.id, prompt: question.prompt, selectedIndex: valid ? selection : null, correctIndex: question.correctIndex, correct: isCorrect, explanation: question.explanation, options: question.options };
+      });
+      const total = test.questions.length;
+      const attempt: PracticeAttempt = { id: randomUUID(), studentId: student.id, testId: test.id, subject: test.subject, chapter: test.chapter, answers, score: correct, correct, attempted, total, percentage: Math.round((correct / total) * 100), createdAt: stamp() };
+      await setJson(key('practice-attempt', attempt.id), attempt); await addToSet(idsKey('practice-attempts', student.id), attempt.id);
+      await recordActivity(student.id, 'practice_test_submitted', { subject: test.subject, chapter: test.chapter, correct, total });
+      await pushNotification(student.id, 'Practice test graded', test.title + ': ' + correct + '/' + total + ' correct.', 'practice');
+      await evaluateAchievements(student.id);
+      return res.status(201).json({ attempt, review });
+    }
+
+    if (action === 'analytics' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const metrics = await practiceMetrics(student.id);
+      const activities = await readStudentItems<any>('activities', student.id);
+      const activityByDay = new Map<string, number>();
+      for (const item of activities) activityByDay.set(item.day, (activityByDay.get(item.day) || 0) + 1);
+      const weekly = Array.from({ length: 7 }, (_, i) => {
+        const day = shiftDay(todayKey(), i - 6);
+        return { day, count: activityByDay.get(day) || 0 };
+      });
+      return res.status(200).json({ ...metrics, weekly });
+    }
+
+    if (action === 'recommendations' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const value = await getJson<any>(key('recommendations', student.id));
+      if (value?.items?.length) return res.status(200).json(value);
+      const metrics = await practiceMetrics(student.id);
+      const items = metrics.topics.filter((x) => x.attempted >= 2 && x.accuracy < 75).slice(0, 4).map((x) => ({
+        id: randomUUID(), title: 'Practise ' + x.topic, body: x.subject + ' accuracy is ' + x.accuracy + '%. Try a short focused revision set.', subject: x.subject, topic: x.topic, action: 'practice', createdAt: stamp(),
+      }));
+      if (!items.length) items.push({ id: randomUUID(), title: 'Build your learning baseline', body: 'Complete a short practice set so DoubtDesk can identify your strong and weak topics.', subject: 'Mathematics', topic: 'Core concepts', action: 'practice', createdAt: stamp() });
+      const output = { items };
+      await setJson(key('recommendations', student.id), output);
+      return res.status(200).json(output);
+    }
+
+    if (action === 'generate-recommendations' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-ai-recommendations', identity: student.id, keyMode: 'identity', limit: 8, windowSeconds: 3600 })) return;
+      const metrics = await practiceMetrics(student.id);
+      let items: any[] = [];
+      try {
+        const ai = await groqJson(
+          'You are a careful learning coach. Recommend specific next learning actions based on verified performance evidence. Do not diagnose from fewer than 3 attempts. Return JSON only with recommendations array containing title, body, subject, topic, action.',
+          JSON.stringify({ subjects: metrics.subjects, topics: metrics.topics, totalTests: metrics.totalTests, solvedDoubts: metrics.solvedDoubts }),
+          2300,
+        );
+        items = (Array.isArray(ai.recommendations) ? ai.recommendations : []).slice(0, 5).map((item: any) => ({
+          id: randomUUID(), title: clean(item.title, 100), body: clean(item.body, 300), subject: clean(item.subject, 80), topic: clean(item.topic, 120),
+          action: ['practice', 'revise', 'doubt'].includes(item.action) ? item.action : 'practice', createdAt: stamp(),
+        })).filter((item: any) => item.title && item.body);
+      } catch (error) {
+        console.warn('DoubtDesk recommendations fallback:', error instanceof Error ? error.message : 'AI unavailable');
+      }
+      if (!items.length) {
+        items = metrics.topics.filter((x) => x.attempted >= 2 && x.accuracy < 75).slice(0, 4).map((x) => ({
+          id: randomUUID(), title: 'Improve ' + x.topic, body: x.subject + ' accuracy is ' + x.accuracy + '%. Revise this topic and try a fresh practice set.', subject: x.subject, topic: x.topic, action: 'practice', createdAt: stamp(),
+        }));
+      }
+      if (!items.length) items = [{ id: randomUUID(), title: 'Start with a baseline test', body: 'Take a short practice test to unlock evidence-based recommendations.', subject: 'Mathematics', topic: 'Core concepts', action: 'practice', createdAt: stamp() }];
+      await setJson(key('recommendations', student.id), { items, updatedAt: stamp() });
+      return res.status(200).json({ items, generatedBy: 'AI or smart rules' });
+    }
+
+    if (action === 'achievements' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const unlocked = await readStudentItems<Achievement>('achievements', student.id);
+      const definitions = [
+        { id: 'first_doubt', title: 'Curious Mind', description: 'Ask your first learning doubt.', icon: 'message-circle-question', threshold: '1 doubt' },
+        { id: 'quick_learner', title: 'Quick Learner', description: 'Complete 10 practice tests.', icon: 'zap', threshold: '10 tests' },
+        { id: 'math_master', title: 'Math Master', description: 'Reach at least 90% across 10 Mathematics questions.', icon: 'calculator', threshold: '90% accuracy' },
+        { id: 'consistent_learner', title: 'Consistent Learner', description: 'Maintain a 7-day learning streak.', icon: 'flame', threshold: '7 days' },
+        { id: 'knowledge_champion', title: 'Knowledge Champion', description: 'Attempt 100 practice questions.', icon: 'trophy', threshold: '100 questions' },
+        { id: 'helpful_student', title: 'Helpful Student', description: 'Receive 20 helpful votes on your peer answers.', icon: 'heart-handshake', threshold: '20 helpful votes' },
+        { id: 'doubt_solver', title: 'Doubt Solver', description: 'Get five doubts solved.', icon: 'lightbulb', threshold: '5 solved doubts' },
+      ];
+      const byId = new Map(unlocked.map((item) => [item.id, item]));
+      return res.status(200).json({ items: definitions.map((item) => ({ ...item, unlockedAt: byId.get(item.id)?.unlockedAt || null })) });
+    }
+
+    if (action === 'notifications' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      return res.status(200).json({ items: await notificationList(student.id) });
+    }
+
+    if (action === 'mark-notifications-read' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const ids = Array.isArray(req.body.ids) ? req.body.ids.map((x: unknown) => clean(x, 80)).slice(0, 50) : [];
+      const owned = new Set(await getSet(idsKey('notifications', student.id)));
+      for (const id of ids) if (owned.has(id)) {
+        const item = await getJson<NotificationRecord>(key('notification', id));
+        if (item && item.studentId === student.id && !item.readAt) await setJson(key('notification', id), { ...item, readAt: stamp() });
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'preferences' && req.method === 'GET') {
+      const student = await studentFor(req, res); if (!student) return;
+      const preferences = await getJson<StudentPreferences>(key('preferences', student.id));
+      return res.status(200).json({ preferences: preferences || { inAppNotifications: true, studyReminders: true, achievementAlerts: true } });
+    }
+
+    if (action === 'save-preferences' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const preferences: StudentPreferences = {
+        inAppNotifications: req.body.inAppNotifications !== false,
+        studyReminders: req.body.studyReminders !== false,
+        achievementAlerts: req.body.achievementAlerts !== false,
+      };
+      await setJson(key('preferences', student.id), preferences);
+      return res.status(200).json({ preferences });
+    }
+
+    if (action === 'helper-requests' && req.method === 'GET') {
+      if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Access denied.' });
+      const ids = await getSet(prefix + 'helper-requests:index');
+      const all = (await Promise.all(ids.map((id) => getJson<HelperRequest>(key('helper-request', id))))).filter((x): x is HelperRequest => Boolean(x));
+      const items = account.role === 'student'
+        ? all.filter((item) => item.studentId === account.id || (item.status === 'open' && Boolean(account.batchId) && item.batchId === account.batchId))
+        : all.filter((item) => item.status !== 'closed' || item.updatedAt > stamp() - 7 * 86400000);
+      return res.status(200).json({ items: items.sort((a, b) => b.updatedAt - a.updatedAt).map((item) => ({ ...item, isOwner: item.studentId === account.id })) });
+    }
+
+    if (action === 'create-helper-request' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const subject = clean(req.body.subject, 80), topic = clean(req.body.topic, 120), question = clean(req.body.question, 2000);
+      if (!subject || question.length < 8) return res.status(400).json({ error: 'Choose a subject and explain your question.' });
+      const request: HelperRequest = { id: randomUUID(), studentId: student.id, studentName: student.displayName, batchId: student.batchId, subject, topic, question, status: 'open', createdAt: stamp(), updatedAt: stamp() };
+      await setJson(key('helper-request', request.id), request); await addToSet(prefix + 'helper-requests:index', request.id);
+      await pushNotification(student.id, 'Help request created', 'Your request is visible to your teachers and classmates in this batch.', 'helper');
+      await recordActivity(student.id, 'helper_request_created', { subject, topic });
+      return res.status(201).json({ request });
+    }
+
+    if (action === 'helper-messages' && req.method === 'GET') {
+      const requestId = clean(req.query.requestId, 80);
+      const request = await getJson<HelperRequest>(key('helper-request', requestId));
+      if (!request || !(await canAccessHelperRequest(account, request))) return res.status(404).json({ error: 'Help request not found.' });
+      return res.status(200).json({ request, messages: await getHelperMessages(requestId) });
+    }
+
+    if (action === 'send-helper-message' && req.method === 'POST') {
+      const requestId = clean(req.body.requestId, 80), text = clean(req.body.text, 1800);
+      const request = await getJson<HelperRequest>(key('helper-request', requestId));
+      if (!request || !(await canAccessHelperRequest(account, request))) return res.status(404).json({ error: 'Help request not found.' });
+      if (!text) return res.status(400).json({ error: 'Enter a message before sending.' });
+      if (request.status === 'closed') return res.status(409).json({ error: 'This help request is closed.' });
+      const message: HelperMessage = { id: randomUUID(), requestId, senderId: account.id, senderName: account.displayName, senderRole: account.role, text, createdAt: stamp() };
+      await setJson(key('helper-message', message.id), message); await addToSet(key('helper-message-ids', requestId), message.id);
+      if (account.id !== request.studentId) {
+        request.status = 'in_progress';
+        if (account.role === 'teacher' || account.role === 'admin') { request.assignedTeacherId = account.id; request.assignedTeacherName = account.displayName; }
+        await pushNotification(request.studentId, 'New reply from ' + account.displayName, request.subject + ': a helper replied to your question.', 'helper');
+      }
+      request.updatedAt = stamp(); await setJson(key('helper-request', request.id), request);
+      if (account.role === 'student' && account.id === request.studentId) {
+        await recordActivity(account.id, 'helper_followup', { requestId });
+      }
+      return res.status(201).json({ message, request });
+    }
+
+    if (action === 'mark-helper-helpful' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const messageId = clean(req.body.messageId, 80);
+      const message = await getJson<HelperMessage>(key('helper-message', messageId));
+      const request = message ? await getJson<HelperRequest>(key('helper-request', message.requestId)) : null;
+      if (!message || !request || request.studentId !== student.id || message.senderRole !== 'student' || message.senderId === student.id) {
+        return res.status(404).json({ error: 'Peer answer not found.' });
+      }
+      const vote = await redis(['SET', key('helpful-vote', student.id + ':' + message.id), '1', 'NX']);
+      if (vote !== 'OK') return res.status(409).json({ error: 'You have already marked this answer helpful.' });
+      await redis(['INCR', key('helpful-count', message.senderId)]);
+      await setJson(key('helper-message', message.id), { ...message, helpful: true });
+      await pushNotification(message.senderId, 'Your answer was marked helpful', 'Another student found your explanation useful.', 'helper');
+      await evaluateAchievements(message.senderId);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'close-helper-request' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const requestId = clean(req.body.requestId, 80);
+      const request = await getJson<HelperRequest>(key('helper-request', requestId));
+      if (!request || request.studentId !== student.id) return res.status(404).json({ error: 'Help request not found.' });
+      request.status = 'closed'; request.updatedAt = stamp(); await setJson(key('helper-request', request.id), request);
+      return res.status(200).json({ request });
+    }
+
+    return res.status(404).json({ error: 'Unknown DoubtDesk API action: ' + action });
+  } catch (error) {
+    console.error('DoubtDesk API error (' + action + ')', error);
+    return res.status(503).json({ error: error instanceof Error ? error.message.slice(0, 260) : 'DoubtDesk service is temporarily unavailable.' });
+  }
+}
