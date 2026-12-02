@@ -202,7 +202,7 @@ async function makeReportRows(): Promise<any[]> {
         username: student.username, rollNumber: student.rollNumber || '',
         batchName: batchMap.get(student.batchId) || 'Unassigned', paperId: paper.id,
         paperTitle: paper.title, startAt: assignment.startAt, endAt: assignment.endAt,
-        status: attempt?.status || (now() > assignment.endAt ? 'missed' : now() < assignment.startAt ? 'scheduled' : 'not_started'),
+        status: attempt?.status === 'in_progress' && now() > attempt.deadlineAt ? 'expired' : attempt?.status || (now() > assignment.endAt ? 'missed' : now() < assignment.startAt ? 'scheduled' : 'not_started'),
         submittedAt: attempt?.submittedAt || null, marks: attempt?.finalMarks ?? attempt?.objectiveMarks ?? null,
         totalMarks: attempt?.totalMarks ?? paper.totalMarks, percentage: attempt?.percentage ?? null,
         attemptId: attempt?.id || null,
@@ -453,7 +453,7 @@ export default async function handler(req: any, res: any) {
         };
         await putRecord('papers', paper);
         for (const question of questions) await putRecord('questions', { ...question, paperId: paper.id, courseId: '', chapterId: '', createdAt: now() });
-        return res.status(201).json({ paper: safePaper(paper, true), draftSaved: true, requiresApproval: true });
+        return res.status(201).json({ paper, draftSaved: true, requiresApproval: true });
       } catch (error) {
         console.error('AI paper generation failed', error);
         return res.status(502).json({ error: error instanceof Error ? error.message : 'AI paper generation failed.' });
@@ -476,7 +476,7 @@ export default async function handler(req: any, res: any) {
       };
       if (!paper.title || !paper.subject) return res.status(400).json({ error: 'Paper title and subject are required.' });
       await putRecord('papers', paper);
-      return res.status(200).json({ paper: safePaper(paper, true) });
+      return res.status(200).json({ paper });
     }
 
     if (action === 'schedule-paper' && req.method === 'POST') {
@@ -601,6 +601,27 @@ export default async function handler(req: any, res: any) {
       };
       await setJson(recordKey('attempts', attempt.id), updated);
       return res.status(200).json({ attempt: updated, message: writtenQuestions.length ? 'Submitted. Written responses are awaiting evaluation.' : 'Submitted and auto-graded.' });
+    }
+
+
+    if (action === 'attempt-detail' && req.method === 'GET') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const attemptId = clean(req.query.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+      const [paper, student, answers] = await Promise.all([
+        getJson<Paper>(recordKey('papers', attempt.paperId)),
+        getJson<SchoolAccount>('school:user:' + attempt.studentId),
+        getAnswers(attempt.id),
+      ]);
+      if (!paper || !student) return res.status(404).json({ error: 'Attempt details are unavailable.' });
+      return res.status(200).json({
+        attempt,
+        student: { id: student.id, username: student.username, displayName: student.displayName, rollNumber: student.rollNumber, batchId: student.batchId },
+        paper,
+        answers,
+      });
     }
 
     if (action === 'ai-examine' && req.method === 'POST') {
