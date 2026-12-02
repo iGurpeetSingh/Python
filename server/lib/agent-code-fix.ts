@@ -1,4 +1,4 @@
-import { getJson, redis, setJson } from './store.js';
+import { getJson, setJson } from './store.js';
 import { isNixoraOwner } from './owner.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 
