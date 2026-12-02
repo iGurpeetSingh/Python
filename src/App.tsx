@@ -305,19 +305,17 @@ export default function App() {
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
   const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
-  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan' | 'approve', idea = '', planId = '') => {
+  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan') => {
     if (!canManageRules || agentCodeFixBusy) return;
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
     try {
-      const result = await api<{state:any;integrations:any;plan?:any;executionQueued?:boolean}>('/api/agent/reply?mode=code-fix', {
-        method: 'POST',
-        body: JSON.stringify({ action: action === 'scan' ? 'status' : action, idea, planId }),
+      const result = await api<{state:any;integrations:any}>('/api/agent/reply?mode=code-fix', {
+        method: 'POST', body: JSON.stringify({ action: action === 'scan' ? 'status' : action }),
       });
       setAgentCodeFixStatus(result.state as AgentCodeFixState);
       setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
-      if (result.plan) setAgentPlannerDraft(result.plan);
-      if (action === 'approve') setNotice('Plan approved. Coding execution will stay locked until isolated runner setup is complete.');
+      setAgentPlannerHistory(result.state.plans || []);
     } catch (error) {
       setAgentCodeFixError(error instanceof Error ? error.message : 'Planner action पूरा नहीं हो पाया।');
     } finally {
