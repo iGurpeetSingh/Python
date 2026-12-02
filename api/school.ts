@@ -12,7 +12,7 @@ import {
 import { clearSession } from '../server/lib/auth.js';
 import { getJson, getSet, addToSet, redis, setJson } from '../server/lib/store.js';
 import { isNixoraOwner } from '../server/lib/owner.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
+import { checkBodySize, enforceRateLimit, isPlainObject, safeSecretMatch } from '../server/lib/security.js';
 
 export const config = { maxDuration: 25 };
 
@@ -81,8 +81,8 @@ async function staffFor(req: any): Promise<Staff | null> {
     return { id: legacy.id, username: legacy.username, displayName: legacy.displayName, role: 'admin' };
   }
   const schoolUser = await currentSchoolAccount(req);
-  if (schoolUser?.role === 'teacher') {
-    return { id: schoolUser.id, username: schoolUser.username, displayName: schoolUser.displayName, role: 'teacher' };
+  if (schoolUser?.role === 'teacher' || schoolUser?.role === 'admin') {
+    return { id: schoolUser.id, username: schoolUser.username, displayName: schoolUser.displayName, role: schoolUser.role };
   }
   return null;
 }
@@ -93,11 +93,15 @@ async function requireStaff(req: any, res: any): Promise<Staff | null> {
 }
 async function requireAdmin(req: any, res: any): Promise<Staff | null> {
   const legacy = await currentUser(req);
-  if (!legacy || !isNixoraOwner(legacy.id)) {
-    res.status(403).json({ error: 'Only the platform owner/admin can perform this action.' });
-    return null;
+  if (legacy && isNixoraOwner(legacy.id)) {
+    return { id: legacy.id, username: legacy.username, displayName: legacy.displayName, role: 'admin' };
   }
-  return { id: legacy.id, username: legacy.username, displayName: legacy.displayName, role: 'admin' };
+  const schoolAccount = await currentSchoolAccount(req);
+  if (schoolAccount?.role === 'admin' && !schoolAccount.disabled) {
+    return { id: schoolAccount.id, username: schoolAccount.username, displayName: schoolAccount.displayName, role: 'admin' };
+  }
+  res.status(403).json({ error: 'Only a verified Guri Learn admin can perform this action.' });
+  return null;
 }
 async function studentFor(req: any, res: any): Promise<SchoolAccount | null> {
   const account = await currentSchoolAccount(req);
@@ -228,6 +232,52 @@ export default async function handler(req: any, res: any) {
       }
     }
     if (!await enforceRateLimit(req, res, { scope: 'school-api-ip', limit: 180, windowSeconds: 60 })) return;
+
+    if (action === 'bootstrap-status' && req.method === 'GET') {
+      const setupKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
+      const existingAdmin = await redis(['GET', 'school:system:admin']);
+      return res.status(200).json({ setupReady: Boolean(setupKey && typeof existingAdmin !== 'string') });
+    }
+
+    if (action === 'bootstrap-admin' && req.method === 'POST') {
+      const expectedKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
+      const suppliedKey = req.body.setupKey;
+      if (!safeSecretMatch(suppliedKey, expectedKey)) return res.status(401).json({ error: 'Initial setup key is invalid.' });
+      const existingAdmin = await redis(['GET', 'school:system:admin']);
+      if (typeof existingAdmin === 'string' && existingAdmin) return res.status(409).json({ error: 'Initial admin has already been created. Use Admin Login.' });
+      const username = clean(req.body.username, 20).toLowerCase();
+      const displayName = clean(req.body.displayName, 60);
+      const password = String(req.body.password || '');
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || !displayName || password.length < 12 || password.length > 128) {
+        return res.status(400).json({ error: 'Enter a name, a valid username and a password of at least 12 characters.' });
+      }
+      const id = randomUUID();
+      const reserved = await redis(['SET', 'school:username:' + username, id, 'NX']);
+      if (reserved !== 'OK') return res.status(409).json({ error: 'This username is already taken.' });
+      const pass = hashPassword(password);
+      const account: SchoolAccount = {
+        id, username, displayName, role: 'admin', batchId: '', rollNumber: '',
+        passwordHash: pass.salt + ':' + pass.hash, createdAt: now(), mustChangePassword: false,
+      };
+      try {
+        await setJson('school:user:' + id, account);
+        await addToSet(INDEX.students, id);
+        const bootstrapped = await redis(['SET', 'school:system:admin', id, 'NX']);
+        if (bootstrapped !== 'OK') {
+          await redis(['SREM', INDEX.students, id]);
+          await redis(['DEL', 'school:username:' + username, 'school:user:' + id]);
+          return res.status(409).json({ error: 'Initial admin setup was already completed in another request.' });
+        }
+      } catch (error) {
+        await redis(['SREM', INDEX.students, id]).catch(() => undefined);
+        await redis(['DEL', 'school:username:' + username, 'school:user:' + id]).catch(() => undefined);
+        throw error;
+      }
+      clearSession(res);
+      clearSchoolSession(res);
+      setSchoolSession(res, id);
+      return res.status(201).json({ user: publicSchoolAccount(account), created: true });
+    }
 
     if (action === 'me' && req.method === 'GET') {
       const legacy = await currentUser(req);
