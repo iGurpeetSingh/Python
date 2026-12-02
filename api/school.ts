@@ -746,7 +746,14 @@ export default async function handler(req: any, res: any) {
       const answers = await getAnswers(attempt.id);
       const objectiveQuestions = paper.questions.filter((q) => q.type === 'objective');
       const writtenQuestions = paper.questions.filter((q) => q.type === 'written');
-      const objectiveMarks = objectiveQuestions.reduce((sum, q) => sum + (Number(answers[q.id]) === Number(q.correctIndex) ? q.marks : 0), 0);
+      const objectiveMarks = objectiveQuestions.reduce((sum, q) => {
+        const rawAnswer = answers[q.id];
+        const selectedIndex = typeof rawAnswer === 'number'
+          ? rawAnswer
+          : typeof rawAnswer === 'string' && rawAnswer.trim() !== '' ? Number(rawAnswer) : Number.NaN;
+        const validSelection = Number.isInteger(selectedIndex) && selectedIndex >= 0 && selectedIndex < (q.options || []).length;
+        return sum + (validSelection && selectedIndex === Number(q.correctIndex) ? q.marks : 0);
+      }, 0);
       const updated: Attempt = {
         ...attempt, status: writtenQuestions.length ? 'awaiting_review' : 'graded',
         submittedAt: now(), submissionReceipt: randomUUID(), objectiveMarks,
