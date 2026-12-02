@@ -182,6 +182,10 @@ export default function App() {
   const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<AgentCodeFixIntegrations | null>(null);
   const [agentCodeFixBusy, setAgentCodeFixBusy] = useState('');
   const [agentCodeFixError, setAgentCodeFixError] = useState('');
+  const [agentPlannerIdea, setAgentPlannerIdea] = useState('');
+  const [agentPlannerDraft, setAgentPlannerDraft] = useState<any>(null);
+  const [agentPlannerHistory, setAgentPlannerHistory] = useState<any[]>([]);
+  const [agentPlannerReview, setAgentPlannerReview] = useState('');
   const [rulesText, setRulesText] = useState('');
   const [rulesLoading, setRulesLoading] = useState(false);
   const [rulesSaving, setRulesSaving] = useState(false);
@@ -330,7 +334,7 @@ export default function App() {
 
   const createAgentPlan = async () => {
     const idea = agentPlannerIdea.trim();
-    if (idea.length < 8 || agentCodeFixBusy) return;
+    if (idea.length < 8 || agentCodeFixBusy || agentCodeFixStatus?.active === false) return;
     setAgentCodeFixBusy('plan');
     setAgentCodeFixError('');
     setAgentPlannerDraft(null);
@@ -355,14 +359,14 @@ export default function App() {
     setAgentCodeFixBusy('approve');
     setAgentCodeFixError('');
     try {
-      const result = await api<{state:any;integrations:any;plan:any;executionQueued:boolean}>('/api/agent/reply?mode=code-fix', {
+      const result = await api<{state:any;integrations:any;plan:any}>('/api/agent/reply?mode=code-fix', {
         method: 'POST', body: JSON.stringify({ action: 'approve', planId }),
       });
       setAgentCodeFixStatus(result.state as AgentCodeFixState);
       setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
       setAgentPlannerDraft(result.plan);
       setAgentPlannerHistory(result.state.plans || []);
-      setNotice('Plan approved. Coding execution अभी locked है; isolated runner connect करना बाकी है।');
+      setNotice('Plan approved. Coding execution is still locked pending isolated runner setup.');
     } catch (error) {
       setAgentCodeFixError(error instanceof Error ? error.message : 'Plan approve नहीं हो पाया।');
     } finally {
