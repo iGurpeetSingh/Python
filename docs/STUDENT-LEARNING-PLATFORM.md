@@ -138,7 +138,7 @@ A scheduled paper should be visible based on server time and assignment eligibil
 ## Current limitations and deployment notes
 
 - This is a Redis-backed prototype, not a high-volume transactional exam platform. It requires the existing Vercel Upstash Redis credentials and the existing Groq secret for AI generation/evaluation.
-- Admin login requires the already-configured owner login and a valid `NIXORA_OWNER_USER_ID`. The owner creates student and teacher usernames. There is no public student self-registration or password-recovery screen.
+- The first Guri Learn admin is created once with the Vercel-only `GURILEARN_ADMIN_SETUP_KEY` bootstrap secret. After that initial admin record exists in Redis, bootstrap permanently closes and future access uses that admin username/password. Admin creates student and teacher accounts. There is no public student self-registration or password-recovery screen.
 - A teacher can view consolidated reports and review/approve submitted written work. Detailed teacher-to-subject/batch scoping and multi-teacher assignment management are not yet available.
 - Study resources are stored as secure HTTPS/site-relative links; direct file upload, storage quota, video streaming and signed-file permissions are not yet implemented.
 - Practice tests, homework management, student notifications, export to CSV/PDF, analytics charts and detailed audit logs are not yet part of this milestone.
