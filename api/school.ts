@@ -211,8 +211,10 @@ async function makeReportRows(): Promise<any[]> {
         batchName: batchMap.get(student.batchId) || 'Unassigned', paperId: paper.id,
         paperTitle: paper.title, startAt: assignment.startAt, endAt: assignment.endAt,
         status: attempt?.status === 'in_progress' && now() > attempt.deadlineAt ? 'expired' : attempt?.status || (now() > assignment.endAt ? 'missed' : now() < assignment.startAt ? 'scheduled' : 'not_started'),
-        submittedAt: attempt?.submittedAt || null, marks: attempt?.finalMarks ?? attempt?.objectiveMarks ?? null,
-        totalMarks: attempt?.totalMarks ?? paper.totalMarks, percentage: attempt?.percentage ?? null,
+        submittedAt: attempt?.submittedAt || null,
+        marks: attempt?.status === 'graded' ? attempt?.finalMarks ?? attempt?.objectiveMarks ?? null : null,
+        totalMarks: attempt?.totalMarks ?? paper.totalMarks,
+        percentage: attempt?.status === 'graded' ? attempt?.percentage ?? null : null,
         attemptId: attempt?.id || null,
       });
     }
@@ -534,6 +536,18 @@ export default async function handler(req: any, res: any) {
           7000,
         );
         const questions = validateQuestions(Array.isArray(generated.questions) ? generated.questions : []);
+        if (questions.length !== brief.questionCount) {
+          throw new Error('AI returned ' + questions.length + ' questions; ' + brief.questionCount + ' were requested. Generate the draft again.');
+        }
+        if (brief.paperType === 'objective' && questions.some((question) => question.type !== 'objective')) {
+          throw new Error('The generated paper contains written questions, but Objective / MCQ was selected. Generate the draft again.');
+        }
+        if (brief.paperType === 'written' && questions.some((question) => question.type !== 'written')) {
+          throw new Error('The generated paper contains MCQs, but Written was selected. Generate the draft again.');
+        }
+        if (brief.paperType === 'mixed' && (!questions.some((question) => question.type === 'objective') || !questions.some((question) => question.type === 'written'))) {
+          throw new Error('A Mixed paper must contain both objective and written questions. Generate the draft again.');
+        }
         const sum = questions.reduce((total, q) => total + q.marks, 0);
         if (sum !== brief.totalMarks) throw new Error('AI marks total ' + sum + ' does not match requested total ' + brief.totalMarks + '. Generate again with a corrected marks distribution.');
         const paper: Paper = {
@@ -714,11 +728,12 @@ export default async function handler(req: any, res: any) {
       const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
       if (!paper) return res.status(404).json({ error: 'Paper not found.' });
       const finalAnswers = isPlainObject(req.body.answers) ? req.body.answers : {};
+      const answerHset: Array<string | number> = ['HSET', 'school:attempt:answers:' + attempt.id];
       for (const [questionId, rawAnswer] of Object.entries(finalAnswers)) {
         if (!paper.questions.some((question) => question.id === questionId)) continue;
-        const answer = answerValue(rawAnswer);
-        await redis(['HSET', 'school:attempt:answers:' + attempt.id, questionId, JSON.stringify(answer)]);
+        answerHset.push(questionId, JSON.stringify(answerValue(rawAnswer)));
       }
+      if (answerHset.length > 2) await redis(answerHset);
       const answers = await getAnswers(attempt.id);
       const objectiveQuestions = paper.questions.filter((q) => q.type === 'objective');
       const writtenQuestions = paper.questions.filter((q) => q.type === 'written');
