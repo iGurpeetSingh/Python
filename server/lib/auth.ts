@@ -134,7 +134,7 @@ export type SchoolAccount = {
   id: string;
   username: string;
   displayName: string;
-  role: 'student' | 'teacher';
+  role: 'student' | 'teacher' | 'admin';
   batchId: string;
   rollNumber: string;
   passwordHash: string;
