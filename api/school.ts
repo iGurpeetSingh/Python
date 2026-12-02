@@ -13,6 +13,7 @@ import { clearSession } from '../server/lib/auth.js';
 import { getJson, getSet, addToSet, redis, setJson } from '../server/lib/store.js';
 import { isNixoraOwner } from '../server/lib/owner.js';
 import { checkBodySize, enforceRateLimit, isPlainObject, safeSecretMatch } from '../server/lib/security.js';
+import doubtDeskHandler from '../server/lib/doubt-desk.js';
 
 export const config = { maxDuration: 25 };
 
@@ -234,6 +235,10 @@ async function makeReportRows(): Promise<any[]> {
 export default async function handler(req: any, res: any) {
   const action = String(req.query?.action || new URL(req.url || '/', 'https://gurilearn.local').searchParams.get('action') || '').toLowerCase();
   res.setHeader('Cache-Control', 'no-store, private');
+  if (action.startsWith('dd-')) {
+    req.query = { ...(req.query || {}), action: action.slice(3) };
+    return doubtDeskHandler(req, res);
+  }
   try {
     if (req.method !== 'GET' && req.method !== 'POST') {
       res.setHeader('Allow', 'GET, POST');
