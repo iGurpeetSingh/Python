@@ -133,7 +133,7 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
   </div>;
 }
 
-function AdminView({ user, data, refresh, notify }: { user: User; data: AdminData | null; refresh: () => Promise<void>; notify: (message: string, kind?: 'success' | 'error' | 'info') => void }) {
+function AdminView({ user, data, refresh, logout, loading, loadError, notify }: { user: User; data: AdminData | null; refresh: () => Promise<void>; logout: () => Promise<void>; loading: boolean; loadError: string; notify: (message: string, kind?: 'success' | 'error' | 'info') => void }) {
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState(false);
   const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string } | null>(null);
@@ -165,10 +165,10 @@ function AdminView({ user, data, refresh, notify }: { user: User; data: AdminDat
     { id: 'reports', label: 'Reports & Examiner', icon: ClipboardList },
   ];
   const nav = user.role === 'teacher' ? adminNav.filter((item) => ['overview', 'reports'].includes(item.id)) : adminNav;
-  const run = async (action: string, body: any, success: string) => {
+  const run = async (action: string, body: any, success: string): Promise<boolean> => {
     setBusy(true);
-    try { await schoolApi(action, 'POST', body); await refresh(); notify(success, 'success'); }
-    catch (error) { notify(error instanceof Error ? error.message : 'Operation failed.', 'error'); }
+    try { await schoolApi(action, 'POST', body); await refresh(); notify(success, 'success'); return true; }
+    catch (error) { notify(error instanceof Error ? error.message : 'Operation failed.', 'error'); return false; }
     finally { setBusy(false); }
   };
   const createBatch = async (event: FormEvent) => {
@@ -256,16 +256,16 @@ function AdminView({ user, data, refresh, notify }: { user: User; data: AdminDat
     } else {
       question.rubric = questionForm.rubric; question.answerGuide = questionForm.rubric;
     }
-    await run('create-question', { question }, 'Question added to the bank.');
-    setQuestionForm({ prompt: '', type: 'objective', marks: '1', options: '', correctIndex: '0', rubric: '' });
+    const saved = await run('create-question', { question }, 'Question added to the bank.');
+    if (saved) setQuestionForm({ prompt: '', type: 'objective', marks: '1', options: '', correctIndex: '0', rubric: '' });
   };
   const schedulePaper = async (event: FormEvent) => {
     event.preventDefault();
-    await run('schedule-paper', {
+    const scheduled = await run('schedule-paper', {
       paperId: scheduleForm.paperId, startAt: new Date(scheduleForm.startAt).toISOString(),
       endAt: new Date(scheduleForm.endAt).toISOString(), batchIds: selectedBatches, studentIds: selectedStudents,
     }, 'Paper scheduled and assigned to the selected accounts.');
-    setSelectedBatches([]); setSelectedStudents([]);
+    if (scheduled) { setSelectedBatches([]); setSelectedStudents([]); }
   };
   const openReview = async (attemptId: string) => {
     setReviewBusy(true);
@@ -314,13 +314,15 @@ function AdminView({ user, data, refresh, notify }: { user: User; data: AdminDat
   return <div className="gl-shell">
     <aside className="gl-side">
       <div className="gl-brand"><span><GraduationCap size={22}/></span><b>Guri<span>Learn</span></b></div>
-      <div className="gl-side-tag"><ShieldCheck size={13}/> ADMIN WORKSPACE</div>
+      <div className="gl-side-tag"><ShieldCheck size={13}/> {user.role === 'admin' ? 'ADMIN WORKSPACE' : 'TEACHER WORKSPACE'}</div>
       <nav>{nav.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => { setTab(item.id); setReview(null); }}><Icon size={17}/>{item.label}</button>; })}</nav>
-      <div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Learning operations</b><p>Manage your institute's courses, papers and student progress.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.role === 'admin' ? 'Platform admin' : 'Teacher account'}</small></span></div></div>
+      <div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Learning operations</b><p>Manage your institute's courses, papers and student progress.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.role === 'admin' ? 'Platform admin' : 'Teacher account'}</small></span><button type="button" className="gl-icon-button" onClick={() => void logout()} title="Sign out" aria-label="Sign out"><LogOut size={15}/></button></div></div>
     </aside>
     <main className="gl-main">
       <header className="gl-top"><div><span>GURI LEARN</span><b>{nav.find((item) => item.id === tab)?.label || 'Admin workspace'}</b></div><div className="gl-top-right"><span className="gl-role-chip">{user.role.toUpperCase()}</span><button className="gl-icon-button" onClick={() => void refresh()} title="Refresh data"><RefreshCw size={16}/></button></div></header>
       <div className="gl-content">
+        {loading && <div className="gl-loading" role="status"><RefreshCw size={15}/> Loading institute records…</div>}
+        {loadError && <Notice kind="error"><span>{loadError}</span> <button type="button" className="gl-text-button" onClick={() => void refresh()}>Retry</button></Notice>}
         {tab === 'overview' && <>
           <Heading kicker="INSTITUTE OVERVIEW" title={'Welcome, ' + user.displayName} subtitle="A consolidated view of students, scheduled papers and evaluation." action={<button className="gl-button outline" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh data</button>}/>
           <div className="gl-stats">
@@ -356,7 +358,7 @@ function AdminView({ user, data, refresh, notify }: { user: User; data: AdminDat
           <div className="gl-two-col paper-studio-grid"><Panel><div className="gl-panel-title"><div><span>GENERATE A DRAFT</span><h3>Paper requirements</h3></div><Sparkles size={18}/></div><form className="gl-form gl-grid-form" onSubmit={generatePaper}><label>Class / grade<input value={paperForm.className} onChange={(e) => setPaperForm({ ...paperForm, className: e.target.value })}/></label><label>Subject<input value={paperForm.subject} onChange={(e) => setPaperForm({ ...paperForm, subject: e.target.value })} required/></label><label className="span-two">Chapter / topic<input value={paperForm.topic} onChange={(e) => setPaperForm({ ...paperForm, topic: e.target.value })} placeholder="e.g. Linear Equations in Two Variables" required/></label><label>Question count<input type="number" min="1" max="50" value={paperForm.questionCount} onChange={(e) => setPaperForm({ ...paperForm, questionCount: e.target.value })}/></label><label>Total marks<input type="number" min="1" max="300" value={paperForm.totalMarks} onChange={(e) => setPaperForm({ ...paperForm, totalMarks: e.target.value })}/></label><label>Duration (minutes)<input type="number" min="5" max="300" value={paperForm.durationMinutes} onChange={(e) => setPaperForm({ ...paperForm, durationMinutes: e.target.value })}/></label><label>Difficulty<select value={paperForm.difficulty} onChange={(e) => setPaperForm({ ...paperForm, difficulty: e.target.value })}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="moderate">Moderate</option><option value="hard">Hard</option></select></label><label>Paper type<select value={paperForm.paperType} onChange={(e) => setPaperForm({ ...paperForm, paperType: e.target.value })}><option value="objective">Objective / MCQ</option><option value="written">Written</option><option value="mixed">Mixed</option></select></label><label>Language<select value={paperForm.language} onChange={(e) => setPaperForm({ ...paperForm, language: e.target.value })}><option>English</option><option>Hindi</option><option>Hindi + English</option></select></label><button className="gl-button primary" disabled={busy}><Sparkles size={15}/> {busy ? 'Generating…' : 'Generate AI paper draft'}</button></form></Panel>
             <Panel><div className="gl-panel-title"><div><span>CONTENT PIPELINE</span><h3>Review before release</h3></div><ShieldCheck size={18}/></div><ol className="gl-steps"><li><b>Generate</b><p>AI drafts questions, answer keys and written marking rubrics.</p></li><li><b>Verify</b><p>Check syllabus, question wording, answers and total marks.</p></li><li><b>Save</b><p>Keep the paper in draft status. Nothing is visible to students yet.</p></li><li><b>Schedule</b><p>Choose a release window and assign batches or selected student accounts.</p></li></ol><Notice kind="info">AI-generated questions are suggestions. A teacher/admin must validate the answers before the paper is assigned.</Notice></Panel></div>
           {draftPaper && <Panel className="gl-paper-editor"><div className="gl-panel-title"><div><span>EDITABLE DRAFT · {draftPaper.questions.length} QUESTIONS</span><h3>{draftPaper.title}</h3><p>{draftPaper.subject} · {draftPaper.className} · {draftPaper.durationMinutes} min · {draftPaper.totalMarks} marks</p></div><span className="gl-status warning">Draft — not published</span></div><label className="gl-single-field">Paper title<input value={draftPaper.title} onChange={(e) => setDraftPaper({ ...draftPaper, title: e.target.value })}/></label>{draftPaper.questions.map((q, index) => <div className="gl-question-editor" key={q.id}><div className="gl-question-index">Q{index + 1}</div><div className="gl-question-fields"><label>Question<textarea rows={2} value={q.prompt} onChange={(e) => updateQuestion(q.id, { prompt: e.target.value })}/></label><div className="gl-question-subfields"><label>Marks<input type="number" min="1" max="100" value={q.marks} onChange={(e) => updateQuestion(q.id, { marks: Number(e.target.value) })}/></label><span className="gl-status">{q.type}</span></div>{q.type === 'objective' ? <><label>Options (one per line)<textarea rows={4} value={(q.options || []).join('\n')} onChange={(e) => updateQuestion(q.id, { options: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })}/></label><label>Correct option number (1-based)<input type="number" min="1" max={(q.options || []).length} value={Number(q.correctIndex || 0) + 1} onChange={(e) => updateQuestion(q.id, { correctIndex: Number(e.target.value) - 1 })}/></label></> : <label>Marking rubric / answer guide<textarea rows={3} value={q.rubric || q.answerGuide || ''} onChange={(e) => updateQuestion(q.id, { rubric: e.target.value, answerGuide: e.target.value })}/></label>}</div></div>)}<div className="gl-editor-foot"><span>Current marks total: <b>{draftPaper.questions.reduce((sum, q) => sum + Number(q.marks || 0), 0)}</b></span><button className="gl-button primary" disabled={busy} onClick={() => void savePaper()}><Save size={15}/> Save verified draft</button></div></Panel>}
-          <Panel><div className="gl-panel-title"><div><span>SAVED PAPERS</span><h3>Draft and scheduled papers</h3></div></div><div className="gl-paper-list">{adminData.papers.map((paper) => <div key={paper.id}><span><b>{paper.title}</b><small>{paper.subject} · {paper.questions.length} questions · {paper.totalMarks} marks</small></span><span className={'gl-status ' + (paper.status === 'scheduled' ? 'success' : 'warning')}>{paper.status}</span><button className="gl-button outline small" onClick={() => setDraftPaper(paper)}>Edit draft</button></div>)}{!adminData.papers.length && <Empty title="No question papers" body="Generate a paper to start building your question library."/>}</div></Panel>
+          <Panel><div className="gl-panel-title"><div><span>SAVED PAPERS</span><h3>Draft and scheduled papers</h3></div></div><div className="gl-paper-list">{adminData.papers.map((paper) => <div key={paper.id}><span><b>{paper.title}</b><small>{paper.subject} · {paper.questions.length} questions · {paper.totalMarks} marks</small></span><span className={'gl-status ' + (paper.status === 'scheduled' ? 'success' : 'warning')}>{paper.status}</span><button className="gl-button outline small" disabled={paper.status === 'scheduled'} onClick={() => setDraftPaper(paper)}>{paper.status === 'scheduled' ? 'Locked' : 'Edit draft'}</button></div>)}{!adminData.papers.length && <Empty title="No question papers" body="Generate a paper to start building your question library."/>}</div></Panel>
         </>}
         {tab === 'questionbank' && <>
           <Heading kicker="QUESTION LIBRARY" title="Question Bank" subtitle="Build a reusable question pool with answer keys and written marking rubrics."/>
@@ -400,6 +402,8 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
   const [changingPassword, setChangingPassword] = useState(false);
   const submitOnce = useRef('');
   const savedAnswersRef = useRef<Record<string, any>>({});
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const autosaveTimerRef = useRef<number | null>(null);
   const reload = async () => {
     setLoading(true);
     try {
@@ -416,6 +420,14 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [exam?.attempt.id]);
+  const queueAnswerSave = (attemptId: string, updates: Record<string, any>) => {
+    const task = saveQueueRef.current.catch(() => undefined).then(async () => {
+      await schoolApi('exam-save', 'POST', { attemptId, answers: updates });
+      Object.assign(savedAnswersRef.current, updates);
+    });
+    saveQueueRef.current = task.then(() => undefined, () => undefined);
+    return task;
+  };
   useEffect(() => {
     if (!exam || !Object.keys(answers).length) return;
     const changed = Object.entries(answers).filter(([questionId, answer]) =>
@@ -423,20 +435,21 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     );
     if (!changed.length) return;
     const timeout = window.setTimeout(async () => {
+      if (autosaveTimerRef.current === timeout) autosaveTimerRef.current = null;
       try {
         setSaveState('Saving answers…');
-        await schoolApi('exam-save', 'POST', {
-          attemptId: exam.attempt.id,
-          answers: Object.fromEntries(changed),
-        });
-        for (const [questionId, answer] of changed) savedAnswersRef.current[questionId] = answer;
+        await queueAnswerSave(exam.attempt.id, Object.fromEntries(changed));
         setSaveState('Saved just now');
       } catch (error) {
         setSaveState('Save failed');
         notify(error instanceof Error ? error.message : 'Autosave failed. Check your connection.', 'error');
       }
     }, 450);
-    return () => window.clearTimeout(timeout);
+    autosaveTimerRef.current = timeout;
+    return () => {
+      window.clearTimeout(timeout);
+      if (autosaveTimerRef.current === timeout) autosaveTimerRef.current = null;
+    };
   }, [answers, exam?.attempt.id]);
   useEffect(() => {
     if (!exam || clockNow < exam.attempt.deadlineAt || submitOnce.current === exam.attempt.id) return;
@@ -455,6 +468,9 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
         data = await schoolApi('exam-start', 'POST', { assignmentId: paperItem.assignmentId });
         data.answers = {};
       }
+      saveQueueRef.current = Promise.resolve();
+      if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
       setExam({ attempt: data.attempt, paper: data.paper });
       setAnswers(data.answers || {});
       savedAnswersRef.current = data.answers || {};
@@ -466,7 +482,12 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     if (!exam) return;
     setExamBusy(true);
     try {
-      const response = await schoolApi<{ attempt: Attempt; message: string; receipt?: string }>('exam-submit', 'POST', { attemptId: exam.attempt.id, answers });
+      const attemptId = exam.attempt.id;
+      const finalAnswers = { ...answers };
+      if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+      await saveQueueRef.current;
+      const response = await schoolApi<{ attempt: Attempt; message: string; receipt?: string }>('exam-submit', 'POST', { attemptId, answers: finalAnswers });
       setExam(null); setAnswers({});
       notify(automatic ? 'Time ended. Your saved answers have been submitted.' : (response.message || 'Exam submitted successfully.'), 'success');
       await reload(); setTab('results');
@@ -486,7 +507,7 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
 
   if (user.mustChangePassword) return <div className="gl-auth-screen"><div className="gl-auth-card"><div className="gl-auth-brand"><span><GraduationCap size={25}/></span><div><b>Guri<span>Learn</span></b><small>Secure student account</small></div></div><div className="gl-auth-intro"><span>FIRST SIGN IN</span><h1>Set your own<br/>password.</h1><p>Your admin-created temporary password must be replaced before you enter the student workspace.</p></div><form className="gl-form" onSubmit={changePassword}><label>New password<input type="password" minLength={10} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 10 characters" required/></label><button className="gl-button primary full" disabled={changingPassword}>Update password <ArrowRight size={16}/></button><button type="button" className="gl-text-button" onClick={() => void logout()}>Sign out</button></form></div></div>;
 
-  if (exam) return <div className="gl-exam-shell"><header className="gl-exam-top"><div className="gl-brand"><span><GraduationCap size={20}/></span><b>Guri<span>Learn</span></b></div><div className="gl-exam-title"><b>{exam.paper.title}</b><small>{exam.paper.subject} · {exam.paper.totalMarks} marks</small></div><div className={'gl-exam-timer ' + (remaining < 5 * 60000 ? 'urgent' : '')}><Clock3 size={17}/><span>{timeLeft(remaining)}</span></div></header><div className="gl-exam-body"><div className="gl-exam-instructions"><span>{exam.paper.instructions || 'Answer all questions.'}</span><small>{saveState}</small></div>{exam.paper.questions.map((q, index) => <Panel className="gl-exam-question" key={q.id}><div className="gl-exam-qhead"><span>QUESTION {index + 1}</span><b>{q.marks} marks</b></div><h3>{q.prompt}</h3>{q.type === 'objective' ? <div className="gl-options">{(q.options || []).map((option, i) => <label key={i} className={String(answers[q.id]) === String(i) ? 'selected' : ''}><input type="radio" name={q.id} checked={String(answers[q.id] ?? '') === String(i)} onChange={() => setAnswer(q.id, i)}/><span>{String.fromCharCode(65 + i)}</span>{option}</label>)}</div> : <label className="gl-answer-input"><span>Your answer</span><textarea rows={6} maxLength={5000} value={answers[q.id] || ''} onChange={(e) => setAnswer(q.id, e.target.value)} placeholder="Write your answer here…"/></label>}</Panel>)}<div className="gl-exam-submit"><span>{Object.keys(answers).length} question(s) answered · {saveState}</span><button className="gl-button primary" disabled={examBusy} onClick={() => { if (window.confirm('Submit your paper now? You cannot change answers after submission.')) void submitExam(false); }}>{examBusy ? 'Submitting…' : 'Submit paper'} <ArrowRight size={15}/></button></div></div></div>;
+  if (exam) return <div className="gl-exam-shell"><header className="gl-exam-top"><div className="gl-brand"><span><GraduationCap size={20}/></span><b>Guri<span>Learn</span></b></div><div className="gl-exam-title"><b>{exam.paper.title}</b><small>{exam.paper.subject} · {exam.paper.totalMarks} marks</small></div><div className={'gl-exam-timer ' + (remaining < 5 * 60000 ? 'urgent' : '')}><Clock3 size={17}/><span>{timeLeft(remaining)}</span></div></header><div className="gl-exam-body"><div className="gl-exam-instructions"><span>{exam.paper.instructions || 'Answer all questions.'}</span><small>{saveState}</small></div>{exam.paper.questions.map((q, index) => <Panel className="gl-exam-question" key={q.id}><div className="gl-exam-qhead"><span>QUESTION {index + 1}</span><b>{q.marks} marks</b></div><h3>{q.prompt}</h3>{q.type === 'objective' ? <div className="gl-options">{(q.options || []).map((option, i) => <label key={i} className={String(answers[q.id]) === String(i) ? 'selected' : ''}><input type="radio" name={q.id} checked={String(answers[q.id] ?? '') === String(i)} onChange={() => setAnswer(q.id, i)} disabled={examBusy}/><span>{String.fromCharCode(65 + i)}</span>{option}</label>)}</div> : <label className="gl-answer-input"><span>Your answer</span><textarea rows={6} maxLength={5000} disabled={examBusy} value={answers[q.id] || ''} onChange={(e) => setAnswer(q.id, e.target.value)} placeholder="Write your answer here…"/></label>}</Panel>)}<div className="gl-exam-submit"><span>{Object.keys(answers).length} question(s) answered · {saveState}</span><button className="gl-button primary" disabled={examBusy} onClick={() => { if (window.confirm('Submit your paper now? You cannot change answers after submission.')) void submitExam(false); }}>{examBusy ? 'Submitting…' : 'Submit paper'} <ArrowRight size={15}/></button></div></div></div>;
 
   const studentNav = [{ id: 'overview', label: 'Overview', icon: Activity }, { id: 'courses', label: 'My Courses', icon: BookOpen }, { id: 'papers', label: 'My Papers', icon: FileQuestion }, { id: 'results', label: 'My Results', icon: Award }];
   return <div className="gl-shell student-shell"><aside className="gl-side"><div className="gl-brand"><span><GraduationCap size={22}/></span><b>Guri<span>Learn</span></b></div><div className="gl-side-tag"><BookOpen size={13}/> STUDENT WORKSPACE</div><nav>{studentNav.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><Icon size={17}/>{item.label}</button>; })}</nav><div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Keep learning</b><p>Complete your lessons and check your scheduled papers regularly.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.rollNumber ? 'Roll ' + user.rollNumber : 'Student account'}</small></span><button className="gl-icon-button" onClick={() => void logout()} title="Sign out"><LogOut size={15}/></button></div></div></aside>
@@ -520,6 +541,8 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [adminData, setAdminData] = useState<AdminData | null>(null);
+  const [adminDataLoading, setAdminDataLoading] = useState(false);
+  const [adminDataError, setAdminDataError] = useState('');
   const [toast, setToast] = useState<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   const toastTimer = useRef<number | null>(null);
   const notify = (message: string, kind: 'success' | 'error' | 'info' = 'info') => {
@@ -536,8 +559,18 @@ export default function App() {
     return () => { active = false; if (toastTimer.current) window.clearTimeout(toastTimer.current); };
   }, []);
   const refreshAdmin = async () => {
-    const data = await schoolApi<AdminData>('admin-data');
-    setAdminData(data);
+    setAdminDataLoading(true);
+    setAdminDataError('');
+    try {
+      const data = await schoolApi<AdminData>('admin-data');
+      setAdminData(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Institute data could not be loaded.';
+      setAdminDataError(message);
+      throw error;
+    } finally {
+      setAdminDataLoading(false);
+    }
   };
   useEffect(() => {
     if (!user) { setAdminData(null); return; }
@@ -568,11 +601,11 @@ export default function App() {
   };
   const logout = async () => {
     try { await schoolApi('logout', 'POST', {}); }
-    finally { setUser(null); setAdminData(null); notify('Signed out.', 'success'); }
+    finally { setUser(null); setAdminData(null); setAdminDataError(''); notify('Signed out.', 'success'); }
   };
   if (checking) return <div className="gl-splash"><span className="gl-splash-logo"><GraduationCap size={26}/></span><b>Guri<span>Learn</span></b><small>Checking your secure session…</small></div>;
   return <>
-    {!user ? <LoginScreen onLogin={login}/> : user.role !== 'admin' && user.mustChangePassword ? <FirstLoginPassword user={user} logout={logout} notify={notify}/> : user.role === 'student' ? <StudentView user={user} logout={logout} notify={notify}/> : <AdminView user={user} data={adminData} refresh={refreshAdmin} notify={notify}/>}
+    {!user ? <LoginScreen onLogin={login}/> : user.role !== 'admin' && user.mustChangePassword ? <FirstLoginPassword user={user} logout={logout} notify={notify}/> : user.role === 'student' ? <StudentView user={user} logout={logout} notify={notify}/> : <AdminView user={user} data={adminData} refresh={refreshAdmin} logout={logout} loading={adminDataLoading || (!adminData && !adminDataError)} loadError={adminDataError} notify={notify}/>}
     {toast && <div className={'gl-toast ' + toast.kind}><span>{toast.kind === 'success' ? <CheckCircle2 size={17}/> : toast.kind === 'error' ? <CircleHelp size={17}/> : <Activity size={17}/>}</span>{toast.message}<button onClick={() => setToast(null)} aria-label="Dismiss"><X size={15}/></button></div>}
   </>;
 }
