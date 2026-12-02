@@ -29,6 +29,13 @@ async function doubtApi<T = any>(action: string, method: 'GET' | 'POST' = 'GET',
   if (!response.ok) throw new Error(data?.error || ('Request failed (' + response.status + ').'));
   return data as T;
 }
+function vapidKeyToBytes(value: string): Uint8Array {
+  const padded = value + '='.repeat((4 - value.length % 4) % 4);
+  const raw = window.atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) output[i] = raw.charCodeAt(i);
+  return output;
+}
 function prettyTime(value?: number) {
   return value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
@@ -81,6 +88,8 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
   const [achievements, setAchievements] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [preferences, setPreferences] = useState<Preferences>({ inAppNotifications: true, studyReminders: true, achievementAlerts: true });
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [helperRequests, setHelperRequests] = useState<HelperItem[]>([]);
   const [activeHelperId, setActiveHelperId] = useState('');
   const [helperMessages, setHelperMessages] = useState<HelperMessage[]>([]);
@@ -130,6 +139,12 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
         const [items, prefs] = await Promise.all([doubtApi<any>('notifications'), doubtApi<any>('preferences')]);
         setNotifications(items.items || []);
         setPreferences(prefs.preferences || { inAppNotifications: true, studyReminders: true, achievementAlerts: true });
+        if ('serviceWorker' in navigator && 'PushManager' in window) {
+          try {
+            const registration = await navigator.serviceWorker.ready;
+            setPushEnabled(Boolean(await registration.pushManager.getSubscription()));
+          } catch { setPushEnabled(false); }
+        }
       } else if (target === 'helpers') {
         const data = await doubtApi<any>('helper-requests');
         setHelperRequests(data.items || []);
@@ -301,6 +316,44 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
       setNotifications((old) => old.map((item) => selected.has(item.id) ? { ...item, readAt: Date.now() } : item));
     } catch (error) { notify(error instanceof Error ? error.message : 'Notification status could not be updated.', 'error'); }
   };
+  const enableBrowserPush = async () => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      notify('This browser does not support push notifications.', 'error');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const keyData = await doubtApi<any>('push-key');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Browser notification permission was not granted.');
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      const subscription = existing || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: vapidKeyToBytes(keyData.publicKey).buffer as ArrayBuffer,
+      });
+      await doubtApi('save-push-subscription', 'POST', { subscription: subscription.toJSON(), vibration: true });
+      setPushEnabled(true);
+      notify('Browser push notifications are enabled on this device.', 'success');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Browser push could not be enabled.', 'error');
+    } finally { setPushBusy(false); }
+  };
+  const disableBrowserPush = async () => {
+    setPushBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await doubtApi('remove-push-subscription', 'POST', { endpoint: subscription.endpoint });
+        await subscription.unsubscribe();
+      }
+      setPushEnabled(false);
+      notify('Browser push notifications were disabled on this device.', 'success');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Browser push could not be disabled.', 'error');
+    } finally { setPushBusy(false); }
+  };
   const updatePreferences = async (patch: Partial<Preferences>) => {
     const next = { ...preferences, ...patch };
     setPreferences(next);
@@ -400,6 +453,7 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
     </>}
     {tab === 'notifications' && <>
       <DDTitle eyebrow="YOUR UPDATES" title="Notifications" subtitle="AI answers, help replies, completed tasks and achievements appear here." action={<button className="dd-button light" onClick={() => void markRead(notifications.filter((item) => !item.readAt).map((item) => item.id))} disabled={!unreadNotifications}>Mark all read</button>}/>
+            <DDCard><div className="dd-card-head"><div><span>BROWSER PUSH ALERTS</span><h3>{pushEnabled ? 'This device is subscribed' : 'Get updates outside the app'}</h3></div><Bell size={18}/></div><p className="dd-muted">Browser push sends doubt answers, teacher replies and achievement alerts to this device when notification permission and server VAPID keys are available.</p><button className="dd-button primary" disabled={pushBusy || (!pushEnabled && (!('serviceWorker' in navigator) || !('PushManager' in window)))} onClick={() => void (pushEnabled ? disableBrowserPush() : enableBrowserPush())}>{pushBusy ? 'Updating…' : pushEnabled ? 'Disable browser notifications' : 'Enable browser notifications'}</button></DDCard>
       <DDCard><div className="dd-card-head"><div><span>IN-APP NOTIFICATIONS</span><h3>{unreadNotifications} unread</h3></div><Bell size={18}/></div>{notifications.map((item) => <div className={'dd-notification' + (!item.readAt ? ' unread' : '')} key={item.id}><span className="dd-notification-icon">{item.type === 'achievement' ? <Trophy size={16}/> : item.type === 'helper' ? <Users size={16}/> : item.type === 'doubt' ? <MessageCircleQuestion size={16}/> : <Bell size={16}/>}</span><span><b>{item.title}</b><p>{item.body}</p><small>{prettyTime(item.createdAt)}</small></span>{!item.readAt && <button className="dd-button light small" onClick={() => void markRead([item.id])}>Mark read</button>}</div>)}{!notifications.length && <DDEmpty title="All caught up" body="There are no notifications yet."/ >}</DDCard>
       <DDCard><div className="dd-card-head"><div><span>PREFERENCES</span><h3>Choose what to receive</h3></div><ShieldCheck size={18}/></div>
         {[['inAppNotifications', 'In-app notifications', 'Show new updates in your DoubtDesk inbox.'], ['studyReminders', 'Study reminders', 'Allow reminders for pending study sessions.'], ['achievementAlerts', 'Achievement alerts', 'Show a notification when you unlock a badge.']].map(([field, title, detail]) => <label className="dd-preference" key={field}><span><b>{title}</b><small>{detail}</small></span><input type="checkbox" checked={Boolean(preferences[field as keyof Preferences])} onChange={(e) => void updatePreferences({ [field]: e.target.checked })}/></label>)}
