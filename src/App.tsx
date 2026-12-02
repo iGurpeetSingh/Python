@@ -76,6 +76,25 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [setupReady, setSetupReady] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupKey, setSetupKey] = useState('');
+  const [setupName, setSetupName] = useState('');
+  const [setupUsername, setSetupUsername] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  useEffect(() => {
+    schoolApi<{ setupReady: boolean }>('bootstrap-status').then((result) => setSetupReady(Boolean(result.setupReady))).catch(() => setSetupReady(false));
+  }, []);
+  const setupAdmin = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      await schoolApi('bootstrap-admin', 'POST', {
+        setupKey, displayName: setupName, username: setupUsername, password: setupPassword,
+      });
+      await onLogin('admin', setupUsername, setupPassword);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Initial admin setup failed.'); }
+    finally { setBusy(false); }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await onLogin(mode, username, password); }
@@ -97,7 +116,18 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
         {error && <Notice kind="error">{error}</Notice>}
         <button className="gl-button primary full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'} <ArrowRight size={16}/></button>
       </form>
-      <div className="gl-auth-foot"><ShieldCheck size={14}/> Student accounts are created and verified by your institute admin.</div>
+      {setupReady && <div className="gl-admin-setup">
+        <button type="button" className="gl-text-button" onClick={() => { setSetupOpen(!setupOpen); setMode('admin'); setError(''); }}>{setupOpen ? 'Close initial setup' : 'First time here? Set up the institute admin'}</button>
+        {setupOpen && <form className="gl-form gl-setup-form" onSubmit={setupAdmin}>
+          <Notice kind="info">One-time setup is available only until the first admin account is created. Keep the setup key private.</Notice>
+          <label>One-time setup key<input type="password" autoComplete="off" value={setupKey} onChange={(e) => setSetupKey(e.target.value)} required/></label>
+          <label>Admin full name<input value={setupName} onChange={(e) => setSetupName(e.target.value)} required/></label>
+          <label>Admin username<input value={setupUsername} onChange={(e) => setSetupUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} pattern="[a-z0-9_]{3,20}" required/></label>
+          <label>Admin password<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={setupPassword} onChange={(e) => setSetupPassword(e.target.value)} required/><small>Use at least 12 characters. You choose this password.</small></label>
+          <button className="gl-button primary" disabled={busy}>{busy ? 'Creating admin…' : 'Create initial admin account'} <ArrowRight size={15}/></button>
+        </form>}
+      </div>}
+      <div className="gl-auth-foot"><ShieldCheck size={14}/> Student and teacher accounts are created by the institute admin.</div>
     </div>
     <div className="gl-auth-side"><div className="gl-auth-orbit one"/><div className="gl-auth-orbit two"/><div className="gl-auth-feature"><span><BookOpen size={34}/></span><b>Learn with clarity.</b><p>Study at your pace, practise with purpose and track your progress.</p></div><span className="gl-auth-float f1"><FileCheck2 size={18}/> Smart assessments</span><span className="gl-auth-float f2"><Sparkles size={18}/> AI-assisted learning</span></div>
   </div>;
@@ -526,11 +556,11 @@ export default function App() {
       notify(role === 'teacher' ? 'Teacher account verified.' : 'Student account verified. Welcome to Guri Learn.', 'success');
       return;
     }
-    await legacyLogin(username, password);
+    await schoolApi('student-login', 'POST', { username, password });
     const session = await schoolApi<{ authenticated: boolean; user?: User; role?: Role }>('me');
     if (!session.authenticated || session.role !== 'admin' || !session.user) {
       await schoolApi('logout', 'POST', {});
-      throw new Error('This login is not the configured platform owner/admin account.');
+      throw new Error('This account is not the verified Guri Learn admin account.');
     }
     setUser({ ...session.user, role: 'admin' });
     notify('Admin access verified.', 'success');
