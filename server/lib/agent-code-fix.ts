@@ -29,7 +29,7 @@ function stateKey(userId: string) {
 }
 
 function defaultState(): AgentState {
-  return { active: true, lastPlanId: null, plans: [], updatedAt: Date.now() };
+  return { active: false, lastPlanId: null, plans: [], updatedAt: Date.now() };
 }
 
 function integrations() {
