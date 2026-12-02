@@ -33,7 +33,7 @@ async function schoolApi<T = any>(action: string, method: 'GET' | 'POST' = 'GET'
   return data as T;
 }
 async function legacyLogin(username: string, password: string) {
-  const response = await fetch('/api/auth/login', {
+  const response = await fetch('/api/auth?action=login', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ username, password }),
