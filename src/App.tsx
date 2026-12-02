@@ -316,10 +316,10 @@ function AdminView({ user, data, refresh, notify }: { user: User; data: AdminDat
       <div className="gl-brand"><span><GraduationCap size={22}/></span><b>Guri<span>Learn</span></b></div>
       <div className="gl-side-tag"><ShieldCheck size={13}/> ADMIN WORKSPACE</div>
       <nav>{nav.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => { setTab(item.id); setReview(null); }}><Icon size={17}/>{item.label}</button>; })}</nav>
-      <div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Learning operations</b><p>Manage your institute's courses, papers and student progress.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>Platform admin</small></span></div></div>
+      <div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Learning operations</b><p>Manage your institute's courses, papers and student progress.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.role === 'admin' ? 'Platform admin' : 'Teacher account'}</small></span></div></div>
     </aside>
     <main className="gl-main">
-      <header className="gl-top"><div><span>GURI LEARN</span><b>{nav.find((item) => item.id === tab)?.label || 'Admin workspace'}</b></div><div className="gl-top-right"><span className="gl-role-chip">ADMIN</span><button className="gl-icon-button" onClick={() => void refresh()} title="Refresh data"><RefreshCw size={16}/></button></div></header>
+      <header className="gl-top"><div><span>GURI LEARN</span><b>{nav.find((item) => item.id === tab)?.label || 'Admin workspace'}</b></div><div className="gl-top-right"><span className="gl-role-chip">{user.role.toUpperCase()}</span><button className="gl-icon-button" onClick={() => void refresh()} title="Refresh data"><RefreshCw size={16}/></button></div></header>
       <div className="gl-content">
         {tab === 'overview' && <>
           <Heading kicker="INSTITUTE OVERVIEW" title={'Welcome, ' + user.displayName} subtitle="A consolidated view of students, scheduled papers and evaluation." action={<button className="gl-button outline" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh data</button>}/>
@@ -425,10 +425,11 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     const timeout = window.setTimeout(async () => {
       try {
         setSaveState('Saving answers…');
-        for (const [questionId, answer] of changed) {
-          await schoolApi('exam-save', 'POST', { attemptId: exam.attempt.id, questionId, answer });
-          savedAnswersRef.current[questionId] = answer;
-        }
+        await schoolApi('exam-save', 'POST', {
+          attemptId: exam.attempt.id,
+          answers: Object.fromEntries(changed),
+        });
+        for (const [questionId, answer] of changed) savedAnswersRef.current[questionId] = answer;
         setSaveState('Saved just now');
       } catch (error) {
         setSaveState('Save failed');
