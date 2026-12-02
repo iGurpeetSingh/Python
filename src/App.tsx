@@ -444,7 +444,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [user?.id, canManageRules, agentCodeFixStatus?.enabled]);
+  }, [user?.id, canManageRules, agentCodeFixStatus?.active]);
 
 
   useEffect(() => {
