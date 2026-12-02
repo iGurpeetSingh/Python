@@ -108,3 +108,15 @@ Tests:
 cd backend
 python -m unittest discover -s tests -v
 ```
+
+
+## Planner & Coding Agent (owner-only, in progress)
+
+The former **Agent New Code Fix** panel is being repurposed as a single developer workspace with two roles:
+
+1. **Planner / Researcher** accepts a plain-language project idea and produces a structured development blueprint. Plans are stored in Upstash Redis and can be reopened from the same workspace.
+2. **Coding / Execution Agent** is a separate future runner that will receive an approved plan, edit a scoped repository workspace, execute allowlisted build/test commands, and report verifiable results in the same conversation.
+
+The Planner API uses the existing `GROQ_API_KEY` and `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` environment variables. The UI/API remain owner-only via `NIXORA_OWNER_USER_ID`.
+
+**Important current boundary:** planning can be implemented in the Vercel API route, but Vercel Functions are not a durable shell/repository workspace. The Coding Agent is deliberately marked **not ready** until an isolated runner endpoint is deployed and authenticated. Plan approval records approval only; it does not execute code, merge changes, or deploy. See [Planner & Coding Agent design](docs/PLANNER-CODING-AGENT-DESIGN.md).
