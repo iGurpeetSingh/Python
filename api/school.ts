@@ -1,0 +1,670 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  clearSchoolSession,
+  currentSchoolAccount,
+  currentUser,
+  hashPassword,
+  publicSchoolAccount,
+  setSchoolSession,
+  verifyPassword,
+  type SchoolAccount,
+} from '../server/lib/auth.js';
+import { clearSession } from '../server/lib/auth.js';
+import { getJson, getSet, addToSet, redis, setJson } from '../server/lib/store.js';
+import { isNixoraOwner } from '../server/lib/owner.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
+
+export const config = { maxDuration: 25 };
+
+type Staff = { id: string; username: string; displayName: string; role: 'admin' | 'teacher' };
+type Batch = { id: string; name: string; className: string; description: string; studentIds: string[]; createdAt: number };
+type Resource = { id: string; title: string; type: 'PDF' | 'Video' | 'Notes' | 'Worksheet' | 'Link'; url: string; description: string };
+type Chapter = { id: string; title: string; description: string; resources: Resource[] };
+type Course = { id: string; name: string; subject: string; className: string; batchIds: string[]; chapters: Chapter[]; createdAt: number; updatedAt: number };
+type Question = { id: string; prompt: string; type: 'objective' | 'written'; options?: string[]; correctIndex?: number; answerGuide?: string; rubric?: string; marks: number; difficulty?: string };
+type Paper = { id: string; title: string; subject: string; className: string; paperType: 'objective' | 'written' | 'mixed'; durationMinutes: number; totalMarks: number; instructions: string; questions: Question[]; status: 'draft' | 'scheduled'; createdAt: number; updatedAt: number };
+type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number; createdAt: number; createdBy: string };
+type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: 'in_progress' | 'awaiting_review' | 'awaiting_teacher_approval' | 'graded' | 'expired'; startedAt: number; deadlineAt: number; submittedAt?: number; objectiveMarks?: number; finalMarks?: number; totalMarks: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }>; teacherApprovedAt?: number; approvedBy?: string; lastSavedAt?: number };
+const INDEX: Record<string, string> = {
+  students: 'school:students:index',
+  batches: 'school:batches:index',
+  courses: 'school:courses:index',
+  papers: 'school:papers:index',
+  assignments: 'school:assignments:index',
+  questions: 'school:question-bank:index',
+  attempts: 'school:attempts:index',
+};
+
+const now = () => Date.now();
+const clean = (value: unknown, max = 240) => String(value ?? '').trim().slice(0, max);
+const recordKey = (collection: string, id: string) => 'school:' + collection + ':' + id;
+
+async function records<T>(collection: string): Promise<T[]> {
+  const ids = await getSet(INDEX[collection]);
+  if (!ids.length) return [];
+  const values = await Promise.all(ids.map((id) => getJson<T>(recordKey(collection, id))));
+  return values.filter((value): value is T => Boolean(value));
+}
+async function putRecord(collection: string, value: { id: string }) {
+  await setJson(recordKey(collection, value.id), value);
+  await addToSet(INDEX[collection], value.id);
+}
+function parseAnswers(raw: unknown): Record<string, any> {
+  const result: Record<string, any> = {};
+  if (Array.isArray(raw)) {
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      try { result[String(raw[i])] = JSON.parse(String(raw[i + 1])); }
+      catch { result[String(raw[i])] = String(raw[i + 1]); }
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      try { result[key] = JSON.parse(String(value)); } catch { result[key] = value; }
+    }
+  }
+  return result;
+}
+async function getAnswers(attemptId: string): Promise<Record<string, any>> {
+  return parseAnswers(await redis(['HGETALL', 'school:attempt:answers:' + attemptId]));
+}
+function sameOrigin(req: any): boolean {
+  const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim().toLowerCase();
+  const origin = String(req.headers?.origin || req.headers?.referer || '');
+  if (!host || !origin) return false;
+  try {
+    const parsed = new URL(origin);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.host.toLowerCase() === host;
+  } catch { return false; }
+}
+async function staffFor(req: any): Promise<Staff | null> {
+  const legacy = await currentUser(req);
+  if (legacy && isNixoraOwner(legacy.id)) {
+    return { id: legacy.id, username: legacy.username, displayName: legacy.displayName, role: 'admin' };
+  }
+  const schoolUser = await currentSchoolAccount(req);
+  if (schoolUser?.role === 'teacher') {
+    return { id: schoolUser.id, username: schoolUser.username, displayName: schoolUser.displayName, role: 'teacher' };
+  }
+  return null;
+}
+async function requireStaff(req: any, res: any): Promise<Staff | null> {
+  const staff = await staffFor(req);
+  if (!staff) { res.status(403).json({ error: 'Admin or teacher access is required.' }); return null; }
+  return staff;
+}
+async function requireAdmin(req: any, res: any): Promise<Staff | null> {
+  const legacy = await currentUser(req);
+  if (!legacy || !isNixoraOwner(legacy.id)) {
+    res.status(403).json({ error: 'Only the platform owner/admin can perform this action.' });
+    return null;
+  }
+  return { id: legacy.id, username: legacy.username, displayName: legacy.displayName, role: 'admin' };
+}
+async function studentFor(req: any, res: any): Promise<SchoolAccount | null> {
+  const account = await currentSchoolAccount(req);
+  if (!account || account.role !== 'student' || account.disabled) {
+    res.status(401).json({ error: 'Please sign in with your student account.' });
+    return null;
+  }
+  return account;
+}
+function safePaper(paper: Paper, includeQuestions = false) {
+  return {
+    id: paper.id, title: paper.title, subject: paper.subject, className: paper.className,
+    paperType: paper.paperType, durationMinutes: paper.durationMinutes,
+    totalMarks: paper.totalMarks, instructions: paper.instructions, status: paper.status,
+    ...(includeQuestions ? { questions: paper.questions.map((q) => ({
+      id: q.id, prompt: q.prompt, type: q.type, options: q.options || [], marks: q.marks,
+    })) } : {}),
+  };
+}
+function assignedTo(assignment: Assignment, student: SchoolAccount): boolean {
+  return assignment.studentIds.includes(student.id) || assignment.batchIds.includes(student.batchId);
+}
+async function assignmentAttempt(assignmentId: string, studentId: string): Promise<Attempt | null> {
+  const id = await redis(['GET', 'school:attempt:by-student:' + studentId + ':' + assignmentId]);
+  return typeof id === 'string' ? getJson<Attempt>(recordKey('attempts', id)) : null;
+}
+function answerValue(value: unknown): any {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') return value.slice(0, 5000);
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return JSON.parse(JSON.stringify(value).slice(0, 6000));
+  }
+  return '';
+}
+async function groqJson(system: string, prompt: string, maxTokens = 5000): Promise<any> {
+  const key = process.env.GROQ_API_KEY || '';
+  if (!key) throw new Error('Groq AI is not configured for this deployment.');
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-120b',
+      messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+      response_format: { type: 'json_object' },
+      max_completion_tokens: maxTokens,
+      temperature: 0.25,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error(String(data?.error?.message || 'Groq request failed.').slice(0, 260));
+  const raw = data?.choices?.[0]?.message?.content;
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('AI returned an empty response.');
+  return JSON.parse(raw);
+}
+function validateQuestions(input: any[]): Question[] {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 100) throw new Error('Paper must contain 1–100 questions.');
+  return input.map((raw, index) => {
+    const q = isPlainObject(raw) ? raw : {};
+    const prompt = clean(q.prompt, 3000);
+    const type = q.type === 'written' ? 'written' : 'objective';
+    const marks = Math.max(1, Math.min(100, Math.floor(Number(q.marks) || 1)));
+    if (!prompt) throw new Error('Question ' + (index + 1) + ' is empty.');
+    if (type === 'objective') {
+      const options = Array.isArray(q.options) ? q.options.map((x: unknown) => clean(x, 500)).slice(0, 6) : [];
+      if (options.length < 2 || options.length > 6) throw new Error('Objective questions need 2–6 options.');
+      const correctIndex = Number(q.correctIndex);
+      if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) throw new Error('Every objective question needs a valid answer key.');
+      return { id: clean(q.id, 80) || randomUUID(), prompt, type, options, correctIndex, answerGuide: clean(q.answerGuide, 2000), marks, difficulty: clean(q.difficulty, 30) };
+    }
+    const answerGuide = clean(q.answerGuide, 4000);
+    const rubric = clean(q.rubric || q.answerGuide, 4000);
+    if (!rubric) throw new Error('Written questions need a marking rubric.');
+    return { id: clean(q.id, 80) || randomUUID(), prompt, type, answerGuide, rubric, marks, difficulty: clean(q.difficulty, 30) };
+  });
+}
+function studentListItem(account: SchoolAccount) {
+  return {
+    id: account.id, username: account.username, displayName: account.displayName,
+    role: account.role, batchId: account.batchId || '', rollNumber: account.rollNumber || '',
+    createdAt: account.createdAt, lastLoginAt: account.lastLoginAt || null,
+    mustChangePassword: Boolean(account.mustChangePassword), disabled: Boolean(account.disabled),
+  };
+}
+
+async function makeReportRows(): Promise<any[]> {
+  const [students, assignments, batches, papers] = await Promise.all([
+    records<SchoolAccount>('students'), records<Assignment>('assignments'),
+    records<Batch>('batches'), records<Paper>('papers'),
+  ]);
+  const batchMap = new Map(batches.map((b) => [b.id, b.name]));
+  const paperMap = new Map(papers.map((p) => [p.id, p]));
+  const rows: any[] = [];
+  for (const assignment of assignments) {
+    const eligible = students.filter((student) => assignedTo(assignment, student));
+    const paper = paperMap.get(assignment.paperId);
+    if (!paper) continue;
+    for (const student of eligible) {
+      const attempt = await assignmentAttempt(assignment.id, student.id);
+      rows.push({
+        assignmentId: assignment.id, studentId: student.id, studentName: student.displayName,
+        username: student.username, rollNumber: student.rollNumber || '',
+        batchName: batchMap.get(student.batchId) || 'Unassigned', paperId: paper.id,
+        paperTitle: paper.title, startAt: assignment.startAt, endAt: assignment.endAt,
+        status: attempt?.status || (now() > assignment.endAt ? 'missed' : now() < assignment.startAt ? 'scheduled' : 'not_started'),
+        submittedAt: attempt?.submittedAt || null, marks: attempt?.finalMarks ?? attempt?.objectiveMarks ?? null,
+        totalMarks: attempt?.totalMarks ?? paper.totalMarks, percentage: attempt?.percentage ?? null,
+        attemptId: attempt?.id || null,
+      });
+    }
+  }
+  return rows.sort((a, b) => b.startAt - a.startAt || a.studentName.localeCompare(b.studentName));
+}
+
+export default async function handler(req: any, res: any) {
+  const action = String(req.query?.action || new URL(req.url || '/', 'https://gurilearn.local').searchParams.get('action') || '').toLowerCase();
+  res.setHeader('Cache-Control', 'no-store, private');
+  try {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return res.status(403).json({ error: 'Cross-origin request blocked.' });
+      if (!checkBodySize(req, res, 400000) || !isPlainObject(req.body)) {
+        if (!res.headersSent) return res.status(400).json({ error: 'Invalid request body.' });
+        return;
+      }
+    }
+    if (!await enforceRateLimit(req, res, { scope: 'school-api-ip', limit: 180, windowSeconds: 60 })) return;
+
+    if (action === 'me' && req.method === 'GET') {
+      const legacy = await currentUser(req);
+      if (legacy && isNixoraOwner(legacy.id)) {
+        return res.status(200).json({ authenticated: true, user: { id: legacy.id, username: legacy.username, displayName: legacy.displayName }, role: 'admin' });
+      }
+      const student = await currentSchoolAccount(req);
+      if (!student) return res.status(200).json({ authenticated: false });
+      return res.status(200).json({ authenticated: true, user: publicSchoolAccount(student), role: student.role });
+    }
+
+    if (action === 'student-login' && req.method === 'POST') {
+      if (!await enforceRateLimit(req, res, { scope: 'school-login-ip', limit: 30, windowSeconds: 900 })) return;
+      const username = clean(req.body.username, 20).toLowerCase();
+      const password = String(req.body.password || '');
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || password.length < 1 || password.length > 128) {
+        return res.status(400).json({ error: 'Enter a valid username and password.' });
+      }
+      if (!await enforceRateLimit(req, res, { scope: 'school-login-user', identity: username, keyMode: 'identity', limit: 5, windowSeconds: 900 })) return;
+      const id = await redis(['GET', 'school:username:' + username]);
+      const account = typeof id === 'string' ? await getJson<SchoolAccount>('school:user:' + id) : null;
+      const split = account?.passwordHash.indexOf(':') ?? -1;
+      const valid = Boolean(account && !account.disabled && split > 0
+        && verifyPassword(password, account.passwordHash.slice(0, split), account.passwordHash.slice(split + 1)));
+      if (!account || !valid) return res.status(401).json({ error: 'Username or password is incorrect.' });
+      const updated = { ...account, lastLoginAt: now() };
+      await setJson('school:user:' + account.id, updated);
+      setSchoolSession(res, account.id);
+      return res.status(200).json({ user: publicSchoolAccount(updated) });
+    }
+
+    if (action === 'logout' && req.method === 'POST') {
+      clearSchoolSession(res);
+      clearSession(res);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'change-password' && req.method === 'POST') {
+      const account = await studentFor(req, res);
+      if (!account) return;
+      const password = String(req.body.newPassword || '');
+      if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'New password must be 10–128 characters.' });
+      const hashed = hashPassword(password);
+      const updated = { ...account, passwordHash: hashed.salt + ':' + hashed.hash, mustChangePassword: false };
+      await setJson('school:user:' + account.id, updated);
+      return res.status(200).json({ user: publicSchoolAccount(updated) });
+    }
+
+    if (action === 'admin-data' && req.method === 'GET') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const [students, batches, courses, papers, assignments, questions, rows] = await Promise.all([
+        records<SchoolAccount>('students'), records<Batch>('batches'), records<Course>('courses'),
+        records<Paper>('papers'), records<Assignment>('assignments'), records<Question>('questions'),
+        makeReportRows(),
+      ]);
+      return res.status(200).json({
+        students: students.map(studentListItem).filter((x) => x.role === 'student'),
+        teachers: students.map(studentListItem).filter((x) => x.role === 'teacher'),
+        batches, courses, papers: papers.map((p) => ({ ...safePaper(p), questions: p.questions })),
+        assignments, questions, reports: rows,
+      });
+    }
+
+    if (action === 'courses' && req.method === 'GET') {
+      const account = await studentFor(req, res);
+      if (!account) return;
+      const courses = await records<Course>('courses');
+      const visible = courses.filter((course) => course.batchIds.length === 0 || course.batchIds.includes(account.batchId));
+      return res.status(200).json({ courses: visible.map((course) => ({
+        id: course.id, name: course.name, subject: course.subject, className: course.className,
+        chapters: course.chapters.map((chapter) => ({
+          id: chapter.id, title: chapter.title, description: chapter.description,
+          resources: chapter.resources.map((r) => ({ id: r.id, title: r.title, type: r.type, url: r.url, description: r.description })),
+        })),
+      })) });
+    }
+
+    if (action === 'my-papers' && req.method === 'GET') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const [assignments, papers] = await Promise.all([records<Assignment>('assignments'), records<Paper>('papers')]);
+      const paperMap = new Map(papers.map((paper) => [paper.id, paper]));
+      const items = [];
+      for (const assignment of assignments.filter((item) => assignedTo(item, student))) {
+        const paper = paperMap.get(assignment.paperId);
+        if (!paper) continue;
+        const attempt = await assignmentAttempt(assignment.id, student.id);
+        const status = attempt?.status || (now() < assignment.startAt ? 'scheduled' : now() > assignment.endAt ? 'missed' : 'not_started');
+        items.push({ assignmentId: assignment.id, paper: safePaper(paper), startAt: assignment.startAt, endAt: assignment.endAt, status, attemptId: attempt?.id || null });
+      }
+      return res.status(200).json({ items: items.sort((a, b) => a.startAt - b.startAt) });
+    }
+
+    if (action === 'my-results' && req.method === 'GET') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const ids = await getSet('school:attempts:student:' + student.id);
+      const attempts = (await Promise.all(ids.map((id) => getJson<Attempt>(recordKey('attempts', id))))).filter(Boolean) as Attempt[];
+      const papers = new Map((await records<Paper>('papers')).map((paper) => [paper.id, paper]));
+      return res.status(200).json({ items: attempts.filter((a) => a.status !== 'in_progress').map((a) => ({
+        id: a.id, title: papers.get(a.paperId)?.title || 'Assessment', status: a.status,
+        submittedAt: a.submittedAt || null, marks: a.finalMarks ?? a.objectiveMarks ?? null,
+        totalMarks: a.totalMarks, percentage: a.percentage ?? null,
+      })).sort((a, b) => Number(b.submittedAt || 0) - Number(a.submittedAt || 0)) });
+    }
+
+    if (action === 'create-student' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const username = clean(req.body.username, 20).toLowerCase();
+      const displayName = clean(req.body.displayName, 60);
+      const rollNumber = clean(req.body.rollNumber, 40);
+      const batchId = clean(req.body.batchId, 80);
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || !displayName) return res.status(400).json({ error: 'Valid username and student name are required.' });
+      const batch = batchId ? await getJson<Batch>(recordKey('batches', batchId)) : null;
+      if (batchId && !batch) return res.status(404).json({ error: 'Selected batch was not found.' });
+      if (batch && rollNumber) {
+        const existing = await records<SchoolAccount>('students');
+        if (existing.some((student) => student.batchId === batchId && student.rollNumber.toLowerCase() === rollNumber.toLowerCase())) {
+          return res.status(409).json({ error: 'This roll number already exists in the selected batch.' });
+        }
+      }
+      const id = randomUUID();
+      const reserved = await redis(['SET', 'school:username:' + username, id, 'NX']);
+      if (reserved !== 'OK') return res.status(409).json({ error: 'This username is already taken.' });
+      const tempPassword = randomBytes(9).toString('base64url');
+      const pass = hashPassword(tempPassword);
+      const account: SchoolAccount = {
+        id, username, displayName, role: 'student', batchId, rollNumber,
+        passwordHash: pass.salt + ':' + pass.hash, createdAt: now(), mustChangePassword: true,
+      };
+      try {
+        await setJson('school:user:' + id, account);
+        await addToSet(INDEX.students, id);
+        if (batch) {
+          batch.studentIds = Array.from(new Set([...(batch.studentIds || []), id]));
+          await setJson(recordKey('batches', batch.id), batch);
+        }
+      } catch (error) {
+        await redis(['DEL', 'school:username:' + username, 'school:user:' + id]).catch(() => undefined);
+        throw error;
+      }
+      return res.status(201).json({ student: studentListItem(account), temporaryPassword: tempPassword, oneTimeNotice: 'Copy this password now. It will not be shown again.' });
+    }
+
+    if (action === 'create-batch' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const name = clean(req.body.name, 80);
+      const className = clean(req.body.className, 40);
+      if (!name) return res.status(400).json({ error: 'Batch name is required.' });
+      const batch: Batch = { id: randomUUID(), name, className, description: clean(req.body.description, 300), studentIds: [], createdAt: now() };
+      await putRecord('batches', batch);
+      return res.status(201).json({ batch });
+    }
+
+    if (action === 'save-course' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const name = clean(req.body.name, 100);
+      const subject = clean(req.body.subject, 80);
+      const className = clean(req.body.className, 40);
+      const batchIds = Array.isArray(req.body.batchIds) ? req.body.batchIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
+      if (!name || !subject) return res.status(400).json({ error: 'Course name and subject are required.' });
+      const chaptersInput = Array.isArray(req.body.chapters) ? req.body.chapters.slice(0, 100) : [];
+      const chapters: Chapter[] = chaptersInput.map((raw: any) => ({
+        id: clean(raw?.id, 80) || randomUUID(),
+        title: clean(raw?.title, 120),
+        description: clean(raw?.description, 500),
+        resources: (Array.isArray(raw?.resources) ? raw.resources.slice(0, 100) : []).map((resource: any) => ({
+          id: clean(resource?.id, 80) || randomUUID(),
+          title: clean(resource?.title, 120),
+          type: ['PDF', 'Video', 'Notes', 'Worksheet', 'Link'].includes(resource?.type) ? resource.type : 'Link',
+          url: clean(resource?.url, 2048),
+          description: clean(resource?.description, 400),
+        })).filter((resource: Resource) => resource.title && resource.url && (/^https:\/\//i.test(resource.url) || resource.url.startsWith('/'))),
+      })).filter((chapter: Chapter) => chapter.title);
+      const id = clean(req.body.id, 80) || randomUUID();
+      const previous = await getJson<Course>(recordKey('courses', id));
+      const course: Course = { id, name, subject, className, batchIds, chapters, createdAt: previous?.createdAt || now(), updatedAt: now() };
+      await putRecord('courses', course);
+      return res.status(200).json({ course });
+    }
+
+    if (action === 'create-question' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const questions = validateQuestions([req.body.question || req.body]);
+      const question = { ...questions[0], courseId: clean(req.body.courseId, 80), chapterId: clean(req.body.chapterId, 80), createdAt: now() };
+      await putRecord('questions', question);
+      return res.status(201).json({ question });
+    }
+
+    if (action === 'generate-paper' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const brief = {
+        className: clean(req.body.className, 40), subject: clean(req.body.subject, 80),
+        topic: clean(req.body.topic, 300), questionCount: Math.max(1, Math.min(50, Math.floor(Number(req.body.questionCount) || 10))),
+        totalMarks: Math.max(1, Math.min(300, Math.floor(Number(req.body.totalMarks) || 50))),
+        difficulty: clean(req.body.difficulty || 'mixed', 30), language: clean(req.body.language || 'English', 30),
+        paperType: ['objective', 'written', 'mixed'].includes(req.body.paperType) ? req.body.paperType : 'objective',
+        durationMinutes: Math.max(5, Math.min(300, Math.floor(Number(req.body.durationMinutes) || 60))),
+      };
+      if (!brief.subject || !brief.topic) return res.status(400).json({ error: 'Subject and chapter/topic are required.' });
+      try {
+        const generated = await groqJson(
+          'You are an expert school examination setter. Return valid JSON only. Ensure questions are age-appropriate, unambiguous, curriculum-aligned, and the sum of question marks exactly equals totalMarks. For each objective question include 4 options and correctIndex as zero-based integer. For written questions include answerGuide and a criterion-based rubric. Do not include markdown fences.',
+          'Create a draft question paper using this brief: ' + JSON.stringify(brief)
+            + '. Return JSON with keys title, instructions, questions. Each question: prompt, type (objective or written), options (objective only), correctIndex (objective only), answerGuide, rubric, marks, difficulty.',
+          7000,
+        );
+        const questions = validateQuestions(Array.isArray(generated.questions) ? generated.questions : []);
+        const sum = questions.reduce((total, q) => total + q.marks, 0);
+        if (sum !== brief.totalMarks) throw new Error('AI marks total ' + sum + ' does not match requested total ' + brief.totalMarks + '. Generate again with a corrected marks distribution.');
+        const paper: Paper = {
+          id: randomUUID(), title: clean(generated.title || (brief.subject + ' - ' + brief.topic), 120),
+          subject: brief.subject, className: brief.className, paperType: brief.paperType,
+          durationMinutes: brief.durationMinutes, totalMarks: sum, instructions: clean(generated.instructions || 'Answer all questions.', 1000),
+          questions, status: 'draft', createdAt: now(), updatedAt: now(),
+        };
+        await putRecord('papers', paper);
+        for (const question of questions) await putRecord('questions', { ...question, paperId: paper.id, courseId: '', chapterId: '', createdAt: now() });
+        return res.status(201).json({ paper: safePaper(paper, true), draftSaved: true, requiresApproval: true });
+      } catch (error) {
+        console.error('AI paper generation failed', error);
+        return res.status(502).json({ error: error instanceof Error ? error.message : 'AI paper generation failed.' });
+      }
+    }
+
+    if (action === 'save-paper' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const questions = validateQuestions(Array.isArray(req.body.questions) ? req.body.questions : []);
+      const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0);
+      const id = clean(req.body.id, 80) || randomUUID();
+      const previous = await getJson<Paper>(recordKey('papers', id));
+      const paperType = ['objective', 'written', 'mixed'].includes(req.body.paperType) ? req.body.paperType : 'objective';
+      const paper: Paper = {
+        id, title: clean(req.body.title, 120), subject: clean(req.body.subject, 80),
+        className: clean(req.body.className, 40), paperType, durationMinutes: Math.max(5, Math.min(300, Math.floor(Number(req.body.durationMinutes) || 60))),
+        totalMarks, instructions: clean(req.body.instructions, 1000), questions,
+        status: previous?.status || 'draft', createdAt: previous?.createdAt || now(), updatedAt: now(),
+      };
+      if (!paper.title || !paper.subject) return res.status(400).json({ error: 'Paper title and subject are required.' });
+      await putRecord('papers', paper);
+      return res.status(200).json({ paper: safePaper(paper, true) });
+    }
+
+    if (action === 'schedule-paper' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const paperId = clean(req.body.paperId, 80);
+      const paper = await getJson<Paper>(recordKey('papers', paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      const batchIds = Array.isArray(req.body.batchIds) ? req.body.batchIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
+      const studentIds = Array.isArray(req.body.studentIds) ? req.body.studentIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 500) : [];
+      if (!batchIds.length && !studentIds.length) return res.status(400).json({ error: 'Select at least one batch or individual student.' });
+      const startAt = Date.parse(String(req.body.startAt || ''));
+      const endAt = Date.parse(String(req.body.endAt || ''));
+      if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) return res.status(400).json({ error: 'Choose a valid start and end time.' });
+      const allBatches = await records<Batch>('batches');
+      const allStudents = await records<SchoolAccount>('students');
+      if (batchIds.some((id: string) => !allBatches.some((b) => b.id === id))) return res.status(400).json({ error: 'One or more selected batches do not exist.' });
+      if (studentIds.some((id: string) => !allStudents.some((s) => s.id === id && s.role === 'student'))) return res.status(400).json({ error: 'One or more selected student accounts do not exist.' });
+      const assignment: Assignment = { id: randomUUID(), paperId, batchIds, studentIds, startAt, endAt, createdAt: now(), createdBy: admin.id };
+      await putRecord('assignments', assignment);
+      await setJson(recordKey('papers', paper.id), { ...paper, status: 'scheduled', updatedAt: now() });
+      return res.status(201).json({ assignment });
+    }
+
+    if (action === 'reports' && req.method === 'GET') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const rows = await makeReportRows();
+      const evaluated = rows.filter((row) => row.status === 'graded');
+      const scores = evaluated.map((row) => Number(row.percentage || 0));
+      return res.status(200).json({
+        rows,
+        summary: {
+          assigned: rows.length, submitted: rows.filter((row) => ['awaiting_review', 'awaiting_teacher_approval', 'graded'].includes(row.status)).length,
+          inProgress: rows.filter((row) => row.status === 'in_progress').length,
+          pending: rows.filter((row) => ['scheduled', 'not_started', 'missed'].includes(row.status)).length,
+          awaitingReview: rows.filter((row) => ['awaiting_review', 'awaiting_teacher_approval'].includes(row.status)).length,
+          evaluated: evaluated.length,
+          averagePercentage: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
+        },
+      });
+    }
+
+    if (action === 'exam-start' && req.method === 'POST') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const assignmentId = clean(req.body.assignmentId, 80);
+      const assignment = await getJson<Assignment>(recordKey('assignments', assignmentId));
+      if (!assignment || !assignedTo(assignment, student)) return res.status(404).json({ error: 'This paper is not assigned to your account.' });
+      if (now() < assignment.startAt) return res.status(403).json({ error: 'This paper is not available yet.' });
+      if (now() > assignment.endAt) return res.status(403).json({ error: 'The exam window has closed.' });
+      const existing = await assignmentAttempt(assignment.id, student.id);
+      if (existing && existing.status !== 'in_progress') return res.status(409).json({ error: 'This exam has already been submitted.' });
+      const paper = await getJson<Paper>(recordKey('papers', assignment.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      let attempt = existing;
+      if (!attempt) {
+        const startedAt = now();
+        attempt = {
+          id: randomUUID(), assignmentId: assignment.id, paperId: paper.id, studentId: student.id,
+          status: 'in_progress', startedAt, deadlineAt: Math.min(startedAt + paper.durationMinutes * 60 * 1000, assignment.endAt),
+          totalMarks: paper.totalMarks, lastSavedAt: startedAt,
+        };
+        await putRecord('attempts', attempt);
+        await redis(['SET', 'school:attempt:by-student:' + student.id + ':' + assignment.id, attempt.id]);
+        await addToSet('school:attempts:student:' + student.id, attempt.id);
+      }
+      if (now() > attempt.deadlineAt) {
+        const expired = { ...attempt, status: 'expired' as const, submittedAt: now() };
+        await setJson(recordKey('attempts', attempt.id), expired);
+        return res.status(403).json({ error: 'Exam time is over. This attempt has expired.' });
+      }
+      return res.status(200).json({ attempt, paper: safePaper(paper, true) });
+    }
+
+    if (action === 'exam-save' && req.method === 'POST') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const attemptId = clean(req.body.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
+      if (attempt.status !== 'in_progress' || now() > attempt.deadlineAt) return res.status(409).json({ error: 'This attempt is no longer editable.' });
+      const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      const questionId = clean(req.body.questionId, 80);
+      if (!paper?.questions.some((q) => q.id === questionId)) return res.status(400).json({ error: 'Question does not belong to this paper.' });
+      const answer = answerValue(req.body.answer);
+      await redis(['HSET', 'school:attempt:answers:' + attempt.id, questionId, JSON.stringify(answer)]);
+      const updated = { ...attempt, lastSavedAt: now() };
+      await setJson(recordKey('attempts', attempt.id), updated);
+      return res.status(200).json({ saved: true, savedAt: updated.lastSavedAt });
+    }
+
+    if (action === 'exam-resume' && req.method === 'GET') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const attemptId = clean(req.query.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
+      if (attempt.status !== 'in_progress' || now() > attempt.deadlineAt) return res.status(409).json({ error: 'Attempt is no longer active.' });
+      const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      return res.status(200).json({ attempt, paper: safePaper(paper, true), answers: await getAnswers(attempt.id) });
+    }
+
+    if (action === 'exam-submit' && req.method === 'POST') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const attemptId = clean(req.body.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
+      if (attempt.status !== 'in_progress') return res.status(200).json({ attempt });
+      const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      const answers = await getAnswers(attempt.id);
+      const objectiveQuestions = paper.questions.filter((q) => q.type === 'objective');
+      const writtenQuestions = paper.questions.filter((q) => q.type === 'written');
+      const objectiveMarks = objectiveQuestions.reduce((sum, q) => sum + (Number(answers[q.id]) === Number(q.correctIndex) ? q.marks : 0), 0);
+      const updated: Attempt = {
+        ...attempt, status: writtenQuestions.length ? 'awaiting_review' : 'graded',
+        submittedAt: now(), objectiveMarks,
+        ...(writtenQuestions.length ? {} : { finalMarks: objectiveMarks, percentage: Math.round((objectiveMarks / paper.totalMarks) * 10000) / 100 }),
+      };
+      await setJson(recordKey('attempts', attempt.id), updated);
+      return res.status(200).json({ attempt: updated, message: writtenQuestions.length ? 'Submitted. Written responses are awaiting evaluation.' : 'Submitted and auto-graded.' });
+    }
+
+    if (action === 'ai-examine' && req.method === 'POST') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const attemptId = clean(req.body.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt || !['awaiting_review', 'awaiting_teacher_approval'].includes(attempt.status)) return res.status(404).json({ error: 'Submitted written attempt not found.' });
+      const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      const answers = await getAnswers(attempt.id);
+      const written = paper.questions.filter((q) => q.type === 'written').map((q) => ({
+        questionId: q.id, question: q.prompt, maxMarks: q.marks, rubric: q.rubric || q.answerGuide || '',
+        answer: String(answers[q.id] || ''),
+      }));
+      const evaluation = await groqJson(
+        'You are a careful school exam examiner. Assess only the provided written answers against each teacher rubric. Be fair and conservative. Never award more than maxMarks. Give criterion-linked feedback and evidence from the student answer. Confidence is 0 to 1. Return JSON only with an evaluations array containing questionId, suggestedMarks, feedback, evidence, confidence.',
+        'Evaluate these anonymous responses: ' + JSON.stringify(written),
+        5000,
+      );
+      const proposals = written.map((item) => {
+        const proposed = Array.isArray(evaluation.evaluations) ? evaluation.evaluations.find((x: any) => x.questionId === item.questionId) : null;
+        const confidence = Math.max(0, Math.min(1, Number(proposed?.confidence) || 0));
+        return {
+          questionId: item.questionId,
+          suggestedMarks: Math.max(0, Math.min(item.maxMarks, Number(proposed?.suggestedMarks) || 0)),
+          feedback: clean(proposed?.feedback, 1200), evidence: clean(proposed?.evidence, 1000), confidence,
+        };
+      });
+      const updated = { ...attempt, status: 'awaiting_teacher_approval' as const, aiReview: proposals };
+      await setJson(recordKey('attempts', attempt.id), updated);
+      return res.status(200).json({ attempt: updated, review: proposals, requiresTeacherApproval: true });
+    }
+
+    if (action === 'approve-review' && req.method === 'POST') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const attemptId = clean(req.body.attemptId, 80);
+      const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
+      if (!attempt || !['awaiting_review', 'awaiting_teacher_approval'].includes(attempt.status)) return res.status(404).json({ error: 'Attempt is not awaiting approval.' });
+      const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
+      if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      const overrides = isPlainObject(req.body.marks) ? req.body.marks : {};
+      const written = paper.questions.filter((q) => q.type === 'written');
+      let writtenMarks = 0;
+      const finalReview = written.map((q) => {
+        const ai = attempt.aiReview?.find((x) => x.questionId === q.id);
+        const supplied = Object.prototype.hasOwnProperty.call(overrides, q.id) ? Number(overrides[q.id]) : Number(ai?.suggestedMarks || 0);
+        const mark = Math.max(0, Math.min(q.marks, Number.isFinite(supplied) ? supplied : 0));
+        writtenMarks += mark;
+        return { questionId: q.id, finalMarks: mark, aiSuggestedMarks: ai?.suggestedMarks ?? null, feedback: ai?.feedback || '' };
+      });
+      const finalMarks = Math.min(paper.totalMarks, Number(attempt.objectiveMarks || 0) + writtenMarks);
+      const updated: Attempt = {
+        ...attempt, status: 'graded', finalMarks,
+        percentage: Math.round((finalMarks / paper.totalMarks) * 10000) / 100,
+        teacherApprovedAt: now(), approvedBy: staff.displayName,
+      };
+      await setJson(recordKey('attempts', attempt.id), updated);
+      return res.status(200).json({ attempt: updated, review: finalReview });
+    }
+
+    return res.status(404).json({ error: 'Unknown school API action: ' + action });
+  } catch (error) {
+    console.error('Guri Learn API error (' + action + ')', error);
+    return res.status(503).json({ error: error instanceof Error ? error.message.slice(0, 260) : 'School service is temporarily unavailable.' });
+  }
+}
