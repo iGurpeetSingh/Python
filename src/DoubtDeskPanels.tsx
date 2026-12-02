@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity, ArrowRight, Award, Bell, BookOpen, CalendarDays, CalendarClock, Check, CheckCircle2,
   ChevronDown, ChevronRight, Clock3, Flame, Heart, HelpCircle, Lightbulb, Loader2, MessageCircle,
   MessageCircleQuestion, NotebookPen, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Target, Timer,
-  Trophy, Users, X, Zap,
+  Trophy, Users, X, Zap, Pause, Play, RotateCcw,
 } from 'lucide-react';
 
 type DDUser = { id: string; username: string; displayName: string; role: 'admin' | 'teacher' | 'student'; batchId?: string; rollNumber?: string };
@@ -36,10 +36,10 @@ function greeting() {
   const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
-function DDCard({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+function DDCard({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={'dd-card ' + className}>{children}</section>;
 }
-function DDTitle({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: React.ReactNode }) {
+function DDTitle({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: ReactNode }) {
   return <div className="dd-heading"><div><span>{eyebrow}</span><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>;
 }
 function DDEmpty({ title, body }: { title: string; body: string }) {
@@ -73,6 +73,9 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
   const [plans, setPlans] = useState<DDPlan[]>([]);
   const [activePlan, setActivePlan] = useState<DDPlan | null>(null);
   const [availableMinutes, setAvailableMinutes] = useState('120');
+  const [pomodoroMode, setPomodoroMode] = useState<'focus' | 'break'>('focus');
+  const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
+  const [pomodoroRunning, setPomodoroRunning] = useState(false);
   const [focusSubjects, setFocusSubjects] = useState<string[]>(['Mathematics', 'Science']);
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [achievements, setAchievements] = useState<any[]>([]);
@@ -138,6 +141,24 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
   };
 
   useEffect(() => { void loadTab(tab); }, [tab]);
+  useEffect(() => {
+    if (!pomodoroRunning) return;
+    const timer = window.setTimeout(() => {
+      if (pomodoroSeconds <= 1) {
+        const finishedMode = pomodoroMode;
+        setPomodoroRunning(false);
+        setPomodoroMode(finishedMode === 'focus' ? 'break' : 'focus');
+        setPomodoroSeconds(finishedMode === 'focus' ? 5 * 60 : 25 * 60);
+        if (finishedMode === 'focus') {
+          doubtApi('record-activity', 'POST', { type: 'focus_session_completed', label: '25-minute focus session' })
+            .then(() => notify('Focus session complete. Your learning streak has been recorded. Take a 5-minute break.', 'success'))
+            .catch(() => notify('Focus session complete. Could not record the streak right now.', 'info'));
+        } else notify('Break complete. Ready for another focus session?', 'success');
+      } else setPomodoroSeconds((old) => old - 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [pomodoroRunning, pomodoroSeconds, pomodoroMode]);
+
   useEffect(() => {
     if (tab !== 'helpers') return;
     const timer = window.setInterval(async () => {
@@ -354,7 +375,7 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
     </>}
     {tab === 'planner' && <>
       <DDTitle eyebrow="DAILY STUDY PLANNER" title="Plan your day with purpose" subtitle="Let AI prioritise weak topics, then edit tasks by moving them between pending, in progress and complete."/>
-      <div className="dd-two-col"><DDCard><div className="dd-card-head"><div><span>PLAN BUILDER</span><h3>How much time do you have?</h3></div><CalendarDays size={18}/></div><form className="dd-form" onSubmit={generatePlan}><label>Available study time<select value={availableMinutes} onChange={(e) => setAvailableMinutes(e.target.value)}><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label><div className="dd-subject-picks"><b>Focus subjects</b>{['Mathematics', 'Science', 'English', 'Social Studies', 'Computer Science'].map((subject) => <label key={subject}><input type="checkbox" checked={focusSubjects.includes(subject)} onChange={(e) => setFocusSubjects((old) => e.target.checked ? [...old, subject] : old.filter((item) => item !== subject))}/>{subject}</label>)}</div><button className="dd-button primary" disabled={busy || !focusSubjects.length}><Sparkles size={14}/>{busy ? 'Building your schedule…' : 'Generate personalised plan'}</button></form></DDCard>
+      <div className="dd-two-col"><DDCard><div className="dd-card-head"><div><span>FOCUS TIMER</span><h3>Pomodoro session</h3></div><Timer size={18}/></div><div className="dd-pomodoro-mode"><button className={pomodoroMode === 'focus' ? 'active' : ''} onClick={() => { setPomodoroRunning(false); setPomodoroMode('focus'); setPomodoroSeconds(25 * 60); }}>Focus · 25 min</button><button className={pomodoroMode === 'break' ? 'active' : ''} onClick={() => { setPomodoroRunning(false); setPomodoroMode('break'); setPomodoroSeconds(5 * 60); }}>Break · 5 min</button></div><div className="dd-pomodoro-clock">{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</div><p className="dd-muted">{pomodoroMode === 'focus' ? 'Complete a focused study session to build your streak.' : 'Take a short break and recharge.'}</p><div className="dd-pomodoro-actions"><button className="dd-button primary" onClick={() => setPomodoroRunning((old) => !old)}>{pomodoroRunning ? <Pause size={14}/> : <Play size={14}/>} {pomodoroRunning ? 'Pause' : 'Start'}</button><button className="dd-button light" onClick={() => { setPomodoroRunning(false); setPomodoroSeconds(pomodoroMode === 'focus' ? 25 * 60 : 5 * 60); }}><RotateCcw size={14}/> Reset</button></div></DDCard><DDCard><div className="dd-card-head"><div><span>PLAN BUILDER</span><h3>How much time do you have?</h3></div><CalendarDays size={18}/></div><form className="dd-form" onSubmit={generatePlan}><label>Available study time<select value={availableMinutes} onChange={(e) => setAvailableMinutes(e.target.value)}><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label><div className="dd-subject-picks"><b>Focus subjects</b>{['Mathematics', 'Science', 'English', 'Social Studies', 'Computer Science'].map((subject) => <label key={subject}><input type="checkbox" checked={focusSubjects.includes(subject)} onChange={(e) => setFocusSubjects((old) => e.target.checked ? [...old, subject] : old.filter((item) => item !== subject))}/>{subject}</label>)}</div><button className="dd-button primary" disabled={busy || !focusSubjects.length}><Sparkles size={14}/>{busy ? 'Building your schedule…' : 'Generate personalised plan'}</button></form></DDCard>
         <DDCard><div className="dd-card-head"><div><span>TODAY AT A GLANCE</span><h3>{activePlan?.title || 'Your plan is not ready yet'}</h3></div><span className="dd-ai-chip">{activePlan?.generatedBy || 'AI planner'}</span></div>{activePlan ? <><div className="dd-plan-progress"><div><b>{completedTasks}/{activePlan.tasks.length}</b><span>tasks complete</span></div><strong>{planProgress}%</strong><i><span style={{ width: planProgress + '%' }}/></i></div><div className="dd-progress-caption">{activePlan.availableMinutes} planned minutes · {activePlan.date}</div></> : <DDEmpty title="No plan created today" body="Choose your available time and generate a plan. Your plan is saved to your student account."/ >}</DDCard></div>
       {activePlan && <DDCard><div className="dd-card-head"><div><span>YOUR STUDY SCHEDULE</span><h3>Today's tasks</h3></div><b>{pendingTasks} remaining</b></div>{activePlan.tasks.map((task) => <div className="dd-plan-task" key={task.id}><span className="dd-plan-task-icon"><BookOpen size={16}/></span><span><b>{task.title}</b><small>{task.subject} · {task.topic} · {task.durationMinutes} min · {task.priority} priority</small></span><DDStatus value={task.status}/><select value={task.status} disabled={busy} onChange={(e) => void updateTask(task, e.target.value)}><option value="pending">Pending</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></div>)}</DDCard>}
       <DDCard><div className="dd-card-head"><div><span>RECENT PLANS</span><h3>Saved schedule history</h3></div></div>{plans.slice(0, 5).map((plan) => <div className="dd-history-row" key={plan.id}><span><b>{plan.title}</b><small>{plan.date} · {plan.tasks.length} tasks · {plan.generatedBy}</small></span><button className="dd-button light small" onClick={() => setActivePlan(plan)}>Open plan</button></div>)}{!plans.length && <DDEmpty title="No saved plans" body="Generated schedules remain here so you can refer back to them."/>}</DDCard>
