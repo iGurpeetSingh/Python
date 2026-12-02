@@ -285,11 +285,15 @@ export default async function handler(req: any, res: any) {
         records<Paper>('papers'), records<Assignment>('assignments'), records<Question>('questions'),
         makeReportRows(),
       ]);
+      const isTeacher = staff.role === 'teacher';
       return res.status(200).json({
         students: students.map(studentListItem).filter((x) => x.role === 'student'),
         teachers: students.map(studentListItem).filter((x) => x.role === 'teacher'),
-        batches, courses, papers: papers.map((p) => ({ ...safePaper(p), questions: p.questions })),
-        assignments, questions, reports: rows,
+        batches, courses,
+        papers: isTeacher ? papers.map((p) => safePaper(p)) : papers.map((p) => ({ ...safePaper(p), questions: p.questions })),
+        assignments,
+        questions: isTeacher ? questions.map(({ correctIndex, answerGuide, rubric, ...question }: any) => question) : questions,
+        reports: rows,
       });
     }
 
@@ -373,6 +377,31 @@ export default async function handler(req: any, res: any) {
         throw error;
       }
       return res.status(201).json({ student: studentListItem(account), temporaryPassword: tempPassword, oneTimeNotice: 'Copy this password now. It will not be shown again.' });
+    }
+
+    if (action === 'create-teacher' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const username = clean(req.body.username, 20).toLowerCase();
+      const displayName = clean(req.body.displayName, 60);
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || !displayName) return res.status(400).json({ error: 'Valid username and teacher name are required.' });
+      const id = randomUUID();
+      const reserved = await redis(['SET', 'school:username:' + username, id, 'NX']);
+      if (reserved !== 'OK') return res.status(409).json({ error: 'This username is already taken.' });
+      const tempPassword = randomBytes(9).toString('base64url');
+      const pass = hashPassword(tempPassword);
+      const account: SchoolAccount = {
+        id, username, displayName, role: 'teacher', batchId: '', rollNumber: '',
+        passwordHash: pass.salt + ':' + pass.hash, createdAt: now(), mustChangePassword: true,
+      };
+      try {
+        await setJson('school:user:' + id, account);
+        await addToSet(INDEX.students, id);
+      } catch (error) {
+        await redis(['DEL', 'school:username:' + username, 'school:user:' + id]).catch(() => undefined);
+        throw error;
+      }
+      return res.status(201).json({ teacher: studentListItem(account), temporaryPassword: tempPassword, oneTimeNotice: 'Copy this password now. It will not be shown again.' });
     }
 
     if (action === 'create-batch' && req.method === 'POST') {
