@@ -24,7 +24,7 @@ type Course = { id: string; name: string; subject: string; className: string; ba
 type Question = { id: string; prompt: string; type: 'objective' | 'written'; options?: string[]; correctIndex?: number; answerGuide?: string; rubric?: string; marks: number; difficulty?: string };
 type Paper = { id: string; title: string; subject: string; className: string; paperType: 'objective' | 'written' | 'mixed'; durationMinutes: number; totalMarks: number; instructions: string; questions: Question[]; status: 'draft' | 'scheduled'; createdAt: number; updatedAt: number };
 type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number; createdAt: number; createdBy: string };
-type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: 'in_progress' | 'awaiting_review' | 'awaiting_teacher_approval' | 'graded' | 'expired'; startedAt: number; deadlineAt: number; submittedAt?: number; objectiveMarks?: number; finalMarks?: number; totalMarks: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }>; teacherApprovedAt?: number; approvedBy?: string; lastSavedAt?: number };
+type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: 'in_progress' | 'awaiting_review' | 'awaiting_teacher_approval' | 'graded' | 'expired'; startedAt: number; deadlineAt: number; submittedAt?: number; objectiveMarks?: number; finalMarks?: number; totalMarks: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }>; teacherApprovedAt?: number; approvedBy?: string; lastSavedAt?: number; submissionReceipt?: string };
 const INDEX: Record<string, string> = {
   students: 'school:students:index',
   batches: 'school:batches:index',
@@ -323,7 +323,11 @@ export default async function handler(req: any, res: any) {
         const paper = paperMap.get(assignment.paperId);
         if (!paper) continue;
         const attempt = await assignmentAttempt(assignment.id, student.id);
-        const status = attempt?.status || (now() < assignment.startAt ? 'scheduled' : now() > assignment.endAt ? 'missed' : 'not_started');
+        let status = attempt?.status || (now() < assignment.startAt ? 'scheduled' : now() > assignment.endAt ? 'missed' : 'not_started');
+        if (attempt?.status === 'in_progress' && now() > attempt.deadlineAt) {
+          status = 'expired';
+          await setJson(recordKey('attempts', attempt.id), { ...attempt, status: 'expired', submittedAt: now() });
+        }
         items.push({ assignmentId: assignment.id, paper: safePaper(paper), startAt: assignment.startAt, endAt: assignment.endAt, status, attemptId: attempt?.id || null });
       }
       return res.status(200).json({ items: items.sort((a, b) => a.startAt - b.startAt) });
@@ -337,8 +341,8 @@ export default async function handler(req: any, res: any) {
       const papers = new Map((await records<Paper>('papers')).map((paper) => [paper.id, paper]));
       return res.status(200).json({ items: attempts.filter((a) => a.status !== 'in_progress').map((a) => ({
         id: a.id, title: papers.get(a.paperId)?.title || 'Assessment', status: a.status,
-        submittedAt: a.submittedAt || null, marks: a.finalMarks ?? a.objectiveMarks ?? null,
-        totalMarks: a.totalMarks, percentage: a.percentage ?? null,
+        submittedAt: a.submittedAt || null, marks: a.status === 'graded' ? a.finalMarks ?? null : null,
+        totalMarks: a.totalMarks, percentage: a.status === 'graded' ? a.percentage ?? null : null,
       })).sort((a, b) => Number(b.submittedAt || 0) - Number(a.submittedAt || 0)) });
     }
 
@@ -607,7 +611,11 @@ export default async function handler(req: any, res: any) {
       const attemptId = clean(req.query.attemptId, 80);
       const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
       if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
-      if (attempt.status !== 'in_progress' || now() > attempt.deadlineAt) return res.status(409).json({ error: 'Attempt is no longer active.' });
+      if (attempt.status !== 'in_progress') return res.status(409).json({ error: 'Attempt is no longer active.' });
+      if (now() > attempt.deadlineAt) {
+        await setJson(recordKey('attempts', attempt.id), { ...attempt, status: 'expired', submittedAt: now() });
+        return res.status(409).json({ error: 'Exam time is over. This attempt has expired.' });
+      }
       const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
       if (!paper) return res.status(404).json({ error: 'Paper not found.' });
       return res.status(200).json({ attempt, paper: safePaper(paper, true), answers: await getAnswers(attempt.id) });
@@ -619,20 +627,31 @@ export default async function handler(req: any, res: any) {
       const attemptId = clean(req.body.attemptId, 80);
       const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
       if (!attempt || attempt.studentId !== student.id) return res.status(404).json({ error: 'Attempt not found.' });
-      if (attempt.status !== 'in_progress') return res.status(200).json({ attempt });
+      if (attempt.status !== 'in_progress') return res.status(200).json({ attempt, receipt: attempt.submissionReceipt || null });
+      if (now() > attempt.deadlineAt + 10000) {
+        const expired = { ...attempt, status: 'expired' as const, submittedAt: now() };
+        await setJson(recordKey('attempts', attempt.id), expired);
+        return res.status(409).json({ error: 'The submission deadline has passed. Saved answers were not graded.' });
+      }
       const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
       if (!paper) return res.status(404).json({ error: 'Paper not found.' });
+      const finalAnswers = isPlainObject(req.body.answers) ? req.body.answers : {};
+      for (const [questionId, rawAnswer] of Object.entries(finalAnswers)) {
+        if (!paper.questions.some((question) => question.id === questionId)) continue;
+        const answer = answerValue(rawAnswer);
+        await redis(['HSET', 'school:attempt:answers:' + attempt.id, questionId, JSON.stringify(answer)]);
+      }
       const answers = await getAnswers(attempt.id);
       const objectiveQuestions = paper.questions.filter((q) => q.type === 'objective');
       const writtenQuestions = paper.questions.filter((q) => q.type === 'written');
       const objectiveMarks = objectiveQuestions.reduce((sum, q) => sum + (Number(answers[q.id]) === Number(q.correctIndex) ? q.marks : 0), 0);
       const updated: Attempt = {
         ...attempt, status: writtenQuestions.length ? 'awaiting_review' : 'graded',
-        submittedAt: now(), objectiveMarks,
+        submittedAt: now(), submissionReceipt: randomUUID(), objectiveMarks,
         ...(writtenQuestions.length ? {} : { finalMarks: objectiveMarks, percentage: Math.round((objectiveMarks / paper.totalMarks) * 10000) / 100 }),
       };
       await setJson(recordKey('attempts', attempt.id), updated);
-      return res.status(200).json({ attempt: updated, message: writtenQuestions.length ? 'Submitted. Written responses are awaiting evaluation.' : 'Submitted and auto-graded.' });
+      return res.status(200).json({ attempt: updated, receipt: updated.submissionReceipt, message: writtenQuestions.length ? 'Submitted. Written responses are awaiting evaluation.' : 'Submitted and auto-graded.' });
     }
 
 
