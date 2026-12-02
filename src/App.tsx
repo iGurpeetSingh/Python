@@ -305,31 +305,75 @@ export default function App() {
   const callContactName = callChat?.title || selectedChat?.title || 'Nixora Contact';
   const callInitials = callContactName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'N';
 
-  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan') => {
+  const performAgentCodeFixAction = async (action: 'enable' | 'disable' | 'scan' | 'approve', idea = '', planId = '') => {
     if (!canManageRules || agentCodeFixBusy) return;
     setAgentCodeFixBusy(action);
     setAgentCodeFixError('');
     try {
-      const result = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations; skippedReport?:boolean; busy?:boolean }>('/api/agent/reply?mode=code-fix', {
-        method: 'POST', body: JSON.stringify({ action }),
+      const result = await api<{state:any;integrations:any;plan?:any;executionQueued?:boolean}>('/api/agent/reply?mode=code-fix', {
+        method: 'POST',
+        body: JSON.stringify({ action: action === 'scan' ? 'status' : action, idea, planId }),
       });
-      setAgentCodeFixStatus(result.state);
-      setAgentCodeFixIntegrations(result.integrations);
-      if (result.busy) setNotice('Agent अभी पिछला diagnostic पूरा कर रहा है।');
-      if (action === 'enable') {
-        const firstScan = await api<{ state:AgentCodeFixState; integrations:AgentCodeFixIntegrations }>('/api/agent/reply?mode=code-fix', {
-          method: 'POST', body: JSON.stringify({ action: 'scan' }),
-        });
-        setAgentCodeFixStatus(firstScan.state);
-        setAgentCodeFixIntegrations(firstScan.integrations);
-      }
+      setAgentCodeFixStatus(result.state as AgentCodeFixState);
+      setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
+      if (result.plan) setAgentPlannerDraft(result.plan);
+      if (action === 'approve') setNotice('Plan approved. Coding execution will stay locked until isolated runner setup is complete.');
     } catch (error) {
-      setAgentCodeFixError(error instanceof Error ? error.message : 'Agent action पूरा नहीं हो पाया।');
+      setAgentCodeFixError(error instanceof Error ? error.message : 'Planner action पूरा नहीं हो पाया।');
     } finally {
       setAgentCodeFixBusy('');
     }
   };
-  
+
+  const [agentPlannerIdea, setAgentPlannerIdea] = useState('');
+  const [agentPlannerDraft, setAgentPlannerDraft] = useState<any>(null);
+  const [agentPlannerHistory, setAgentPlannerHistory] = useState<any[]>([]);
+  const [agentPlannerReview, setAgentPlannerReview] = useState('');
+
+  const createAgentPlan = async () => {
+    const idea = agentPlannerIdea.trim();
+    if (idea.length < 8 || agentCodeFixBusy) return;
+    setAgentCodeFixBusy('plan');
+    setAgentCodeFixError('');
+    setAgentPlannerDraft(null);
+    try {
+      const result = await api<{state:any;integrations:any;plan:any}>('/api/agent/reply?mode=code-fix', {
+        method: 'POST', body: JSON.stringify({ action: 'plan', idea }),
+      });
+      setAgentCodeFixStatus(result.state as AgentCodeFixState);
+      setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
+      setAgentPlannerDraft(result.plan);
+      setAgentPlannerHistory(result.state.plans || []);
+      setAgentPlannerIdea('');
+    } catch (error) {
+      setAgentCodeFixError(error instanceof Error ? error.message : 'Research/plan पूरा नहीं हो पाया।');
+    } finally {
+      setAgentCodeFixBusy('');
+    }
+  };
+
+  useEffect(() => {
+    if (!user || !canManageRules) {
+      setAgentCodeFixStatus(null);
+      setAgentCodeFixIntegrations(null);
+      return;
+    }
+    let cancelled = false;
+    api<{ state:any; integrations:any }>('/api/agent/reply?mode=code-fix')
+      .then((result) => {
+        if (cancelled) return;
+        setAgentCodeFixStatus(result.state as AgentCodeFixState);
+        setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
+        setAgentPlannerHistory(result.state.plans || []);
+        const latest = (result.state.plans || []).find((plan:any) => plan.id === result.state.lastPlanId);
+        if (latest) setAgentPlannerDraft(latest);
+      })
+      .catch((error) => {
+        if (!cancelled) setAgentCodeFixError(error instanceof Error ? error.message : 'Planner status load नहीं हुआ।');
+      });
+    return () => { cancelled = true; };
+  }, [user?.id, canManageRules]);
+
   useEffect(() => {
     if (!user || !canManageRules) {
       setAgentCodeFixStatus(null);
