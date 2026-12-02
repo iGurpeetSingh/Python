@@ -75,11 +75,20 @@ async function listIndexed<T>(index: string, recordPrefix: string): Promise<T[]>
   return rows.filter((item): item is T => Boolean(item));
 }
 async function readStudentItems<T>(kind: string, studentId: string): Promise<T[]> {
-  return listIndexed<T>(idsKey(kind, studentId), key(kind, ''));
+  const storageKind: Record<string, string> = {
+    doubts: 'doubt', plans: 'plan', 'practice-tests': 'practice-test',
+    'practice-attempts': 'practice-attempt', notifications: 'notification', activities: 'activity',
+  };
+  const ids = await getSet(idsKey(kind, studentId));
+  const collection = storageKind[kind] || kind;
+  const rows = await Promise.all(ids.map((id) => getJson<T>(key(collection, id))));
+  return rows.filter((item): item is T => Boolean(item));
 }
 async function pushNotification(studentId: string, title: string, body: string, type: string): Promise<void> {
   const preferences = await getJson<StudentPreferences>(key('preferences', studentId));
   if (preferences?.inAppNotifications === false) return;
+  if (type === 'achievement' && preferences?.achievementAlerts === false) return;
+  if (type === 'study' && preferences?.studyReminders === false) return;
   const notification: NotificationRecord = {
     id: randomUUID(), studentId, title: clean(title, 100), body: clean(body, 500),
     type: clean(type, 40), readAt: null, createdAt: stamp(),
@@ -383,7 +392,7 @@ export default async function handler(req: any, res: any) {
       if (!plan || plan.studentId !== student.id) return res.status(404).json({ error: 'Study plan not found.' });
       const task = plan.tasks.find((item) => item.id === taskId);
       if (!task) return res.status(404).json({ error: 'Study task not found.' });
-      task.status = req.body.status === 'in_progress' ? 'in_progress' : 'completed';
+      task.status = ['pending', 'in_progress', 'completed'].includes(req.body.status) ? req.body.status : 'completed';
       plan.updatedAt = stamp();
       await setJson(key('plan', plan.id), plan);
       if (task.status === 'completed') {
