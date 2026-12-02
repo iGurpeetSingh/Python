@@ -108,3 +108,13 @@ Tests:
 cd backend
 python -m unittest discover -s tests -v
 ```
+
+## Guri Learn Student Learning Portal (web)
+
+The root Vite/React website is being redesigned as a rose/pink student learning and assessment portal. The old team-chat/messenger interface has been replaced on the root website by student-facing views for Dashboard, Courses, Study Material, Practice Tests, My Papers, Results, Progress and Calendar.
+
+The current portal is a UI preview. Example course, progress and result figures are marked as preview data and are not real student records. The My Papers page can read published paper metadata from the existing FastAPI paper service when `VITE_EXAMS_API_URL` is configured; starting attempts remains disabled until verified student authentication and paper-to-student assignment are implemented.
+
+See [Student Learning Platform architecture](docs/STUDENT-LEARNING-PLATFORM.md) for the student journey, roles, data model, AI Paper Creator, AI Examiner, security requirements and delivery phases.
+
+The separate local Guri Windows/Android automation runtime is retained; it is not the student portal and is not removed by this UI change.
