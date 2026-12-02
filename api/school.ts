@@ -457,6 +457,7 @@ export default async function handler(req: any, res: any) {
     if (action === 'generate-paper' && req.method === 'POST') {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
+      if (!await enforceRateLimit(req, res, { scope: 'school-ai-paper', identity: admin.id, keyMode: 'identity', limit: 10, windowSeconds: 3600 })) return;
       const brief = {
         className: clean(req.body.className, 40), subject: clean(req.body.subject, 80),
         topic: clean(req.body.topic, 300), questionCount: Math.max(1, Math.min(50, Math.floor(Number(req.body.questionCount) || 10))),
@@ -658,6 +659,7 @@ export default async function handler(req: any, res: any) {
     if (action === 'ai-examine' && req.method === 'POST') {
       const staff = await requireStaff(req, res);
       if (!staff) return;
+      if (!await enforceRateLimit(req, res, { scope: 'school-ai-examiner', identity: staff.id, keyMode: 'identity', limit: 60, windowSeconds: 3600 })) return;
       const attemptId = clean(req.body.attemptId, 80);
       const attempt = await getJson<Attempt>(recordKey('attempts', attemptId));
       if (!attempt || !['awaiting_review', 'awaiting_teacher_approval'].includes(attempt.status)) return res.status(404).json({ error: 'Submitted written attempt not found.' });
