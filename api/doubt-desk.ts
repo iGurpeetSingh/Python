@@ -186,6 +186,11 @@ async function practiceMetrics(studentId: string) {
     subjects, topics, attempts: attempts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20), latestPlans,
   };
 }
+async function readAchievements(studentId: string): Promise<Achievement[]> {
+  const ids = await getSet(idsKey('achievements', studentId));
+  const rows = await Promise.all(ids.map((id) => getJson<Achievement>(key('achievement', studentId + ':' + id))));
+  return rows.filter((item): item is Achievement => Boolean(item));
+}
 async function notificationList(studentId: string): Promise<NotificationRecord[]> {
   const items = await readStudentItems<NotificationRecord>('notifications', studentId);
   return items.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
@@ -244,7 +249,7 @@ export default async function handler(req: any, res: any) {
       const [metrics, plan, doubts, recommendations, notifications, achievements, activities] = await Promise.all([
         practiceMetrics(account.id), planForToday(account.id), readStudentItems<DoubtRecord>('doubts', account.id),
         getJson<any>(key('recommendations', account.id)), notificationList(account.id),
-        readStudentItems<Achievement>('achievements', account.id), readStudentItems<any>('activities', account.id),
+        readAchievements(account.id), readStudentItems<any>('activities', account.id),
       ]);
       const activePlan = plan || null;
       const activeTasks = activePlan?.tasks || [];
@@ -368,7 +373,6 @@ export default async function handler(req: any, res: any) {
       }
       const plan: StudyPlan = { id: randomUUID(), studentId: student.id, date: todayKey(), title, availableMinutes, generatedBy, tasks, createdAt: stamp(), updatedAt: stamp() };
       await setJson(key('plan', plan.id), plan); await addToSet(idsKey('plans', student.id), plan.id);
-      await recordActivity(student.id, 'plan_created', { generatedBy });
       return res.status(201).json({ plan });
     }
 
@@ -507,9 +511,18 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ items, generatedBy: 'AI or smart rules' });
     }
 
+    if (action === 'record-activity' && req.method === 'POST') {
+      const student = await studentFor(req, res); if (!student) return;
+      const type = clean(req.body.type, 40);
+      if (!['chapter_completed', 'lesson_completed', 'focus_session_completed'].includes(type)) return res.status(400).json({ error: 'This activity type is not eligible for a learning streak.' });
+      await recordActivity(student.id, type, { label: clean(req.body.label, 120) });
+      await evaluateAchievements(student.id);
+      return res.status(200).json({ ok: true, streak: (await getStreak(student.id)).current });
+    }
+
     if (action === 'achievements' && req.method === 'GET') {
       const student = await studentFor(req, res); if (!student) return;
-      const unlocked = await readStudentItems<Achievement>('achievements', student.id);
+      const unlocked = await readAchievements(student.id);
       const definitions = [
         { id: 'first_doubt', title: 'Curious Mind', description: 'Ask your first learning doubt.', icon: 'message-circle-question', threshold: '1 doubt' },
         { id: 'quick_learner', title: 'Quick Learner', description: 'Complete 10 practice tests.', icon: 'zap', threshold: '10 tests' },
@@ -573,7 +586,12 @@ export default async function handler(req: any, res: any) {
       const request: HelperRequest = { id: randomUUID(), studentId: student.id, studentName: student.displayName, batchId: student.batchId, subject, topic, question, status: 'open', createdAt: stamp(), updatedAt: stamp() };
       await setJson(key('helper-request', request.id), request); await addToSet(prefix + 'helper-requests:index', request.id);
       await pushNotification(student.id, 'Help request created', 'Your request is visible to your teachers and classmates in this batch.', 'helper');
-      await recordActivity(student.id, 'helper_request_created', { subject, topic });
+      const accountIds = await getSet('school:students:index');
+      for (const id of accountIds) {
+        if (id === student.id) continue;
+        const recipient = await getJson<SchoolAccount>('school:user:' + id);
+        if (recipient?.role === 'teacher' && !recipient.disabled) await pushNotification(id, 'New student help request', student.displayName + ' needs help with ' + subject + '.', 'helper');
+      }
       return res.status(201).json({ request });
     }
 
@@ -619,6 +637,19 @@ export default async function handler(req: any, res: any) {
       await pushNotification(message.senderId, 'Your answer was marked helpful', 'Another student found your explanation useful.', 'helper');
       await evaluateAchievements(message.senderId);
       return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'resolve-helper-request' && req.method === 'POST') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      const requestId = clean(req.body.requestId, 80);
+      const request = await getJson<HelperRequest>(key('helper-request', requestId));
+      if (!request) return res.status(404).json({ error: 'Help request not found.' });
+      if (request.assignedTeacherId && staff.role === 'teacher' && request.assignedTeacherId !== staff.id) return res.status(403).json({ error: 'This request has been assigned to another teacher.' });
+      request.status = 'answered'; request.assignedTeacherId = request.assignedTeacherId || staff.id;
+      request.assignedTeacherName = request.assignedTeacherName || staff.displayName; request.updatedAt = stamp();
+      await setJson(key('helper-request', request.id), request);
+      await pushNotification(request.studentId, 'Teacher marked your request answered', 'Your ' + request.subject + ' help request has been marked answered.', 'helper');
+      return res.status(200).json({ request });
     }
 
     if (action === 'close-helper-request' && req.method === 'POST') {
