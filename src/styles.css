@@ -668,6 +668,6 @@ button:disabled{cursor:not-allowed;opacity:.56}
   .gl-result-analytics{grid-template-columns:minmax(90px,1fr) minmax(65px,1fr) 35px;gap:7px}
   .gl-task-form{grid-template-columns:minmax(0,1fr) 110px}
   .gl-task-form .gl-button{grid-column:1/-1;width:100%}
-  .gl-gl-pomodoro-actions{flex-wrap:wrap}
+  .gl-pomodoro-actions{flex-wrap:wrap}
   .gl-flashcard{min-height:170px}
 }
