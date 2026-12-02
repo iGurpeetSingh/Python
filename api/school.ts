@@ -267,8 +267,10 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'change-password' && req.method === 'POST') {
-      const account = await studentFor(req, res);
-      if (!account) return;
+      const account = await currentSchoolAccount(req);
+      if (!account || !['student', 'teacher'].includes(account.role) || account.disabled) {
+        return res.status(401).json({ error: 'Please sign in with your verified school account.' });
+      }
       const password = String(req.body.newPassword || '');
       if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'New password must be 10–128 characters.' });
       const hashed = hashPassword(password);
