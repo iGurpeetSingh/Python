@@ -17,7 +17,7 @@ type Paper = { id: string; title: string; subject: string; className: string; pa
 type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number };
 type ReportRow = { assignmentId: string; studentId: string; studentName: string; username: string; rollNumber: string; batchName: string; paperId: string; paperTitle: string; startAt: number; endAt: number; status: string; submittedAt: number | null; marks: number | null; totalMarks: number; percentage: number | null; attemptId: string | null };
 type AdminData = { students: User[]; teachers: User[]; batches: Batch[]; courses: Course[]; papers: Paper[]; assignments: Assignment[]; questions: Question[]; reports: ReportRow[] };
-type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: string; startedAt: number; deadlineAt: number; totalMarks: number; submittedAt?: number; finalMarks?: number; objectiveMarks?: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }> };
+type Attempt = { id: string; assignmentId: string; paperId: string; studentId: string; status: string; startedAt: number; deadlineAt: number; totalMarks: number; submissionReceipt?: string; submittedAt?: number; finalMarks?: number; objectiveMarks?: number; percentage?: number; aiReview?: Array<{ questionId: string; suggestedMarks: number; feedback: string; evidence: string; confidence: number }> };
 type Exam = { attempt: Attempt; paper: Paper };
 type ReviewDetails = { attempt: Attempt; student: { displayName: string; username: string; rollNumber: string; batchId: string }; paper: Paper; answers: Record<string, any> };
 
@@ -369,6 +369,7 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
   const submitOnce = useRef('');
+  const savedAnswersRef = useRef<Record<string, any>>({});
   const reload = async () => {
     setLoading(true);
     try {
@@ -387,18 +388,23 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
   }, [exam?.attempt.id]);
   useEffect(() => {
     if (!exam || !Object.keys(answers).length) return;
+    const changed = Object.entries(answers).filter(([questionId, answer]) =>
+      JSON.stringify(savedAnswersRef.current[questionId]) !== JSON.stringify(answer)
+    );
+    if (!changed.length) return;
     const timeout = window.setTimeout(async () => {
       try {
         setSaveState('Saving answers…');
-        for (const [questionId, answer] of Object.entries(answers)) {
+        for (const [questionId, answer] of changed) {
           await schoolApi('exam-save', 'POST', { attemptId: exam.attempt.id, questionId, answer });
+          savedAnswersRef.current[questionId] = answer;
         }
         setSaveState('Saved just now');
       } catch (error) {
         setSaveState('Save failed');
         notify(error instanceof Error ? error.message : 'Autosave failed. Check your connection.', 'error');
       }
-    }, 650);
+    }, 450);
     return () => window.clearTimeout(timeout);
   }, [answers, exam?.attempt.id]);
   useEffect(() => {
@@ -420,6 +426,7 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
       }
       setExam({ attempt: data.attempt, paper: data.paper });
       setAnswers(data.answers || {});
+      savedAnswersRef.current = data.answers || {};
       setClockNow(Date.now()); setSaveState('All answers saved'); submitOnce.current = '';
     } catch (error) { notify(error instanceof Error ? error.message : 'Exam could not be started.', 'error'); await reload(); }
     finally { setExamBusy(false); }
@@ -428,7 +435,7 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     if (!exam) return;
     setExamBusy(true);
     try {
-      const response = await schoolApi<{ attempt: Attempt; message: string }>('exam-submit', 'POST', { attemptId: exam.attempt.id });
+      const response = await schoolApi<{ attempt: Attempt; message: string; receipt?: string }>('exam-submit', 'POST', { attemptId: exam.attempt.id, answers });
       setExam(null); setAnswers({});
       notify(automatic ? 'Time ended. Your saved answers have been submitted.' : (response.message || 'Exam submitted successfully.'), 'success');
       await reload(); setTab('results');
