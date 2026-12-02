@@ -664,11 +664,20 @@ export default async function handler(req: any, res: any) {
       const paper = await getJson<Paper>(recordKey('papers', attempt.paperId));
       const questionId = clean(req.body.questionId, 80);
       if (!paper?.questions.some((q) => q.id === questionId)) return res.status(400).json({ error: 'Question does not belong to this paper.' });
-      const answer = answerValue(req.body.answer);
-      await redis(['HSET', 'school:attempt:answers:' + attempt.id, questionId, JSON.stringify(answer)]);
+      const answerEntries = isPlainObject(req.body.answers)
+        ? Object.entries(req.body.answers)
+        : [[questionId, req.body.answer] as [string, unknown]];
+      if (!answerEntries.length || answerEntries.length > 100) return res.status(400).json({ error: 'Send between 1 and 100 answer updates.' });
+      const hset: Array<string | number> = ['HSET', 'school:attempt:answers:' + attempt.id];
+      for (const [rawId, rawAnswer] of answerEntries) {
+        const id = clean(rawId, 80);
+        if (!paper.questions.some((q) => q.id === id)) return res.status(400).json({ error: 'An answer question does not belong to this paper.' });
+        hset.push(id, JSON.stringify(answerValue(rawAnswer)));
+      }
+      await redis(hset);
       const updated = { ...attempt, lastSavedAt: now() };
       await setJson(recordKey('attempts', attempt.id), updated);
-      return res.status(200).json({ saved: true, savedAt: updated.lastSavedAt });
+      return res.status(200).json({ saved: true, savedCount: answerEntries.length, savedAt: updated.lastSavedAt });
     }
 
     if (action === 'exam-resume' && req.method === 'GET') {
