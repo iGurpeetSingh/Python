@@ -178,7 +178,7 @@ export default function App() {
   const [canManageRules, setCanManageRules] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentCodeFixOpen, setAgentCodeFixOpen] = useState(false);
-  const [agentCodeFixStatus, setAgentCodeFixStatus] = useState<AgentCodeFixState | null>(null);
+  const [agentCodeFixStatus, setAgentCodeFixStatus] = useState<any>(null);
   const [agentCodeFixIntegrations, setAgentCodeFixIntegrations] = useState<AgentCodeFixIntegrations | null>(null);
   const [agentCodeFixBusy, setAgentCodeFixBusy] = useState('');
   const [agentCodeFixError, setAgentCodeFixError] = useState('');
@@ -416,7 +416,7 @@ export default function App() {
   }, [user?.id, canManageRules]);
 
   useEffect(() => {
-    if (!user || !canManageRules || !agentCodeFixStatus?.enabled) return;
+    if (!user || !canManageRules || !agentCodeFixStatus?.active) return;
     let cancelled = false;
     let scanning = false;
     const scanSilently = async () => {
@@ -1448,7 +1448,7 @@ export default function App() {
           {mobileActionsOpen && <div className="nx-mobile-actions-menu" role="menu" aria-label="More actions">
             <button type="button" role="menuitem" onClick={() => { setAlertSettingsOpen(true); setMobileActionsOpen(false); }}><Bell size={17}/> Notification & call settings</button>
             {canManageRules && <button type="button" role="menuitem" onClick={() => { setAgentCodeFixOpen(false); setSettingsOpen(true); setSelectedId(''); setRulesError(''); setMobileActionsOpen(false); }}><Settings size={17}/> Personal AI settings</button>}
-            {canManageRules && <button type="button" role="menuitem" onClick={() => { setAgentCodeFixOpen(true); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setMobileActionsOpen(false); setAgentCodeFixError(''); }}><Code2 size={17}/> Agent New Code Fix</button>}
+            {canManageRules && <button type="button" role="menuitem" onClick={() => { setAgentCodeFixOpen(true); setMembersPage(false); setSettingsOpen(false); setSelectedId(''); setMobileActionsOpen(false); setAgentCodeFixError(''); }}><Code2 size={17}/> Planner &amp; Coding Agent</button>}
             <button type="button" role="menuitem" onClick={() => { togglePushNotifications(); setMobileActionsOpen(false); }} disabled={notificationBusy || notificationStatus === 'unsupported'}><Bell size={17}/>{notificationStatus === 'on' ? 'Turn notifications off' : 'Enable notifications'}</button>
             <button type="button" role="menuitem" disabled={logoutBusy} onClick={() => { setMobileActionsOpen(false); void logout(); }}><LogOut size={17}/>{logoutBusy ? 'Logging out…' : 'Log out'}</button>
           </div>}
