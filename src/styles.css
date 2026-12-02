@@ -431,6 +431,26 @@ button:disabled{cursor:not-allowed;opacity:.56}
 .gl-welcome-banner h2 em{color:#c44f86;font-style:normal}
 .gl-welcome-banner p{font-size:9px;color:#947286;margin:0 0 13px}
 .gl-welcome-art{position:absolute;right:9%;width:150px;height:150px;display:grid;place-items:center;border:1px solid #fff9;border-radius:35px;background:#ffffff6e;color:#c05b8d;transform:rotate(9deg)}
+
+/* Reusable Uiverse-inspired 3D pyramid loader */
+.gl-loader-screen{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;background:#fff8fc}
+.gl-loader-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:18px;background:rgba(255,248,252,.82);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.gl-pyramid-status{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-width:190px;padding:19px 25px;border:1px solid #f0dce7;border-radius:17px;background:#fff;box-shadow:0 18px 55px #5b244018;color:#806577;font:600 11px/1.4 'DM Sans',sans-serif;text-align:center}
+.gl-pyramid-loader{position:relative;width:118px;height:112px;display:block;transform-style:preserve-3d;transform:rotateX(-20deg)}
+.gl-pyramid-wrapper{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:gl-pyramid-spin 4s linear infinite}
+@keyframes gl-pyramid-spin{to{transform:rotateY(360deg)}}
+.gl-pyramid-loader .gl-pyramid-side{position:absolute;inset:0;width:62px;height:62px;margin:auto;transform-origin:center top;clip-path:polygon(50% 0%,0% 100%,100% 100%);backface-visibility:visible}
+.gl-pyramid-loader .side1{transform:rotateZ(-30deg) rotateY(90deg);background:conic-gradient(#2BDEAC,#F028FD,#D8CCE6,#2F2585)}
+.gl-pyramid-loader .side2{transform:rotateZ(30deg) rotateY(90deg);background:conic-gradient(#2F2585,#D8CCE6,#F028FD,#2BDEAC)}
+.gl-pyramid-loader .side3{transform:rotateX(30deg);background:conic-gradient(#2F2585,#D8CCE6,#F028FD,#2BDEAC)}
+.gl-pyramid-loader .side4{transform:rotateX(-30deg);background:conic-gradient(#2BDEAC,#F028FD,#D8CCE6,#2F2585)}
+.gl-pyramid-loader .gl-pyramid-shadow{position:absolute;inset:0;width:55px;height:55px;margin:auto;transform:rotateX(90deg) translateZ(-38px);background:#8B5AD5;filter:blur(12px);border-radius:50%}
+.gl-pyramid-status.compact{min-width:0;flex-direction:row;justify-content:flex-start;gap:6px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:9px;text-align:left}
+.gl-pyramid-status.compact .gl-pyramid-loader{width:38px;height:38px;flex:none}
+.gl-pyramid-status.compact .gl-pyramid-side{width:25px;height:25px}
+.gl-pyramid-status.compact .gl-pyramid-shadow{width:23px;height:23px;transform:rotateX(90deg) translateZ(-16px);filter:blur(6px)}
+@media(prefers-reduced-motion:reduce){.gl-pyramid-wrapper{animation:none}}
+
 .gl-student-course-line{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #f4eaf0}
 .gl-student-course-line>span:nth-child(2){display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
 .gl-student-course-line b{font-size:9px;color:#634d5a}
