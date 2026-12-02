@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Activity, ArrowRight, Award, BookOpen, CalendarClock, CheckCircle2, ChevronDown,
+  Activity, ArrowRight, Award, BookOpen, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Flag, Flame,
   CircleHelp, ClipboardList, Clock3, Copy, FileCheck2, FileQuestion, FileText,
-  GraduationCap, Layers3, Library, ListChecks, LockKeyhole, LogOut, Menu,
-  Plus, RefreshCw, Save, Search, ShieldCheck, Sparkles, Users, X,
+  GraduationCap, Layers3, Library, ListChecks, LockKeyhole, LogOut, Menu, NotebookPen, Bookmark, Timer, Play, Pause, RotateCcw, Trash2,
+  Plus, RefreshCw, Save, Search, ShieldCheck, Sparkles, Users, X, Target,
 } from 'lucide-react';
 
 type Role = 'admin' | 'teacher' | 'student';
@@ -398,6 +398,54 @@ function ReportTable({ rows, onReview }: { rows: ReportRow[]; onReview: (id: str
   return <div className="gl-table-wrap"><table className="gl-table report-table"><thead><tr><th>STUDENT</th><th>EXAM / BATCH</th><th>SUBMISSION</th><th>MARKS</th><th>PERCENT</th><th>STATUS</th><th/></tr></thead><tbody>{rows.map((row) => <tr key={row.assignmentId + row.studentId}><td><b>{row.studentName}</b><small>@{row.username} · Roll {row.rollNumber || '—'}</small></td><td><b>{row.paperTitle}</b><small>{row.batchName}</small></td><td>{prettyDate(row.submittedAt)}</td><td>{row.marks === null ? '—' : row.marks + ' / ' + row.totalMarks}</td><td>{row.percentage === null ? '—' : row.percentage + '%'}</td><td><span className={'gl-status ' + (row.status === 'graded' ? 'success' : ['awaiting_review', 'awaiting_teacher_approval'].includes(row.status) ? 'warning' : '')}>{row.status.replaceAll('_', ' ')}</span></td><td>{row.attemptId && ['awaiting_review', 'awaiting_teacher_approval'].includes(row.status) && <button className="gl-button outline tiny" onClick={() => onReview(row.attemptId!)}>Review</button>}</td></tr>)}</tbody></table>{!rows.length && <Empty title="No report records yet" body="Once papers are assigned, each batch and individual student appears here."/>}</div>;
 }
 
+type StudentTask = { id: string; title: string; dueDate: string; done: boolean };
+type StudentNote = { id: string; chapterId: string; chapterTitle: string; body: string; createdAt: number };
+type StudentFlashcard = { id: string; front: string; back: string; createdAt: number };
+type StudentPersonalData = { tasks: StudentTask[]; notes: StudentNote[]; flashcards: StudentFlashcard[]; completedChapterIds: string[]; studyDates: string[] };
+
+function localDayKey(date = new Date()) {
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+}
+function localId() {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+}
+function loadStudentPersonalData(studentId: string): StudentPersonalData {
+  const empty: StudentPersonalData = { tasks: [], notes: [], flashcards: [], completedChapterIds: [], studyDates: [] };
+  try {
+    const raw = window.localStorage.getItem('guri-learn:student:' + studentId + ':personal');
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    return {
+      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+      flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
+      completedChapterIds: Array.isArray(parsed.completedChapterIds) ? parsed.completedChapterIds : [],
+      studyDates: Array.isArray(parsed.studyDates) ? parsed.studyDates : [],
+    };
+  } catch { return empty; }
+}
+function getStudyStreak(days: string[]) {
+  const active = new Set(days);
+  const cursor = new Date();
+  if (!active.has(localDayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let count = 0;
+  while (active.has(localDayKey(cursor))) {
+    count += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return count;
+}
+function youtubeEmbedUrl(raw: string) {
+  try {
+    const url = new URL(raw);
+    let id = '';
+    if (url.hostname === 'youtu.be') id = url.pathname.slice(1).split('/')[0];
+    else if (url.hostname.endsWith('youtube.com')) id = url.pathname === '/watch' ? (url.searchParams.get('v') || '') : (url.pathname.split('/')[2] || '');
+    if (/^[A-Za-z0-9_-]{11}$/.test(id)) return 'https://www.youtube-nocookie.com/embed/' + id;
+  } catch { /* An unsupported URL remains a normal external resource link. */ }
+  return '';
+}
+
 function StudentView({ user, logout, notify }: { user: User; logout: () => Promise<void>; notify: (message: string, kind?: 'success' | 'error' | 'info') => void }) {
   const [tab, setTab] = useState('overview');
   const [courses, setCourses] = useState<Course[]>([]);
@@ -411,26 +459,74 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
   const [examBusy, setExamBusy] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [markedQuestions, setMarkedQuestions] = useState<string[]>([]);
+  const [personal, setPersonal] = useState<StudentPersonalData>(() => loadStudentPersonalData(user.id));
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskDueDate, setTaskDueDate] = useState('');
+  const [flashcardFront, setFlashcardFront] = useState('');
+  const [flashcardBack, setFlashcardBack] = useState('');
+  const [flashcardIndex, setFlashcardIndex] = useState(0);
+  const [flashcardRevealed, setFlashcardRevealed] = useState(false);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [expandedChapter, setExpandedChapter] = useState('');
+  const [activeVideo, setActiveVideo] = useState<{ resource: Resource; embedUrl: string } | null>(null);
+  const [pomodoroMode, setPomodoroMode] = useState<'focus' | 'break'>('focus');
+  const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
+  const [pomodoroRunning, setPomodoroRunning] = useState(false);
   const submitOnce = useRef('');
   const savedAnswersRef = useRef<Record<string, any>>({});
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const autosaveTimerRef = useRef<number | null>(null);
+  const storageKey = 'guri-learn:student:' + user.id + ':personal';
+
   const reload = async () => {
     setLoading(true);
     try {
       const [courseData, paperData, resultData] = await Promise.all([
-        schoolApi<{ courses: Course[] }>('courses'), schoolApi<{ items: any[] }>('my-papers'), schoolApi<{ items: any[] }>('my-results'),
+        schoolApi<{ courses: Course[] }>('courses'),
+        schoolApi<{ items: any[] }>('my-papers'),
+        schoolApi<{ items: any[] }>('my-results'),
       ]);
-      setCourses(courseData.courses || []); setPapers(paperData.items || []); setResults(resultData.items || []);
-    } catch (error) { notify(error instanceof Error ? error.message : 'Student workspace could not load.', 'error'); }
-    finally { setLoading(false); }
+      setCourses(courseData.courses || []);
+      setPapers(paperData.items || []);
+      setResults(resultData.items || []);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Student workspace could not load.', 'error');
+    } finally { setLoading(false); }
   };
+
   useEffect(() => { void reload(); }, []);
+  useEffect(() => {
+    try { window.localStorage.setItem(storageKey, JSON.stringify(personal)); }
+    catch { notify('Your browser storage is full. Remove old study notes or tasks to continue saving.', 'error'); }
+  }, [personal, storageKey]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!exam) return;
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [exam?.attempt.id]);
+  useEffect(() => {
+    if (!pomodoroRunning) return;
+    const timer = window.setTimeout(() => {
+      if (pomodoroSeconds <= 1) {
+        if (pomodoroMode === 'focus') {
+          const today = localDayKey();
+          setPersonal((old) => ({ ...old, studyDates: old.studyDates.includes(today) ? old.studyDates : [...old.studyDates, today] }));
+        }
+        setPomodoroRunning(false);
+        setPomodoroMode(pomodoroMode === 'focus' ? 'break' : 'focus');
+        setPomodoroSeconds(pomodoroMode === 'focus' ? 5 * 60 : 25 * 60);
+        notify(pomodoroMode === 'focus' ? 'Focus session complete. Take a 5-minute break.' : 'Break complete. Ready for another focus session?', 'success');
+      } else setPomodoroSeconds((old) => old - 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [pomodoroRunning, pomodoroSeconds, pomodoroMode]);
+
   const queueAnswerSave = (attemptId: string, updates: Record<string, any>) => {
     const task = saveQueueRef.current.catch(() => undefined).then(async () => {
       await schoolApi('exam-save', 'POST', { attemptId, answers: updates });
@@ -467,8 +563,59 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     submitOnce.current = exam.attempt.id;
     void submitExam(true);
   }, [clockNow, exam?.attempt.id]);
+
   const activePapers = papers.filter((item) => ['scheduled', 'not_started', 'in_progress'].includes(item.status));
-  const completed = results.filter((result) => result.status === 'graded');
+  const gradedResults = results.filter((result) => result.status === 'graded');
+  const averageScore = gradedResults.length
+    ? Math.round(gradedResults.reduce((sum, result) => sum + Number(result.percentage || 0), 0) / gradedResults.length)
+    : 0;
+  const bestScore = gradedResults.length ? Math.max(...gradedResults.map((result) => Number(result.percentage || 0))) : 0;
+  const allChapters = courses.flatMap((course) => course.chapters || []);
+  const completedChapters = allChapters.filter((chapter) => personal.completedChapterIds.includes(chapter.id)).length;
+  const syllabusProgress = allChapters.length ? Math.round((completedChapters / allChapters.length) * 100) : 0;
+  const studyStreak = getStudyStreak(personal.studyDates);
+  const pendingTasks = personal.tasks.filter((task) => !task.done).length;
+  const nextExam = [...activePapers].filter((item) => Number(item.endAt) >= clockNow).sort((a, b) => {
+    if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
+    if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+    return Number(a.startAt) - Number(b.startAt);
+  })[0];
+  const examQuestions = exam?.paper.questions || [];
+  const currentQuestion = examQuestions[questionIndex] || examQuestions[0];
+  const answeredCount = examQuestions.filter((question) => answers[question.id] !== undefined && answers[question.id] !== null && answers[question.id] !== '').length;
+  const markedCount = markedQuestions.length;
+  const isAnswered = (question: Question) => answers[question.id] !== undefined && answers[question.id] !== null && answers[question.id] !== '';
+  const remaining = exam ? Math.max(0, exam.attempt.deadlineAt - clockNow) : 0;
+
+  const recordActivity = () => {
+    const today = localDayKey();
+    setPersonal((old) => ({ ...old, studyDates: old.studyDates.includes(today) ? old.studyDates : [...old.studyDates, today] }));
+  };
+  const toggleChapterComplete = (chapterId: string) => {
+    setPersonal((old) => {
+      const wasComplete = old.completedChapterIds.includes(chapterId);
+      const completedChapterIds = wasComplete
+        ? old.completedChapterIds.filter((id) => id !== chapterId)
+        : [...old.completedChapterIds, chapterId];
+      const today = localDayKey();
+      return {
+        ...old,
+        completedChapterIds,
+        studyDates: !wasComplete && !old.studyDates.includes(today) ? [...old.studyDates, today] : old.studyDates,
+      };
+    });
+  };
+  const saveChapterNote = (chapter: Chapter) => {
+    const body = (noteDrafts[chapter.id] || '').trim();
+    if (!body) { notify('Write a note before saving.', 'info'); return; }
+    setPersonal((old) => ({
+      ...old,
+      notes: [{ id: localId(), chapterId: chapter.id, chapterTitle: chapter.title, body, createdAt: Date.now() }, ...old.notes],
+      studyDates: old.studyDates.includes(localDayKey()) ? old.studyDates : [...old.studyDates, localDayKey()],
+    }));
+    setNoteDrafts((old) => ({ ...old, [chapter.id]: '' }));
+    notify('Personal study note saved on this device.', 'success');
+  };
   const startOrResume = async (paperItem: any) => {
     setExamBusy(true);
     try {
@@ -485,9 +632,15 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
       setExam({ attempt: data.attempt, paper: data.paper });
       setAnswers(data.answers || {});
       savedAnswersRef.current = data.answers || {};
-      setClockNow(Date.now()); setSaveState('All answers saved'); submitOnce.current = '';
-    } catch (error) { notify(error instanceof Error ? error.message : 'Exam could not be started.', 'error'); await reload(); }
-    finally { setExamBusy(false); }
+      setQuestionIndex(0);
+      setMarkedQuestions([]);
+      setClockNow(Date.now());
+      setSaveState('All answers saved');
+      submitOnce.current = '';
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Exam could not be started.', 'error');
+      await reload();
+    } finally { setExamBusy(false); }
   };
   async function submitExam(automatic = false) {
     if (!exam) return;
@@ -497,37 +650,92 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
       const finalAnswers = { ...answers };
       if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
+      const pending = Object.fromEntries(Object.entries(finalAnswers).filter(([questionId, answer]) =>
+        JSON.stringify(savedAnswersRef.current[questionId]) !== JSON.stringify(answer)
+      ));
+      if (Object.keys(pending).length) await queueAnswerSave(attemptId, pending);
       await saveQueueRef.current;
       const response = await schoolApi<{ attempt: Attempt; message: string; receipt?: string }>('exam-submit', 'POST', { attemptId, answers: finalAnswers });
-      setExam(null); setAnswers({});
+      setExam(null);
+      setAnswers({});
+      setQuestionIndex(0);
+      setMarkedQuestions([]);
       notify(automatic ? 'Time ended. Your saved answers have been submitted.' : (response.message || 'Exam submitted successfully.'), 'success');
-      await reload(); setTab('results');
-    } catch (error) { notify(error instanceof Error ? error.message : 'Submission failed.', 'error'); }
-    finally { setExamBusy(false); }
+      await reload();
+      setTab('analytics');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Submission failed.', 'error');
+    } finally { setExamBusy(false); }
   }
   const setAnswer = (questionId: string, value: any) => setAnswers((old) => ({ ...old, [questionId]: value }));
   const changePassword = async (event: FormEvent) => {
-    event.preventDefault(); setChangingPassword(true);
+    event.preventDefault();
+    setChangingPassword(true);
     try {
       await schoolApi('change-password', 'POST', { newPassword });
-      notify('Password changed successfully.', 'success'); window.location.reload();
+      notify('Password changed successfully.', 'success');
+      window.location.reload();
     } catch (error) { notify(error instanceof Error ? error.message : 'Password could not be changed.', 'error'); }
     finally { setChangingPassword(false); }
   };
-  const remaining = exam ? Math.max(0, exam.attempt.deadlineAt - clockNow) : 0;
+  const addTask = (event: FormEvent) => {
+    event.preventDefault();
+    const title = taskTitle.trim();
+    if (!title) return;
+    const today = localDayKey();
+    setPersonal((old) => ({
+      ...old,
+      tasks: [{ id: localId(), title, dueDate: taskDueDate, done: false }, ...old.tasks],
+      studyDates: old.studyDates.includes(today) ? old.studyDates : [...old.studyDates, today],
+    }));
+    setTaskTitle('');
+    setTaskDueDate('');
+  };
+  const addFlashcard = (event: FormEvent) => {
+    event.preventDefault();
+    const front = flashcardFront.trim();
+    const back = flashcardBack.trim();
+    if (!front || !back) return;
+    const today = localDayKey();
+    setPersonal((old) => ({
+      ...old,
+      flashcards: [{ id: localId(), front, back, createdAt: Date.now() }, ...old.flashcards],
+      studyDates: old.studyDates.includes(today) ? old.studyDates : [...old.studyDates, today],
+    }));
+    setFlashcardFront('');
+    setFlashcardBack('');
+    setFlashcardIndex(0);
+    setFlashcardRevealed(false);
+    notify('Flashcard added to your revision hub.', 'success');
+  };
+  const setPomodoroPreset = (mode: 'focus' | 'break') => {
+    setPomodoroMode(mode);
+    setPomodoroRunning(false);
+    setPomodoroSeconds(mode === 'focus' ? 25 * 60 : 5 * 60);
+  };
+  const studentNav = [
+    { id: 'overview', label: 'Dashboard', icon: Activity },
+    { id: 'courses', label: 'Study Workspace', icon: BookOpen },
+    { id: 'papers', label: 'CBT Engine', icon: FileQuestion },
+    { id: 'analytics', label: 'Analytics', icon: Award },
+    { id: 'revision', label: 'Revision Hub', icon: Bookmark },
+    { id: 'planner', label: 'Study Planner', icon: CalendarClock },
+  ];
 
   if (user.mustChangePassword) return <div className="gl-auth-screen"><div className="gl-auth-card"><div className="gl-auth-brand"><span><GraduationCap size={25}/></span><div><b>Guri<span>Learn</span></b><small>Secure student account</small></div></div><div className="gl-auth-intro"><span>FIRST SIGN IN</span><h1>Set your own<br/>password.</h1><p>Your admin-created temporary password must be replaced before you enter the student workspace.</p></div><form className="gl-form" onSubmit={changePassword}><label>New password<input type="password" minLength={10} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 10 characters" required/></label><button className="gl-button primary full" disabled={changingPassword}>Update password <ArrowRight size={16}/></button><button type="button" className="gl-text-button" onClick={() => void logout()}>Sign out</button></form></div>{changingPassword && <div className="gl-loader-overlay"><PyramidLoader label="Updating your password…"/></div>}</div>;
 
-  if (exam) return <div className="gl-exam-shell"><header className="gl-exam-top"><div className="gl-brand"><span><GraduationCap size={20}/></span><b>Guri<span>Learn</span></b></div><div className="gl-exam-title"><b>{exam.paper.title}</b><small>{exam.paper.subject} · {exam.paper.totalMarks} marks</small></div><div className={'gl-exam-timer ' + (remaining < 5 * 60000 ? 'urgent' : '')}><Clock3 size={17}/><span>{timeLeft(remaining)}</span></div></header><div className="gl-exam-body"><div className="gl-exam-instructions"><span>{exam.paper.instructions || 'Answer all questions.'}</span>{saveState === 'Saving answers…' ? <PyramidLoader compact label={saveState}/> : <small>{saveState}</small>}</div>{exam.paper.questions.map((q, index) => <Panel className="gl-exam-question" key={q.id}><div className="gl-exam-qhead"><span>QUESTION {index + 1}</span><b>{q.marks} marks</b></div><h3>{q.prompt}</h3>{q.type === 'objective' ? <div className="gl-options">{(q.options || []).map((option, i) => <label key={i} className={String(answers[q.id]) === String(i) ? 'selected' : ''}><input type="radio" name={q.id} checked={String(answers[q.id] ?? '') === String(i)} onChange={() => setAnswer(q.id, i)} disabled={examBusy}/><span>{String.fromCharCode(65 + i)}</span>{option}</label>)}</div> : <label className="gl-answer-input"><span>Your answer</span><textarea rows={6} maxLength={5000} disabled={examBusy} value={answers[q.id] || ''} onChange={(e) => setAnswer(q.id, e.target.value)} placeholder="Write your answer here…"/></label>}</Panel>)}<div className="gl-exam-submit"><span>{Object.keys(answers).length} question(s) answered · {saveState}</span><button className="gl-button primary" disabled={examBusy} onClick={() => { if (window.confirm('Submit your paper now? You cannot change answers after submission.')) void submitExam(false); }}>{examBusy ? 'Submitting…' : 'Submit paper'} <ArrowRight size={15}/></button></div></div>{examBusy && <div className="gl-loader-overlay"><PyramidLoader label="Submitting your examination…"/></div>}</div>;
+  if (exam && currentQuestion) return <div className="gl-exam-shell"><header className="gl-exam-top"><div className="gl-brand"><span><GraduationCap size={20}/></span><b>Guri<span>Learn</span></b></div><div className="gl-exam-title"><b>{exam.paper.title}</b><small>{exam.paper.subject} · {exam.paper.totalMarks} marks · Question {questionIndex + 1} of {examQuestions.length}</small></div><div className={'gl-exam-timer ' + (remaining < 5 * 60000 ? 'urgent' : '')}><Clock3 size={17}/><span>{timeLeft(remaining)}</span></div></header><div className="gl-exam-body gl-exam-layout"><div className="gl-exam-main"><div className="gl-exam-instructions"><span>{exam.paper.instructions || 'Answer all questions. Your responses are saved automatically.'}</span><small>{saveState}</small></div><Panel className="gl-exam-question"><div className="gl-exam-qhead"><span>QUESTION {questionIndex + 1} / {examQuestions.length}</span><b>{currentQuestion.marks} marks · {currentQuestion.type === 'objective' ? 'MCQ' : 'Written'}</b></div><h3>{currentQuestion.prompt}</h3>{currentQuestion.type === 'objective' ? <div className="gl-options">{(currentQuestion.options || []).map((option, index) => <label key={index} className={String(answers[currentQuestion.id] ?? '') === String(index) ? 'selected' : ''}><input type="radio" name={currentQuestion.id} checked={String(answers[currentQuestion.id] ?? '') === String(index)} onChange={() => setAnswer(currentQuestion.id, index)} disabled={examBusy}/><span>{String.fromCharCode(65 + index)}</span>{option}</label>)}</div> : <label className="gl-answer-input"><span>Your answer</span><textarea rows={8} maxLength={5000} disabled={examBusy} value={answers[currentQuestion.id] || ''} onChange={(event) => setAnswer(currentQuestion.id, event.target.value)} placeholder="Write your answer here…"/></label>}</Panel><div className="gl-exam-controls"><button className="gl-button outline" disabled={questionIndex === 0} onClick={() => setQuestionIndex((old) => Math.max(0, old - 1))}><ChevronLeft size={15}/> Previous</button><button className="gl-button outline" onClick={() => setAnswer(currentQuestion.id, '')}><X size={14}/> Clear response</button><button className="gl-button outline" onClick={() => { setMarkedQuestions((old) => old.includes(currentQuestion.id) ? old.filter((id) => id !== currentQuestion.id) : [...old, currentQuestion.id]); if (questionIndex < examQuestions.length - 1) setQuestionIndex((old) => old + 1); }}><Flag size={14}/> {markedQuestions.includes(currentQuestion.id) ? 'Unmark & next' : 'Mark for review & next'}</button><button className="gl-button primary" disabled={questionIndex >= examQuestions.length - 1} onClick={() => setQuestionIndex((old) => Math.min(examQuestions.length - 1, old + 1))}>Save & next <ChevronRight size={15}/></button></div><div className="gl-exam-submit"><span>{answeredCount} of {examQuestions.length} answered · {markedCount} marked for review · {saveState}</span><button className="gl-button primary" disabled={examBusy} onClick={() => { const unanswered = examQuestions.length - answeredCount; const prompt = unanswered ? 'You still have ' + unanswered + ' unanswered question(s). Submit this paper now?' : 'Submit your paper now? You cannot change answers after submission.'; if (window.confirm(prompt)) void submitExam(false); }}>{examBusy ? 'Submitting…' : 'Submit exam'} <ArrowRight size={15}/></button></div></div><aside className="gl-exam-sidebar"><Panel><div className="gl-panel-title"><div><span>QUESTION PALETTE</span><h3>Navigate questions</h3></div><b>{answeredCount}/{examQuestions.length}</b></div><div className="gl-question-palette">{examQuestions.map((question, index) => <button key={question.id} title={'Question ' + (index + 1)} aria-label={'Go to question ' + (index + 1)} className={'gl-question-dot' + (isAnswered(question) ? ' answered' : '') + (markedQuestions.includes(question.id) ? ' marked' : '') + (index === questionIndex ? ' current' : '')} onClick={() => setQuestionIndex(index)}>{index + 1}</button>)}</div><div className="gl-palette-legend"><span><i className="answered"/>Answered</span><span><i className="marked"/>Review</span><span><i className="not-answered"/>Not answered</span></div><div className="gl-palette-summary"><div><span>Answered</span><b>{answeredCount}</b></div><div><span>For review</span><b>{markedCount}</b></div><div><span>Remaining</span><b>{examQuestions.length - answeredCount}</b></div></div><button className="gl-button outline full" onClick={() => { if (window.confirm('Are you sure you want to end this exam?')) void submitExam(false); }}>Finish and submit</button></Panel><p className="gl-exam-side-tip"><ShieldCheck size={14}/> Your answers are saved to your account automatically. You can move between questions using the palette.</p></aside></div>{examBusy && <div className="gl-loader-overlay"><PyramidLoader label="Saving and submitting your examination…"/></div>}</div>;
 
-  const studentNav = [{ id: 'overview', label: 'Overview', icon: Activity }, { id: 'courses', label: 'My Courses', icon: BookOpen }, { id: 'papers', label: 'My Papers', icon: FileQuestion }, { id: 'results', label: 'My Results', icon: Award }];
-  return <div className="gl-shell student-shell"><aside className="gl-side"><div className="gl-brand"><span><GraduationCap size={22}/></span><b>Guri<span>Learn</span></b></div><div className="gl-side-tag"><BookOpen size={13}/> STUDENT WORKSPACE</div><nav>{studentNav.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><Icon size={17}/>{item.label}</button>; })}</nav><div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Keep learning</b><p>Complete your lessons and check your scheduled papers regularly.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.rollNumber ? 'Roll ' + user.rollNumber : 'Student account'}</small></span><button className="gl-icon-button" onClick={() => void logout()} title="Sign out"><LogOut size={15}/></button></div></div></aside>
+  const currentFlashcard = personal.flashcards.length ? personal.flashcards[Math.min(flashcardIndex, personal.flashcards.length - 1)] : null;
+  return <div className="gl-shell student-shell"><aside className="gl-side"><div className="gl-brand"><span><GraduationCap size={22}/></span><b>Guri<span>Learn</span></b></div><div className="gl-side-tag"><BookOpen size={13}/> STUDENT WORKSPACE</div><nav>{studentNav.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><Icon size={17}/>{item.label}</button>; })}</nav><div className="gl-side-bottom"><div className="gl-support"><Sparkles size={18}/><b>Keep learning</b><p>Complete lessons, revise concepts and stay ready for your next assessment.</p></div><div className="gl-account"><span className="gl-avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.rollNumber ? 'Roll ' + user.rollNumber : 'Student account'}</small></span><button className="gl-icon-button" onClick={() => void logout()} title="Sign out"><LogOut size={15}/></button></div></div></aside>
     <main className="gl-main"><header className="gl-top"><div><span>MY LEARNING</span><b>{studentNav.find((item) => item.id === tab)?.label || 'Student workspace'}</b></div><div className="gl-top-right"><span className="gl-role-chip">{user.username}</span><button className="gl-icon-button" onClick={() => void reload()} title="Refresh"><RefreshCw size={16}/></button><button className="gl-icon-button" onClick={() => void logout()} title="Sign out"><LogOut size={16}/></button></div></header><div className="gl-content">
-      {tab === 'overview' && <><Heading kicker="YOUR LEARNING SPACE" title={'Welcome, ' + user.displayName} subtitle="Your assigned courses, upcoming papers and latest results."/><div className="gl-welcome-banner"><div><span>YOUR PERSONAL CLASSROOM</span><h2>Small steps.<br/><em>Big progress.</em></h2><p>Pick a course to continue learning or check the next scheduled paper.</p><button className="gl-button dark" onClick={() => setTab('courses')}>Continue learning <ArrowRight size={15}/></button></div><div className="gl-welcome-art"><GraduationCap size={58}/></div></div><div className="gl-stats"><Stat icon={BookOpen} label="Assigned courses" value={courses.length}/><Stat icon={FileQuestion} label="Available papers" value={activePapers.length}/><Stat icon={CheckCircle2} label="Graded results" value={completed.length}/><Stat icon={Award} label="Average score" value={completed.length ? Math.round(completed.reduce((sum, r) => sum + Number(r.percentage || 0), 0) / completed.length) + '%' : '—'}/></div><div className="gl-two-col"><Panel><div className="gl-panel-title"><div><span>MY COURSES</span><h3>Continue learning</h3></div><button className="gl-text-button" onClick={() => setTab('courses')}>View courses <ArrowRight size={14}/></button></div>{courses.slice(0, 3).map((course) => <div className="gl-student-course-line" key={course.id}><span className="gl-course-symbol"><BookOpen size={18}/></span><span><b>{course.name}</b><small>{course.subject} · {course.chapters.length} chapters</small></span></div>)}{!courses.length && <Empty title="No courses assigned" body="Your admin will add courses to your batch."/>}</Panel><Panel><div className="gl-panel-title"><div><span>UPCOMING ASSESSMENTS</span><h3>My papers</h3></div><button className="gl-text-button" onClick={() => setTab('papers')}>View all <ArrowRight size={14}/></button></div>{activePapers.slice(0, 3).map((item) => <div className="gl-student-course-line" key={item.assignmentId}><span className="gl-course-symbol"><FileQuestion size={18}/></span><span><b>{item.paper.title}</b><small>{prettyDate(item.startAt)} · {item.paper.durationMinutes} minutes</small></span><span className="gl-status">{item.status.replaceAll('_', ' ')}</span></div>)}{!activePapers.length && <Empty title="No upcoming papers" body="Assigned papers will appear here at the scheduled time."/>}</Panel></div></>}
-      {tab === 'courses' && <><Heading kicker="YOUR CLASSROOM" title="My Courses" subtitle="Subjects, chapters, notes and learning links assigned to your batch."/><div className="gl-student-courses">{courses.map((course) => <Panel key={course.id}><div className="gl-student-course-head"><span className="gl-course-symbol"><BookOpen size={20}/></span><span><h3>{course.name}</h3><small>{course.subject} · {course.className}</small></span></div>{course.chapters.map((chapter, index) => <div className="gl-student-chapter" key={chapter.id}><b><span>{index + 1}</span>{chapter.title}</b>{chapter.description && <p>{chapter.description}</p>}{chapter.resources.map((resource) => <a href={resource.url} target="_blank" rel="noreferrer" key={resource.id}><span className="gl-resource-icon">{resource.type === 'Video' ? '▶' : resource.type === 'PDF' ? 'PDF' : '↗'}</span><span><b>{resource.title}</b><small>{resource.type} {resource.description ? '· ' + resource.description : ''}</small></span><ArrowRight size={14}/></a>)}{!chapter.resources.length && <small className="gl-muted-copy">No resource linked yet.</small>}</div>)}</Panel>)}{!courses.length && <Panel><Empty title="Your classroom is waiting" body="Courses and study material will appear after the admin assigns them to your batch."/></Panel>}</div></>}
-      {tab === 'papers' && <><Heading kicker="ASSESSMENTS" title="My Papers" subtitle="Every paper assigned to your student account, with its scheduled exam window." action={<button className="gl-button outline" onClick={() => void reload()}><RefreshCw size={14}/> Refresh</button>}/><div className="gl-paper-list student-paper-list">{papers.map((item) => <div key={item.assignmentId}><span className="gl-paper-icon"><FileQuestion size={19}/></span><span><b>{item.paper.title}</b><small>{item.paper.subject} · {item.paper.totalMarks} marks · {item.paper.durationMinutes} minutes</small><small>{prettyDate(item.startAt)} — {prettyDate(item.endAt)}</small></span><span className={'gl-status ' + (item.status === 'graded' ? 'success' : item.status === 'in_progress' ? 'warning' : '')}>{item.status.replaceAll('_', ' ')}</span>{['scheduled', 'not_started', 'in_progress'].includes(item.status) && <button className="gl-button primary small" disabled={examBusy || item.status === 'scheduled' && Date.now() < item.startAt} onClick={() => void startOrResume(item)}>{item.status === 'in_progress' ? 'Resume exam' : 'Start exam'} <ArrowRight size={14}/></button>}</div>)}{!papers.length && <Panel><Empty title="No papers assigned" body="Your admin will schedule an exam for your batch or account."/></Panel>}</div></>}
-      {tab === 'results' && <><Heading kicker="ASSESSMENT HISTORY" title="My Results" subtitle="Results become visible after objective grading or teacher approval."/><div className="gl-stats compact"><Stat icon={CheckCircle2} label="Graded assessments" value={completed.length}/><Stat icon={Award} label="Average percentage" value={completed.length ? Math.round(completed.reduce((sum, r) => sum + Number(r.percentage || 0), 0) / completed.length) + '%' : '—'}/></div><Panel><div className="gl-panel-title"><div><span>RESULT HISTORY</span><h3>Published marks</h3></div></div><div className="gl-paper-list">{results.map((result) => <div key={result.id}><span className="gl-paper-icon"><Award size={19}/></span><span><b>{result.title}</b><small>Submitted: {prettyDate(result.submittedAt)}</small></span><span className={'gl-status ' + (result.status === 'graded' ? 'success' : 'warning')}>{result.status.replaceAll('_', ' ')}</span><strong className="gl-student-score">{result.marks === null ? 'Pending' : result.marks + ' / ' + result.totalMarks}<small>{result.percentage === null ? '' : result.percentage + '%'}</small></strong></div>)}{!results.length && <Empty title="No results yet" body="After you submit a paper, its evaluation status and final marks will show here."/>}</div></Panel></>}
-      <footer className="gl-footer"><span>© 2026 Guri Learn</span><span><ShieldCheck size={13}/> Your data is limited to this student account</span></footer>
+      {tab === 'overview' && <><Heading kicker="YOUR LEARNING SPACE" title={'Welcome, ' + user.displayName} subtitle="Your learning progress, upcoming assessments and daily study plan."/><div className="gl-welcome-banner"><div><span>YOUR PERSONAL CLASSROOM</span><h2>Learn with focus.<br/><em>Grow every day.</em></h2><p>Pick up a lesson, complete your syllabus and practise for your next assessment.</p><button className="gl-button dark" onClick={() => setTab('courses')}>Continue learning <ArrowRight size={15}/></button></div><div className="gl-welcome-art"><GraduationCap size={58}/></div></div><div className="gl-stats"><Stat icon={Flame} label="Study streak" value={studyStreak + ' days'} note="Based on your study activity"/><Stat icon={Target} label="Syllabus completed" value={syllabusProgress + '%'} note={completedChapters + ' of ' + allChapters.length + ' chapters'}/><Stat icon={FileQuestion} label="Active assessments" value={activePapers.length}/><Stat icon={CheckCircle2} label="Pending study tasks" value={pendingTasks}/></div><div className="gl-two-col"><Panel><div className="gl-panel-title"><div><span>UP NEXT</span><h3>Next assessment</h3></div><CalendarClock size={17}/></div>{nextExam ? <div className="gl-next-exam"><b>{nextExam.paper.title}</b><p>{nextExam.paper.subject} · {nextExam.paper.durationMinutes} minutes · {nextExam.paper.totalMarks} marks</p><small>{nextExam.status === 'in_progress' ? 'You have an exam in progress.' : 'Scheduled for ' + prettyDate(nextExam.startAt)}</small><button className="gl-button primary small" onClick={() => setTab('papers')}>{nextExam.status === 'in_progress' ? 'Resume assessment' : 'Open CBT Engine'} <ArrowRight size={14}/></button></div> : <Empty title="No upcoming assessment" body="Your scheduled exams will appear here when your institute assigns them."/>}</Panel><Panel><div className="gl-panel-title"><div><span>DAILY PLAN</span><h3>Your study tasks</h3></div><button className="gl-text-button" onClick={() => setTab('planner')}>Open planner <ArrowRight size={13}/></button></div>{personal.tasks.filter((task) => !task.done).slice(0, 4).map((task) => <div className="gl-task-line" key={task.id}><button className="gl-check-button" onClick={() => setPersonal((old) => ({ ...old, tasks: old.tasks.map((item) => item.id === task.id ? { ...item, done: true } : item) }))}><Circle size={16}/></button><span><b>{task.title}</b><small>{task.dueDate ? 'Due ' + task.dueDate : 'No due date'}</small></span></div>)}{!pendingTasks && <Empty title="Your task list is clear" body="Add a small goal in Study Planner to keep your momentum."/>}</Panel></div><Panel className="gl-dashboard-progress"><div className="gl-panel-title"><div><span>SYLLABUS TRACKER</span><h3>Keep moving forward</h3></div><button className="gl-text-button" onClick={() => setTab('courses')}>Open workspace <ArrowRight size={13}/></button></div><div className="gl-progress-track"><span style={{ width: syllabusProgress + '%' }}/></div><div className="gl-progress-caption"><span>{completedChapters} chapters completed</span><b>{syllabusProgress}%</b></div></Panel></>}
+      {tab === 'courses' && <><Heading kicker="YOUR CLASSROOM" title="Study Workspace" subtitle="Open your assigned subjects, study resources, chapter notes and learning videos."/><div className="gl-workspace-summary"><div><BookOpen size={17}/><span><b>{courses.length} subjects / courses</b><small>{allChapters.length} chapters assigned · {completedChapters} completed</small></span></div><div><NotebookPen size={17}/><span><b>{personal.notes.length} personal notes</b><small>Saved privately in this browser for your account</small></span></div></div>{activeVideo && <Panel className="gl-video-panel"><div className="gl-panel-title"><div><span>NOW PLAYING</span><h3>{activeVideo.resource.title}</h3></div><button className="gl-icon-button" onClick={() => setActiveVideo(null)} title="Close video"><X size={16}/></button></div><div className="gl-video-frame"><iframe src={activeVideo.embedUrl} title={activeVideo.resource.title} allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen/></div></Panel>}<div className="gl-student-courses">{courses.map((course) => <Panel key={course.id}><div className="gl-student-course-head"><span className="gl-course-symbol"><BookOpen size={20}/></span><span><h3>{course.name}</h3><small>{course.subject} · {course.className}</small></span><span className="gl-course-progress">{course.chapters.filter((chapter) => personal.completedChapterIds.includes(chapter.id)).length}/{course.chapters.length}</span></div>{course.chapters.map((chapter, index) => { const done = personal.completedChapterIds.includes(chapter.id); const expanded = expandedChapter === chapter.id; const chapterNotes = personal.notes.filter((note) => note.chapterId === chapter.id); return <div className={'gl-learning-chapter' + (expanded ? ' expanded' : '')} key={chapter.id}><div className="gl-learning-chapter-head"><button className="gl-chapter-open" onClick={() => setExpandedChapter(expanded ? '' : chapter.id)}>{expanded ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}<span><b>{index + 1}. {chapter.title}</b><small>{chapter.description || (chapter.resources.length + ' learning resources')}</small></span></button><button className={'gl-chapter-complete' + (done ? ' complete' : '')} onClick={() => toggleChapterComplete(chapter.id)}>{done ? <CheckCircle2 size={14}/> : <Circle size={14}/>}<span>{done ? 'Completed' : 'Mark complete'}</span></button></div>{expanded && <div className="gl-learning-chapter-content">{chapter.resources.map((resource) => { const embedUrl = resource.type.toLowerCase().includes('video') ? youtubeEmbedUrl(resource.url) : ''; return embedUrl ? <button className="gl-learning-resource" key={resource.id} onClick={() => setActiveVideo({ resource, embedUrl })}><span className="gl-resource-icon"><Play size={13}/></span><span><b>{resource.title}</b><small>Video lecture {resource.description ? '· ' + resource.description : ''}</small></span><ArrowRight size={14}/></button> : <a className="gl-learning-resource" href={resource.url} target="_blank" rel="noreferrer" key={resource.id}><span className="gl-resource-icon">{resource.type === 'PDF' ? 'PDF' : '↗'}</span><span><b>{resource.title}</b><small>{resource.type} {resource.description ? '· ' + resource.description : ''}</small></span><ArrowRight size={14}/></a>; })}{!chapter.resources.length && <p className="gl-muted-copy">No lesson resources are linked to this chapter yet.</p>}<div className="gl-chapter-note-editor"><label>My chapter notes<textarea rows={3} value={noteDrafts[chapter.id] || ''} onChange={(event) => setNoteDrafts((old) => ({ ...old, [chapter.id]: event.target.value }))} placeholder="Write key points, formulas or doubts for later revision…"/></label><button className="gl-button outline small" onClick={() => saveChapterNote(chapter)}>Save note <Plus size={13}/></button>{chapterNotes.map((note) => <div className="gl-saved-note" key={note.id}><span><b>{prettyDate(note.createdAt)}</b><p>{note.body}</p></span><button className="gl-icon-button" title="Delete note" onClick={() => setPersonal((old) => ({ ...old, notes: old.notes.filter((item) => item.id !== note.id) }))}><Trash2 size={14}/></button></div>)}</div></div>}</div>; })}</Panel>)}{!courses.length && <Panel><Empty title="Your classroom is waiting" body="Courses and study material will appear after the admin assigns them to your batch."/></Panel>}</div></>}
+      {tab === 'papers' && <><Heading kicker="COMPUTER-BASED TESTS" title="CBT Engine" subtitle="Start scheduled exams, resume saved attempts and practise in a focused test interface." action={<button className="gl-button outline" onClick={() => void reload()}><RefreshCw size={14}/> Refresh</button>}/><div className="gl-cbt-intro"><div><FileQuestion size={20}/><span><b>Exam instructions</b><small>Read each question carefully. Your answer is autosaved to your secure student account. The exam timer is controlled by the server.</small></span></div><div><Clock3 size={17}/><span><b>Timed assessments</b><small>Use the question palette to move freely and mark questions for review.</small></span></div></div><div className="gl-paper-list student-paper-list">{papers.map((item) => <div key={item.assignmentId}><span className="gl-paper-icon"><FileQuestion size={19}/></span><span><b>{item.paper.title}</b><small>{item.paper.subject} · {item.paper.totalMarks} marks · {item.paper.durationMinutes} minutes</small><small>{prettyDate(item.startAt)} — {prettyDate(item.endAt)}</small></span><span className={'gl-status ' + (item.status === 'graded' ? 'success' : item.status === 'in_progress' ? 'warning' : '')}>{item.status.replaceAll('_', ' ')}</span>{['scheduled', 'not_started', 'in_progress'].includes(item.status) && <button className="gl-button primary small" disabled={examBusy || (item.status === 'scheduled' && clockNow < item.startAt)} onClick={() => void startOrResume(item)}>{item.status === 'in_progress' ? 'Resume exam' : 'Start exam'} <ArrowRight size={14}/></button>}</div>)}{!papers.length && <Panel><Empty title="No papers assigned" body="Your admin will schedule an exam for your batch or account."/></Panel>}</div></>}
+      {tab === 'analytics' && <><Heading kicker="YOUR PERFORMANCE" title="Analytics" subtitle="Review published scores, test history and your chapter completion progress."/><div className="gl-stats"><Stat icon={CheckCircle2} label="Graded assessments" value={gradedResults.length}/><Stat icon={Award} label="Average score" value={gradedResults.length ? averageScore + '%' : '—'}/><Stat icon={Target} label="Best score" value={gradedResults.length ? bestScore + '%' : '—'}/><Stat icon={BookOpen} label="Syllabus progress" value={syllabusProgress + '%'}/></div><Panel><div className="gl-panel-title"><div><span>RECENT PERFORMANCE</span><h3>Published assessment results</h3></div></div>{gradedResults.slice(0, 8).map((result) => <div className="gl-result-analytics" key={result.id}><span><b>{result.title}</b><small>{prettyDate(result.submittedAt)} · {result.marks} / {result.totalMarks} marks</small></span><div className="gl-result-bar"><i style={{ width: Math.max(0, Math.min(100, Number(result.percentage || 0))) + '%' }}/></div><strong>{result.percentage}%</strong></div>)}{!gradedResults.length && <Empty title="No published results yet" body="After you submit a paper, your score appears here once objective grading or teacher approval is complete."/>}</Panel><Panel><div className="gl-panel-title"><div><span>ASSESSMENT HISTORY</span><h3>All submissions</h3></div></div><div className="gl-paper-list">{results.map((result) => <div key={result.id}><span className="gl-paper-icon"><Award size={19}/></span><span><b>{result.title}</b><small>Submitted: {prettyDate(result.submittedAt)}</small></span><span className={'gl-status ' + (result.status === 'graded' ? 'success' : 'warning')}>{result.status.replaceAll('_', ' ')}</span><strong className="gl-student-score">{result.marks === null ? 'Pending' : result.marks + ' / ' + result.totalMarks}<small>{result.percentage === null ? '' : result.percentage + '%'}</small></strong></div>)}{!results.length && <Empty title="No results yet" body="Your assessment history will appear here after the first submission."/>}</div></Panel></>}
+      {tab === 'revision' && <><Heading kicker="ACTIVE RECALL" title="Revision Hub" subtitle="Create your own flashcards and revisit the notes you saved in Study Workspace."/><div className="gl-revision-layout"><Panel><div className="gl-panel-title"><div><span>FLASHCARD LIBRARY</span><h3>{personal.flashcards.length} cards</h3></div><Bookmark size={17}/></div>{currentFlashcard ? <div className="gl-flashcard-area"><button className={'gl-flashcard' + (flashcardRevealed ? ' revealed' : '')} onClick={() => setFlashcardRevealed((old) => !old)}><small>{flashcardRevealed ? 'ANSWER' : 'QUESTION'}</small><b>{flashcardRevealed ? currentFlashcard.back : currentFlashcard.front}</b><span>Click to {flashcardRevealed ? 'see question' : 'reveal answer'}</span></button><div className="gl-flashcard-controls"><button className="gl-button outline small" disabled={flashcardIndex <= 0} onClick={() => { setFlashcardIndex((old) => Math.max(0, old - 1)); setFlashcardRevealed(false); }}><ChevronLeft size={14}/> Previous</button><span>{flashcardIndex + 1} / {personal.flashcards.length}</span><button className="gl-button outline small" disabled={flashcardIndex >= personal.flashcards.length - 1} onClick={() => { setFlashcardIndex((old) => Math.min(personal.flashcards.length - 1, old + 1)); setFlashcardRevealed(false); }}>Next <ChevronRight size={14}/></button></div><button className="gl-text-button gl-delete-flashcard" onClick={() => { setPersonal((old) => ({ ...old, flashcards: old.flashcards.filter((card) => card.id !== currentFlashcard.id) })); setFlashcardIndex(0); setFlashcardRevealed(false); }}>Delete this flashcard</button></div> : <Empty title="Your revision deck is empty" body="Add key definitions, formulas and question-answer pairs using the form alongside."/>}</Panel><Panel><div className="gl-panel-title"><div><span>CREATE A REVISION CARD</span><h3>New flashcard</h3></div><Plus size={17}/></div><form className="gl-form" onSubmit={addFlashcard}><label>Question / concept<input value={flashcardFront} onChange={(event) => setFlashcardFront(event.target.value)} placeholder="e.g. What is Newton's second law?" required/></label><label>Answer / explanation<textarea rows={5} value={flashcardBack} onChange={(event) => setFlashcardBack(event.target.value)} placeholder="Write the answer in your own words…" required/></label><button className="gl-button primary" disabled={!flashcardFront.trim() || !flashcardBack.trim()}>Add flashcard <Plus size={14}/></button></form></Panel></div><Panel><div className="gl-panel-title"><div><span>YOUR NOTES</span><h3>Saved chapter notes</h3></div><NotebookPen size={17}/></div>{personal.notes.map((note) => <div className="gl-revision-note" key={note.id}><span><b>{note.chapterTitle}</b><small>{prettyDate(note.createdAt)}</small><p>{note.body}</p></span><button className="gl-icon-button" title="Delete note" onClick={() => setPersonal((old) => ({ ...old, notes: old.notes.filter((item) => item.id !== note.id) }))}><Trash2 size={14}/></button></div>)}{!personal.notes.length && <Empty title="No saved notes" body="Open a chapter in Study Workspace and save your notes for later revision."/ >}</Panel></>}
+      {tab === 'planner' && <><Heading kicker="CONSISTENCY BUILDER" title="Study Planner" subtitle="Organise your next study steps, track chapter progress and use focused study sessions."/><div className="gl-planner-layout"><Panel className="gl-pomodoro-panel"><div className="gl-panel-title"><div><span>FOCUS TIMER</span><h3>Pomodoro session</h3></div><Timer size={18}/></div><div className="gl-pomodoro-mode"><button className={pomodoroMode === 'focus' ? 'active' : ''} onClick={() => setPomodoroPreset('focus')}>Focus · 25 min</button><button className={pomodoroMode === 'break' ? 'active' : ''} onClick={() => setPomodoroPreset('break')}>Break · 5 min</button></div><div className="gl-pomodoro-clock">{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</div><p>{pomodoroMode === 'focus' ? 'One task. One focused session.' : 'Step away and recharge.'}</p><div className="gl-pomodoro-actions"><button className="gl-button primary" onClick={() => setPomodoroRunning((old) => !old)}>{pomodoroRunning ? <Pause size={14}/> : <Play size={14}/>} {pomodoroRunning ? 'Pause timer' : 'Start timer'}</button><button className="gl-button outline" onClick={() => { setPomodoroRunning(false); setPomodoroSeconds(pomodoroMode === 'focus' ? 25 * 60 : 5 * 60); }}><RotateCcw size={14}/> Reset</button></div></Panel><Panel><div className="gl-panel-title"><div><span>TO-DO LIST</span><h3>Study tasks</h3></div><b>{pendingTasks} pending</b></div><form className="gl-task-form" onSubmit={addTask}><input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="e.g. Revise quadratic equations" maxLength={120} required/><input aria-label="Task due date" type="date" value={taskDueDate} onChange={(event) => setTaskDueDate(event.target.value)}/><button className="gl-button primary" disabled={!taskTitle.trim()}><Plus size={14}/> Add</button></form><div className="gl-task-list">{personal.tasks.map((task) => <div className={task.done ? 'done' : ''} key={task.id}><button className="gl-check-button" onClick={() => setPersonal((old) => ({ ...old, tasks: old.tasks.map((item) => item.id === task.id ? { ...item, done: !item.done } : item) }))}>{task.done ? <CheckCircle2 size={16}/> : <Circle size={16}/>}</button><span><b>{task.title}</b><small>{task.dueDate ? 'Due ' + task.dueDate : 'No due date'}</small></span><button className="gl-icon-button" title="Delete task" onClick={() => setPersonal((old) => ({ ...old, tasks: old.tasks.filter((item) => item.id !== task.id) }))}><Trash2 size={14}/></button></div>)}{!personal.tasks.length && <Empty title="No tasks added" body="Add one manageable study goal to get started."/ >}</div></Panel></div><Panel><div className="gl-panel-title"><div><span>SYLLABUS TRACKER</span><h3>Chapter completion</h3></div><b>{syllabusProgress}% complete</b></div><div className="gl-progress-track"><span style={{ width: syllabusProgress + '%' }}/></div>{courses.map((course) => <div className="gl-syllabus-course" key={course.id}><b>{course.name}</b><small>{course.chapters.filter((chapter) => personal.completedChapterIds.includes(chapter.id)).length} / {course.chapters.length} chapters done</small></div>)}{!courses.length && <Empty title="No syllabus assigned" body="Your syllabus tracker will fill as courses are assigned by the institute."/ >}</Panel></>}
+      <footer className="gl-footer"><span>© 2026 Guri Learn</span><span><ShieldCheck size={13}/> Your institute records stay in your secure account</span></footer>
     </div></main>
     {(loading || examBusy) && <div className="gl-loader-overlay"><PyramidLoader label={loading ? 'Loading your learning space…' : 'Preparing your examination…'}/></div>}
   </div>;
