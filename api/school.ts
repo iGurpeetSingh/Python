@@ -627,14 +627,24 @@ export default async function handler(req: any, res: any) {
       let attempt = existing;
       if (!attempt) {
         const startedAt = now();
-        attempt = {
+        const candidate: Attempt = {
           id: randomUUID(), assignmentId: assignment.id, paperId: paper.id, studentId: student.id,
           status: 'in_progress', startedAt, deadlineAt: Math.min(startedAt + paper.durationMinutes * 60 * 1000, assignment.endAt),
           totalMarks: paper.totalMarks, lastSavedAt: startedAt,
         };
-        await putRecord('attempts', attempt);
-        await redis(['SET', 'school:attempt:by-student:' + student.id + ':' + assignment.id, attempt.id]);
-        await addToSet('school:attempts:student:' + student.id, attempt.id);
+        await putRecord('attempts', candidate);
+        await addToSet('school:attempts:student:' + student.id, candidate.id);
+        const pointerKey = 'school:attempt:by-student:' + student.id + ':' + assignment.id;
+        const reserved = await redis(['SET', pointerKey, candidate.id, 'NX']);
+        if (reserved === 'OK') {
+          attempt = candidate;
+        } else {
+          await redis(['SREM', INDEX.attempts, candidate.id]);
+          await redis(['SREM', 'school:attempts:student:' + student.id, candidate.id]);
+          await redis(['DEL', recordKey('attempts', candidate.id)]);
+          attempt = await assignmentAttempt(assignment.id, student.id);
+          if (!attempt) return res.status(409).json({ error: 'Another exam start is being processed. Please retry.' });
+        }
       }
       if (now() > attempt.deadlineAt) {
         const expired = { ...attempt, status: 'expired' as const, submittedAt: now() };
