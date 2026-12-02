@@ -352,6 +352,26 @@ export default function App() {
     }
   };
 
+  const approveAgentPlan = async (planId: string) => {
+    if (!planId || agentCodeFixBusy) return;
+    setAgentCodeFixBusy('approve');
+    setAgentCodeFixError('');
+    try {
+      const result = await api<{state:any;integrations:any;plan:any;executionQueued:boolean}>('/api/agent/reply?mode=code-fix', {
+        method: 'POST', body: JSON.stringify({ action: 'approve', planId }),
+      });
+      setAgentCodeFixStatus(result.state as AgentCodeFixState);
+      setAgentCodeFixIntegrations(result.integrations as AgentCodeFixIntegrations);
+      setAgentPlannerDraft(result.plan);
+      setAgentPlannerHistory(result.state.plans || []);
+      setNotice('Plan approved. Coding execution अभी locked है; isolated runner connect करना बाकी है।');
+    } catch (error) {
+      setAgentCodeFixError(error instanceof Error ? error.message : 'Plan approve नहीं हो पाया।');
+    } finally {
+      setAgentCodeFixBusy('');
+    }
+  };
+
   useEffect(() => {
     if (!user || !canManageRules) {
       setAgentCodeFixStatus(null);
