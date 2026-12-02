@@ -19,8 +19,8 @@ type HelperMessage = { id: string; requestId: string; senderId: string; senderNa
 type Preferences = { inAppNotifications: boolean; studyReminders: boolean; achievementAlerts: boolean };
 
 async function doubtApi<T = any>(action: string, method: 'GET' | 'POST' = 'GET', body?: any, query?: Record<string, string>): Promise<T> {
-  const params = new URLSearchParams({ action, ...(query || {}) });
-  const response = await fetch('/api/doubt-desk?' + params.toString(), {
+  const params = new URLSearchParams({ ...(query || {}), action: 'dd-' + action });
+  const response = await fetch('/api/school?' + params.toString(), {
     method, credentials: 'same-origin',
     headers: method === 'POST' ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
     ...(method === 'POST' ? { body: JSON.stringify(body || {}) } : {}),
