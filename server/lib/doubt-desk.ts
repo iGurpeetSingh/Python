@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { currentSchoolAccount, type SchoolAccount } from '../server/lib/auth.js';
-import { addToSet, getJson, getSet, redis, setJson } from '../server/lib/store.js';
-import { checkBodySize, enforceRateLimit, isPlainObject } from '../server/lib/security.js';
+import { currentSchoolAccount, type SchoolAccount } from './auth.js';
+import { addToSet, getJson, getSet, redis, setJson } from './store.js';
+import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 
 export const config = { maxDuration: 25 };
 
