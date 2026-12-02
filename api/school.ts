@@ -42,7 +42,7 @@ const recordKey = (collection: string, id: string) => 'school:' + collection + '
 async function records<T>(collection: string): Promise<T[]> {
   const ids = await getSet(INDEX[collection]);
   if (!ids.length) return [];
-  const values = await Promise.all(ids.map((id) => getJson<T>(recordKey(collection, id))));
+  const values = await Promise.all(ids.map((id) => getJson<T>(collection === 'students' ? 'school:user:' + id : recordKey(collection, id))));
   return values.filter((value): value is T => Boolean(value));
 }
 async function putRecord(collection: string, value: { id: string }) {
@@ -255,6 +255,7 @@ export default async function handler(req: any, res: any) {
       if (!account || !valid) return res.status(401).json({ error: 'Username or password is incorrect.' });
       const updated = { ...account, lastLoginAt: now() };
       await setJson('school:user:' + account.id, updated);
+      clearSession(res);
       setSchoolSession(res, account.id);
       return res.status(200).json({ user: publicSchoolAccount(updated) });
     }
