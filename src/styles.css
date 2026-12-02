@@ -671,3 +671,15 @@ button:disabled{cursor:not-allowed;opacity:.56}
   .gl-pomodoro-actions{flex-wrap:wrap}
   .gl-flashcard{min-height:170px}
 }
+
+.gl-resource-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px;margin-top:6px}
+.gl-resource-row .gl-learning-resource{margin:0;min-width:0}
+.gl-resource-bookmark{height:32px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:1px solid #f0e0e8;border-radius:8px;background:#fff;color:#9b8290;font-size:7px;font-weight:800}
+.gl-resource-bookmark.saved{border-color:#e5c3d5;background:#fff0f6;color:#bd5288}
+.gl-countdown-chip{display:inline-flex;align-items:center;padding:6px 9px;border:1px solid #edcada;border-radius:8px;background:#fff4f9;color:#bb5288;font-size:8px;font-weight:800}
+.gl-revision-note a{display:inline-flex;align-items:center;gap:4px;color:#bd5b8d;text-decoration:none;font-size:8px;font-weight:700}
+.gl-revision-note a:hover{text-decoration:underline}
+@media(max-width:620px){
+  .gl-resource-row{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .gl-resource-bookmark{padding:0 7px}
+}
