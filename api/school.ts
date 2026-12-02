@@ -38,6 +38,15 @@ const INDEX: Record<string, string> = {
 const now = () => Date.now();
 const clean = (value: unknown, max = 240) => String(value ?? '').trim().slice(0, max);
 const recordKey = (collection: string, id: string) => 'school:' + collection + ':' + id;
+function safeResourceUrl(value: unknown): string {
+  const url = clean(value, 2048);
+  if (/^https:\/\//i.test(url)) {
+    try { return new URL(url).protocol === 'https:' ? url : ''; } catch { return ''; }
+  }
+  if (!/^\/(?![\/\\])/.test(url)) return '';
+  try { return new URL(url, 'https://gurilearn.local').origin === 'https://gurilearn.local' ? url : ''; }
+  catch { return ''; }
+}
 
 async function records<T>(collection: string): Promise<T[]> {
   const ids = await getSet(INDEX[collection]);
@@ -495,9 +504,9 @@ export default async function handler(req: any, res: any) {
           id: clean(resource?.id, 80) || randomUUID(),
           title: clean(resource?.title, 120),
           type: ['PDF', 'Video', 'Notes', 'Worksheet', 'Link'].includes(resource?.type) ? resource.type : 'Link',
-          url: clean(resource?.url, 2048),
+          url: safeResourceUrl(resource?.url),
           description: clean(resource?.description, 400),
-        })).filter((resource: Resource) => resource.title && resource.url && (/^https:\/\//i.test(resource.url) || resource.url.startsWith('/'))),
+        })).filter((resource: Resource) => resource.title && resource.url),
       })).filter((chapter: Chapter) => chapter.title);
       const id = clean(req.body.id, 80) || randomUUID();
       const previous = await getJson<Course>(recordKey('courses', id));
