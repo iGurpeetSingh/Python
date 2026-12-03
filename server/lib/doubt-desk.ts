@@ -805,13 +805,13 @@ export default async function handler(req: any, res: any) {
         if (account.role === 'teacher') return room.active !== false && room.teacherIds?.includes(account.id);
         return room.active !== false && room.batchId === account.batchId;
       }).map((room) => room.id));
-      const announcements = announcementsRaw.filter((item): item is InstituteAnnouncement => Boolean(item) && item.active).filter((item) =>
+      const announcements = announcementsRaw.filter((item): item is InstituteAnnouncement => item !== null).filter((item) => item.active).filter((item) =>
         account.role === 'admin' ||
         (item.scope === 'institute') ||
         (item.scope === 'batch' && Boolean(account.batchId) && item.batchId === account.batchId) ||
         (item.scope === 'classroom' && allowedClassroomIds.has(item.classroomId))
       ).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
-      const sessions = sessionsRaw.filter((item): item is ClassSession => Boolean(item) && item.active).filter((item) =>
+      const sessions = sessionsRaw.filter((item): item is ClassSession => item !== null).filter((item) => item.active).filter((item) =>
         account.role === 'admin' || allowedClassroomIds.has(item.classroomId)
       ).sort((a, b) => a.startsAt - b.startsAt).slice(0, 100);
       const roomMap = new Map(classrooms.map((room) => [room.id, room]));
