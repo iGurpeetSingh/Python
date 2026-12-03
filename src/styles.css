@@ -1019,3 +1019,8 @@ button:disabled{cursor:not-allowed;opacity:.56}
   .lm-course-row>.lm-button{margin-left:46px}
   .lm-panel{padding:12px}
 }
+
+.gl-chapter-introduction,.gl-chapter-objectives{margin:8px 0 10px;padding:10px 12px;border:1px solid #f0e3ea;border-radius:8px;background:#fffafd}
+.gl-chapter-introduction>b,.gl-chapter-objectives>b{color:#795e6d;font-size:8px}
+.gl-chapter-introduction>p{margin:5px 0 0;color:#887381;font-size:8px;line-height:1.6;white-space:pre-wrap}
+.gl-chapter-objectives ul{display:flex;flex-direction:column;gap:5px;margin:7px 0 0;padding-left:17px;color:#887381;font-size:8px;line-height:1.5}
