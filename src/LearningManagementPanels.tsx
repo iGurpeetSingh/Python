@@ -181,7 +181,7 @@ export function CourseManagementPanel({ user, batches = [], teachers = [], cours
   const updateResource = (chapterId: string, resourceId: string, patch: Partial<LearningResource>) => setChapters((old) => old.map((chapter) => chapter.id !== chapterId ? chapter : ({
     ...chapter, resources: chapter.resources.map((resource) => resource.id === resourceId ? { ...resource, ...patch } : resource),
   })));
-  const addResource = (chapterId: string) => setChapters((old) => old.map((chapter) => chapter.id === chapterId ? ({ ...chapter, resources: [...chapter.resources, { id: '', title: '', type: 'PDF', url: '', description: '' }] }) : chapter));
+  const addResource = (chapterId: string) => setChapters((old) => old.map((chapter) => chapter.id === chapterId ? ({ ...chapter, resources: [...chapter.resources, { id: makeId(), title: '', type: 'PDF', url: '', description: '' }] }) : chapter));
   const removeResource = (chapterId: string, resourceId: string, index: number) => setChapters((old) => old.map((chapter) => chapter.id === chapterId ? ({ ...chapter, resources: chapter.resources.filter((resource, i) => resource.id ? resource.id !== resourceId : i !== index) }) : chapter));
   const addChapter = () => {
     const chapter = { ...ChapterBlank(), id: makeId() };
