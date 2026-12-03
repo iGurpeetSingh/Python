@@ -523,3 +523,102 @@ export function TeacherHelpInbox({ user, notify }: { user: DDUser; notify: (mess
     </div>
   </div>;
 }
+
+
+type TeacherDraft = {
+  id: string; ownerId: string; title: string; content: string; subject: string; chapter: string; topic: string;
+  mode: string; keyPoints: string[]; examples: string[]; activities: string[]; reviewNotes: string[];
+  generatedAt: number; updatedAt: number; status: 'draft';
+};
+export function TeacherAssistantPanel({ user, notify, onNavigate }: { user: DDUser; notify: (message: string, kind?: 'success' | 'error' | 'info') => void; onNavigate?: (tab: string) => void }) {
+  const [subject, setSubject] = useState('Mathematics');
+  const [chapter, setChapter] = useState('');
+  const [topic, setTopic] = useState('');
+  const [grade, setGrade] = useState('Class 10');
+  const [language, setLanguage] = useState('English');
+  const [mode, setMode] = useState('teaching_notes');
+  const [context, setContext] = useState('');
+  const [draft, setDraft] = useState<TeacherDraft | null>(null);
+  const [savedDrafts, setSavedDrafts] = useState<TeacherDraft[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const loadDrafts = async () => {
+    try {
+      const data = await doubtApi<{ items: TeacherDraft[] }>('teacher-ai-drafts');
+      setSavedDrafts(data.items || []);
+      if (!draft && data.items?.length) setDraft(data.items[0]);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Teaching drafts could not load.', 'error');
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { void loadDrafts(); }, [user.id]);
+  const generate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!subject || !topic.trim()) return;
+    setBusy(true);
+    try {
+      const data = await doubtApi<any>('teacher-assistant', 'POST', { subject, chapter, topic, grade, language, mode, context });
+      setDraft(data.draft);
+      setSavedDrafts((old) => [data.draft, ...old.filter((item) => item.id !== data.draft.id)]);
+      notify('AI teaching draft saved. Review and edit it before sharing with students.', 'success');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Teaching assistant could not generate a draft.', 'error'); }
+    finally { setBusy(false); }
+  };
+  const save = async () => {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const data = await doubtApi<any>('teacher-ai-save-draft', 'POST', { draftId: draft.id, title: draft.title, content: draft.content });
+      setDraft(data.draft);
+      setSavedDrafts((old) => old.map((item) => item.id === draft.id ? data.draft : item));
+      notify('Teacher-edited draft saved.', 'success');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Draft could not be saved.', 'error'); }
+    finally { setBusy(false); }
+  };
+  const copyDraft = async () => {
+    if (!draft) return;
+    const text = draft.title + '\n\n' + draft.content;
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Teaching draft copied.', 'success');
+    } catch { notify('Clipboard permission is unavailable in this browser.', 'error'); }
+  };
+  if (loading) return <div className="dd-loading"><Loader2 size={18}/> Loading teacher drafts…</div>;
+  return <div className="dd-module">
+    <DDTitle eyebrow="AI TEACHING ASSISTANT" title="Prepare your next lesson" subtitle="Generate classroom-ready teaching material, edit the draft and keep final publishing under teacher control." action={<button className="dd-button light" onClick={() => void loadDrafts()}><RefreshCw size={14}/> Refresh drafts</button>}/>
+    <div className="dd-two-col">
+      <DDCard><div className="dd-card-head"><div><span>TEACHING REQUEST</span><h3>What do you want to prepare?</h3></div><Sparkles size={18}/></div>
+        <form className="dd-form" onSubmit={generate}>
+          <div className="dd-form-grid">
+            <label>Subject<select value={subject} onChange={(e) => setSubject(e.target.value)}><option>Mathematics</option><option>Physics</option><option>Chemistry</option><option>Biology</option><option>Science</option><option>English</option><option>Social Studies</option><option>Computer Science</option></select></label>
+            <label>Class / grade<input value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="Class 10"/></label>
+            <label>Chapter<input value={chapter} onChange={(e) => setChapter(e.target.value)} placeholder="e.g. Quadratic Equations"/></label>
+            <label>Output language<select value={language} onChange={(e) => setLanguage(e.target.value)}><option>English</option><option>Hindi</option><option>Hindi + English</option></select></label>
+          </div>
+          <label>Topic / teaching goal<input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Explain factorisation by splitting the middle term" required/></label>
+          <label>Assistant mode<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="teaching_notes">Detailed teaching notes</option><option value="simple_explanation">Simple concept explanation</option><option value="lesson_summary">Lesson summary</option><option value="examples">Worked examples</option><option value="practice_activity">Practice activity</option><option value="common_difficulties">Common student difficulties</option><option value="classroom_activity">Classroom activity</option><option value="simplify">Simplify a difficult topic</option><option value="chapter_outline">Chapter outline</option></select></label>
+          <label>Reference context (optional)<textarea rows={4} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Paste syllabus points, textbook extract or your teaching notes. AI will only use context supplied here and the topic details."/></label>
+          <button className="dd-button primary" disabled={busy || !topic.trim()}><Sparkles size={14}/>{busy ? 'Preparing teaching draft…' : 'Generate teaching draft'}</button>
+        </form>
+        <p className="dd-note"><ShieldCheck size={13}/> AI output remains a private draft. It is not automatically added to student courses or published.</p>
+      </DDCard>
+      <DDCard><div className="dd-card-head"><div><span>SAVED TEACHING DRAFTS</span><h3>{savedDrafts.length} drafts</h3></div><NotebookPen size={18}/></div>
+        {savedDrafts.map((item) => <button className={'dd-helper-row' + (draft?.id === item.id ? ' active' : '')} key={item.id} onClick={() => setDraft(item)}><span><b>{item.title}</b><small>{item.subject} · {item.chapter || item.topic} · {prettyTime(item.updatedAt)}</small></span><DDStatus value="draft"/></button>)}
+        {!savedDrafts.length && <DDEmpty title="No teaching drafts yet" body="Generate your first lesson notes or classroom activity. The draft will stay in your teacher account."/>}
+      </DDCard>
+    </div>
+    {draft && <DDCard className="dd-teacher-draft">
+      <div className="dd-card-head"><div><span>TEACHER REVIEW REQUIRED · {draft.mode.replaceAll('_', ' ')}</span><h3>Review and edit: {draft.title}</h3><p>{draft.subject} · {draft.chapter || draft.topic} · Generated {prettyTime(draft.generatedAt)}</p></div><DDStatus value="draft"/></div>
+      <div className="dd-form"><label>Draft title<input value={draft.title} onChange={(e) => setDraft((old) => old ? { ...old, title: e.target.value } : old)}/></label><label>Teaching content<textarea rows={13} value={draft.content} onChange={(e) => setDraft((old) => old ? { ...old, content: e.target.value } : old)}/></label></div>
+      <div className="dd-two-col dd-teacher-draft-extras">
+        {draft.keyPoints.length > 0 && <div><b>Key points</b>{draft.keyPoints.map((item, i) => <p key={i}>• {item}</p>)}</div>}
+        {draft.examples.length > 0 && <div><b>Worked examples</b>{draft.examples.map((item, i) => <p key={i}>• {item}</p>)}</div>}
+        {draft.activities.length > 0 && <div><b>Suggested activities</b>{draft.activities.map((item, i) => <p key={i}>• {item}</p>)}</div>}
+        {draft.reviewNotes.length > 0 && <div><b>Review before teaching</b>{draft.reviewNotes.map((item, i) => <p key={i}>• {item}</p>)}</div>}
+      </div>
+      <div className="dd-teacher-draft-actions"><button className="dd-button primary" disabled={busy || !draft.content.trim()} onClick={() => void save()}><Save size={14}/> Save my edits</button><button className="dd-button light" onClick={() => void copyDraft()}><Copy size={14}/> Copy draft</button><button className="dd-button light" onClick={() => onNavigate?.('courses')}><BookOpen size={14}/> Open Course Builder</button></div>
+      <p className="dd-note"><ShieldCheck size={13}/> Check facts, adapt to your curriculum, then add approved content through Course Builder. This draft has not been published.</p>
+    </DDCard>}
+  </div>;
+}
