@@ -123,3 +123,82 @@ export async function currentUser(req: any): Promise<User | null> {
 export function publicUser(user: User) {
   return { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl || '' };
 }
+
+
+// Guri Learn uses its own school-account namespace and cookie. This deliberately
+// remains separate from the legacy Nixora device-bound messenger session.
+const SCHOOL_COOKIE = 'gurilearn_session';
+const SCHOOL_MAX_AGE = 60 * 60 * 24 * 7;
+
+export type SchoolAccount = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'student' | 'teacher' | 'admin';
+  batchId: string;
+  rollNumber: string;
+  passwordHash: string;
+  createdAt: number;
+  lastLoginAt?: number;
+  mustChangePassword: boolean;
+  disabled?: boolean;
+};
+
+function readNamedCookie(req: any, name: string): string {
+  const item = String(req.headers?.cookie || '').split(';').map((part: string) => part.trim())
+    .find((part: string) => part.startsWith(name + '='));
+  if (!item) return '';
+  try { return decodeURIComponent(item.slice(name.length + 1)); } catch { return ''; }
+}
+
+export function setSchoolSession(res: any, userId: string) {
+  const payload = Buffer.from(JSON.stringify({
+    uid: userId,
+    exp: Math.floor(Date.now() / 1000) + SCHOOL_MAX_AGE,
+  })).toString('base64url');
+  const secure = process.env.VERCEL ? '; Secure' : '';
+  appendCookie(
+    res,
+    SCHOOL_COOKIE + '=' + encodeURIComponent(payload + '.' + sign(payload))
+      + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + SCHOOL_MAX_AGE + secure,
+  );
+}
+
+export function clearSchoolSession(res: any) {
+  appendCookie(
+    res,
+    SCHOOL_COOKIE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+      + (process.env.VERCEL ? '; Secure' : ''),
+  );
+}
+
+export async function currentSchoolAccount(req: any): Promise<SchoolAccount | null> {
+  const value = readNamedCookie(req, SCHOOL_COOKIE);
+  const split = value.lastIndexOf('.');
+  if (split < 1) return null;
+  const payload = value.slice(0, split);
+  const actual = Buffer.from(value.slice(split + 1));
+  const expected = Buffer.from(sign(payload));
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!parsed.uid || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    const account = await getJson<SchoolAccount>('school:user:' + parsed.uid);
+    if (!account || account.disabled) return null;
+    return account;
+  } catch {
+    return null;
+  }
+}
+
+export function publicSchoolAccount(account: SchoolAccount) {
+  return {
+    id: account.id,
+    username: account.username,
+    displayName: account.displayName,
+    role: account.role,
+    batchId: account.batchId || '',
+    rollNumber: account.rollNumber || '',
+    mustChangePassword: Boolean(account.mustChangePassword),
+  };
+}

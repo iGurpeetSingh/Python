@@ -108,3 +108,19 @@ Tests:
 cd backend
 python -m unittest discover -s tests -v
 ```
+
+## Guri Learn Student Learning Platform (web)
+
+The root Vite/React website now provides separate **Student, Teacher and Admin** workspaces in the rose/pink design.
+
+- **Admin:** create batches, verified student/teacher logins, issue one-time temporary passwords, assign students to batches, create courses/chapters/study-resource links, manage the question bank, generate/edit AI paper drafts, schedule papers to batches or individual student accounts, and view one consolidated submission/marks report.
+- **Teacher:** sign in with an admin-created teacher account, view reports, run AI-assisted written-answer evaluation, edit proposed marks, and approve results before students can see them.
+- **Student:** sign in to an admin-created account, change the temporary password on first login, view assigned courses/material, see their own scheduled papers, start/resume timed exams, autosave answers, submit, and view their own released results.
+
+The web workflow uses the Vercel `/api/school` API and the project's existing Upstash Redis storage. AI Paper Creator and AI Examiner use the configured Groq API secret. Objective questions are graded deterministically by the server; AI-written marks remain provisional until teacher/admin approval. No student self-registration is enabled.
+
+Before public use, complete the documented production QA/security review and concurrency testing. This is a Redis-backed prototype rather than a fully transactional high-volume exam system. Resource links are supported; direct file uploads, homework, reminders, exports and advanced analytics remain future work.
+
+See [Student Learning Platform architecture](docs/STUDENT-LEARNING-PLATFORM.md) for role boundaries, API workflow, data storage, AI review and known limitations.
+
+The separate Guri Windows/Android automation runtime remains intact under its existing folders and is not part of the school portal.

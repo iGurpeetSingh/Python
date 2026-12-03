@@ -1,1 +1,17 @@
-{"name":"Nixora Team Workspace","short_name":"Nixora","start_url":"/","display":"standalone","background_color":"#101116","theme_color":"#101116","description":"Local-first team chat and auto-reply workspace","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{
+  "name": "Guri Learn — Student Learning Platform",
+  "short_name": "Guri Learn",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff8fb",
+  "theme_color": "#fff4f9",
+  "description": "Student courses, study resources and online assessments.",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
