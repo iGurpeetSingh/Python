@@ -8,7 +8,7 @@ export const config = { maxDuration: 25 };
 
 type DoubtMessage = { id: string; role: 'student' | 'assistant'; text: string; createdAt: number };
 type DoubtRecord = {
-  id: string; studentId: string; subject: string; chapter: string; question: string;
+  id: string; studentId: string; subject: string; chapter: string; question: string; mode?: string; responseLanguage?: string;
   status: 'waiting' | 'answered' | 'archived'; messages: DoubtMessage[];
   createdAt: number; updatedAt: number;
 };
@@ -346,6 +346,46 @@ export default async function handler(req: any, res: any) {
     const account = await currentSchoolAccount(req);
     if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your verified school account.' });
 
+    if (action === 'teacher-assistant' && req.method === 'POST') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-teacher-ai', identity: staff.id, keyMode: 'identity', limit: 15, windowSeconds: 3600 })) return;
+      const mode = ['simple_explanation', 'lesson_summary', 'teaching_notes', 'examples', 'practice_activity', 'common_difficulties', 'classroom_activity', 'simplify', 'chapter_outline'].includes(req.body.mode) ? req.body.mode : 'teaching_notes';
+      const subject = clean(req.body.subject, 100), chapter = clean(req.body.chapter, 140), topic = clean(req.body.topic, 180), context = clean(req.body.context, 5000);
+      if (!subject || !topic) return res.status(400).json({ error: 'Subject and teaching topic are required.' });
+      const modes: Record<string, string> = {
+        simple_explanation: 'Explain the concept simply for the specified grade, with a classroom-friendly analogy.',
+        lesson_summary: 'Write a structured lesson summary with learning goals, prerequisites and key takeaways.',
+        teaching_notes: 'Prepare detailed teacher notes with definitions, concept progression, board explanation sequence and recap.',
+        examples: 'Provide worked examples at increasing difficulty and explain the reasoning.',
+        practice_activity: 'Create a short classroom practice activity with questions and expected learning outcomes.',
+        common_difficulties: 'Identify likely student misconceptions and suggest diagnostic questions and remedies. Do not claim these are actual class analytics.',
+        classroom_activity: 'Design an interactive classroom activity with materials, steps, duration and assessment criteria.',
+        simplify: 'Rewrite the concept for a student who is struggling, using short sentences and familiar examples.',
+        chapter_outline: 'Organise the topic into teachable sub-sections, sequence and recap points.',
+      };
+      try {
+        const output = await groqJson(
+          'You are an expert AI teaching assistant for coaching teachers. ' + modes[mode] + ' Be age-appropriate, accurate, classroom-ready and aligned only to the supplied context. Do not invent textbook references. This is a draft for teacher review, never a published lesson. Return JSON only: title (string), draft (string), keyPoints (array of strings), examples (array of strings), activities (array of strings), reviewNotes (array of strings).',
+          JSON.stringify({ teacher: staff.displayName, subject, chapter, topic, grade: clean(req.body.grade, 60), language: ['Hindi', 'English', 'Hindi + English'].includes(req.body.language) ? req.body.language : 'English', suppliedContext: context }),
+          4200,
+        );
+        return res.status(200).json({
+          draft: {
+            title: clean(output.title || (topic + ' · Teaching draft'), 140),
+            content: clean(output.draft, 9000),
+            keyPoints: Array.isArray(output.keyPoints) ? output.keyPoints.slice(0, 12).map((x: unknown) => clean(x, 400)) : [],
+            examples: Array.isArray(output.examples) ? output.examples.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
+            activities: Array.isArray(output.activities) ? output.activities.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
+            reviewNotes: Array.isArray(output.reviewNotes) ? output.reviewNotes.slice(0, 8).map((x: unknown) => clean(x, 500)) : [],
+            mode, subject, chapter, topic, generatedAt: stamp(), status: 'draft',
+          },
+          requiresTeacherReview: true,
+        });
+      } catch (error) {
+        return res.status(503).json({ error: error instanceof Error ? error.message.slice(0, 220) : 'Teacher AI assistant is unavailable.' });
+      }
+    }
+
     if (action === 'dashboard' && req.method === 'GET') {
       if (account.role !== 'student') return res.status(403).json({ error: 'Student dashboard only.' });
       const [metrics, plan, doubts, recommendations, notifications, achievements, activities] = await Promise.all([
@@ -378,17 +418,30 @@ export default async function handler(req: any, res: any) {
       const student = await studentFor(req, res); if (!student) return;
       if (!await enforceRateLimit(req, res, { scope: 'dd-ai-doubt', identity: student.id, keyMode: 'identity', limit: 12, windowSeconds: 3600 })) return;
       const subject = clean(req.body.subject, 80), chapter = clean(req.body.chapter, 120), question = clean(req.body.question, 4000);
+      const mode = ['simple', 'detailed', 'step_by_step', 'hint', 'find_mistake', 'examples', 'revise'].includes(req.body.mode) ? req.body.mode : 'simple';
+      const responseLanguage = ['auto', 'Hindi', 'English'].includes(req.body.responseLanguage) ? req.body.responseLanguage : 'auto';
       if (!subject || question.length < 8) return res.status(400).json({ error: 'Choose a subject and enter a doubt of at least 8 characters.' });
       const at = stamp();
-      const doubt: DoubtRecord = { id: randomUUID(), studentId: student.id, subject, chapter, question, status: 'waiting', messages: [{ id: randomUUID(), role: 'student', text: question, createdAt: at }], createdAt: at, updatedAt: at };
+      const doubt: DoubtRecord = { id: randomUUID(), studentId: student.id, subject, chapter, question, mode, responseLanguage, status: 'waiting', messages: [{ id: randomUUID(), role: 'student', text: question, createdAt: at }], createdAt: at, updatedAt: at };
       await setJson(key('doubt', doubt.id), doubt);
       await addToSet(idsKey('doubts', student.id), doubt.id);
       await recordActivity(student.id, 'doubt_asked', { subject, chapter });
       try {
+        const modeInstructions: Record<string, string> = {
+          simple: 'Use a very simple explanation with familiar words and one small example.',
+          detailed: 'Give a detailed explanation with definitions, reasoning and relevant sub-concepts.',
+          step_by_step: 'Teach the solution in ordered, numbered steps. Do not skip reasoning.',
+          hint: 'Do not reveal the complete answer first. Give one useful hint, then a short nudge toward the next step.',
+          find_mistake: 'Treat the student text as an attempted solution. Identify the first incorrect step if one exists, explain why, and show how to correct it.',
+          examples: 'Teach the concept through at least two worked examples with different values or contexts.',
+          revise: 'Create a short chapter revision guide: key ideas, formulae/definitions, common mistakes and a quick self-check.',
+        };
+        const batch = student.batchId ? await getJson<any>('school:batches:' + student.batchId) : null;
+        const languageInstruction = responseLanguage === 'Hindi' ? 'Respond in Hindi.' : responseLanguage === 'English' ? 'Respond in English.' : 'Use the same language as the student question; support Hindi and English naturally.';
         const answer = await groqJson(
-          'You are DoubtDesk, a patient school tutor. Explain the provided student doubt in simple, age-appropriate language. Show clear numbered working steps, define symbols, and do not invent facts. Return JSON only: answer (string), steps (array of strings), keyConcepts (array of strings), followUpQuestions (array of strings).',
-          'Student class/batch: ' + (student.batchId || 'not specified') + '. Subject: ' + subject + '. Chapter: ' + chapter + '. Doubt: ' + question,
-          2600,
+          'You are DoubtDesk, a patient school personal tutor. ' + modeInstructions[mode] + ' ' + languageInstruction + ' Use the student grade as context only when available. Explain accurate concepts, define symbols, do not invent syllabus content, and guide understanding rather than copying answers. Return JSON only: answer (string), steps (array of strings), keyConcepts (array of strings), followUpQuestions (array of strings).',
+          'Student class: ' + (batch?.className || 'not specified') + '. Subject: ' + subject + '. Chapter: ' + chapter + '. Learning mode: ' + mode + '. Student doubt: ' + question,
+          3000,
         );
         const responseText = [clean(answer.answer, 3500), ...(Array.isArray(answer.steps) ? answer.steps.slice(0, 8).map((x: unknown, i: number) => (i + 1) + '. ' + clean(x, 500)) : [])].filter(Boolean).join('\n\n');
         const aiMessage: DoubtMessage = { id: randomUUID(), role: 'assistant', text: responseText || 'Let us work through this concept one step at a time.', createdAt: stamp() };
