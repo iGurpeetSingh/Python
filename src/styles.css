@@ -902,3 +902,120 @@ button:disabled{cursor:not-allowed;opacity:.56}
   .dd-stats b{font-size:16px}
   .dd-pomodoro-clock{font-size:35px}
 }
+
+
+/* Classroom and curriculum management */
+.lm-workspace{display:flex;flex-direction:column;gap:14px;min-width:0}
+.lm-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.lm-heading>div{min-width:0}
+.lm-heading>div>span{color:#bd5d8e;font-size:8px;font-weight:800;letter-spacing:1.1px}
+.lm-heading h2{margin:6px 0 5px;color:#563f4d;font:800 21px/1.2 'Plus Jakarta Sans',sans-serif}
+.lm-heading p{margin:0;color:#9e8996;font-size:9px;line-height:1.55}
+.lm-panel{min-width:0;padding:16px;border:1px solid #f0e3ea;border-radius:13px;background:#fff;box-shadow:0 7px 22px #70465b07}
+.lm-panel-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}
+.lm-panel-title>div{min-width:0}
+.lm-panel-title>div>span{display:block;color:#bd6892;font-size:7px;font-weight:800;letter-spacing:1px}
+.lm-panel-title h3{margin:4px 0 0;color:#634a59;font:700 12px 'Plus Jakarta Sans',sans-serif}
+.lm-panel-title>svg{flex:none;color:#c15e90}
+.lm-button{min-height:35px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid transparent;border-radius:8px;font-size:8px;font-weight:800;white-space:nowrap;cursor:pointer}
+.lm-button:disabled{opacity:.55;cursor:not-allowed}
+.lm-button.primary{background:#c95d94;color:#fff;box-shadow:0 5px 12px #c95d9420}
+.lm-button.secondary{border-color:#eddee7;background:#fffafd;color:#8d6d80}
+.lm-button.small{min-height:29px;padding:0 9px;font-size:7px}
+.lm-form{display:flex;flex-direction:column;gap:12px}
+.lm-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lm-form label,.lm-full-label{display:flex;flex-direction:column;gap:6px;color:#816b7a;font-size:8px;font-weight:700}
+.lm-form input,.lm-form select,.lm-form textarea,.lm-full-label textarea{width:100%;min-width:0;min-height:36px;padding:8px 10px;border:1px solid #eee1e8;border-radius:8px;outline:0;background:#fff;color:#654d5b;font-size:8px}
+.lm-form textarea,.lm-full-label textarea{height:auto;resize:vertical;line-height:1.5}
+.lm-form input:focus,.lm-form select:focus,.lm-form textarea:focus,.lm-full-label textarea:focus{border-color:#d993b5;box-shadow:0 0 0 3px #fbeaf2}
+.lm-form label small,.lm-full-label small{color:#a28c99;font-size:7px;font-weight:500}
+.lm-pick-group{display:flex;flex-direction:column;gap:8px;padding:11px;border:1px solid #f1e4eb;border-radius:10px;background:#fffafd}
+.lm-pick-group>b{display:flex;align-items:center;gap:8px;color:#765d6b;font-size:8px}
+.lm-pick-group>b small{color:#a48e9b;font-size:7px;font-weight:500}
+.lm-pick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.lm-pick-grid label{display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #f1e5eb;border-radius:8px;background:#fff;color:#76606e;font-size:8px;cursor:pointer}
+.lm-pick-grid input{width:14px;height:14px;min-height:0;flex:none;accent-color:#c45d92}
+.lm-pick-grid label>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.lm-pick-grid label small{color:#a38e9a;font-size:7px;overflow-wrap:anywhere}
+.lm-muted{margin:0;color:#a38e9a;font-size:7px;line-height:1.5}
+.lm-info-banner{display:flex;align-items:center;gap:9px;padding:11px 13px;border:1px solid #ecd9e3;border-radius:10px;background:#fff7fb;color:#8e7183;font-size:8px;line-height:1.5}
+.lm-info-banner svg{flex:none;color:#bd5a8d}
+.lm-classroom-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lm-classroom-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.lm-classroom-top{width:100%;display:flex;align-items:center;justify-content:space-between}
+.lm-classroom-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:#fff0f6;color:#c15b91}
+.lm-status{padding:5px 8px;border-radius:20px;background:#f7eef3;color:#9f8795;font-size:7px;font-weight:800}
+.lm-status.active{background:#eaf7ef;color:#589775}
+.lm-classroom-card h3{margin:2px 0 0;color:#5f4655;font:750 12px 'Plus Jakarta Sans'}
+.lm-classroom-card>p{margin:0;color:#a08c98;font-size:8px}
+.lm-classroom-card>p.lm-class-description{color:#887381;line-height:1.6}
+.lm-class-meta{width:100%;display:flex;gap:15px;padding:9px 0;border-top:1px solid #f3e8ee;border-bottom:1px solid #f3e8ee}
+.lm-class-meta span{display:flex;align-items:center;gap:5px;color:#917b89;font-size:7px}
+.lm-class-meta svg{color:#c05a8e}
+.lm-teacher-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.lm-teacher-list>b{width:100%;color:#7e6674;font-size:7px}
+.lm-teacher-list>span{padding:5px 8px;border:1px solid #f0e3ea;border-radius:20px;background:#fffafd;color:#8a7180;font-size:7px}
+.lm-teacher-list>small{color:#a18b98;font-size:7px}
+.lm-link-button{display:flex;align-items:center;gap:5px;margin-top:2px;padding:0;border:0;background:transparent;color:#bd5b8d;font-size:8px;font-weight:800}
+.lm-classroom-details{width:100%;display:flex;flex-direction:column;gap:7px;padding:11px;border-radius:9px;background:#fff8fb}
+.lm-classroom-details>b{color:#725866;font-size:8px}
+.lm-classroom-details>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid #f0e4eb}
+.lm-classroom-details>div>span{color:#705766;font-size:8px}
+.lm-classroom-details>div>small,.lm-classroom-details>small{color:#a18c99;font-size:7px}
+.lm-classroom-details>.lm-button{align-self:flex-start;margin-top:5px}
+.lm-empty{min-height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:16px;text-align:center;color:#c15d91}
+.lm-empty>b{color:#6d5462;font-size:9px}
+.lm-empty>p{max-width:310px;margin:0;color:#a08b98;font-size:8px;line-height:1.55}
+.lm-loading{min-height:150px;display:flex;align-items:center;justify-content:center;gap:8px;color:#9b8794;font-size:9px}
+.lm-loading svg{animation:gl-spin 1s linear infinite}
+.lm-chapter-editor{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.lm-chapter-heading,.lm-resource-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lm-chapter-heading>div{display:flex;flex-direction:column;gap:4px}
+.lm-chapter-heading>div>span{color:#bd6892;font-size:7px;font-weight:800;letter-spacing:1px}
+.lm-chapter-heading h3{margin:0;color:#684f5e;font-size:10px}
+.lm-chapter-editor-item{overflow:hidden;border:1px solid #f0e2e9;border-radius:9px;background:#fff}
+.lm-chapter-editor-head{display:flex;align-items:center;gap:8px;padding:9px 10px;background:#fffafd}
+.lm-chapter-editor-head>button:first-child{flex:1;display:flex;align-items:center;gap:7px;min-width:0;padding:0;border:0;background:transparent;color:#b55b89;text-align:left}
+.lm-chapter-editor-head b{font-size:8px;white-space:nowrap}
+.lm-chapter-editor-head span{overflow:hidden;color:#755d6b;font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+.lm-icon-button{width:29px;height:29px;display:grid;place-items:center;border:1px solid #eedfe7;border-radius:7px;background:#fff;color:#a17d92}
+.lm-icon-button.remove{align-self:end;margin-bottom:2px;color:#bb658d}
+.lm-chapter-editor-body{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;border-top:1px solid #f0e4eb}
+.lm-chapter-editor-body>label{display:flex;flex-direction:column;gap:6px;color:#816b7a;font-size:8px;font-weight:700}
+.lm-chapter-editor-body>label:nth-child(1),.lm-chapter-editor-body>label:nth-child(2),.lm-chapter-editor-body>label:nth-child(3),.lm-chapter-editor-body>.lm-resources{grid-column:1/-1}
+.lm-chapter-editor-body>label small{color:#aa94a1;font-size:7px;font-weight:500}
+.lm-chapter-editor-body input,.lm-chapter-editor-body textarea,.lm-chapter-editor-body select{width:100%;min-width:0;min-height:34px;padding:7px 9px;border:1px solid #eee1e8;border-radius:7px;outline:0;background:#fff;color:#654d5b;font-size:8px}
+.lm-chapter-editor-body textarea{height:auto;resize:vertical;line-height:1.5}
+.lm-resources{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #f1e5eb;border-radius:9px;background:#fffbfd}
+.lm-resource-title>b{color:#775f6d;font-size:8px}
+.lm-resource-editor{display:grid;grid-template-columns:105px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 30px;align-items:end;gap:7px;padding:9px 0;border-top:1px solid #f0e5eb}
+.lm-resource-editor label{display:flex;flex-direction:column;gap:5px;color:#907b88;font-size:7px}
+.lm-form-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
+.lm-course-list{display:flex;flex-direction:column}
+.lm-course-row{display:flex;align-items:center;gap:11px;padding:12px 0;border-top:1px solid #f2e7ed}
+.lm-course-mark{width:35px;height:35px;display:grid;place-items:center;flex:none;border-radius:9px;background:#fff0f6;color:#bd5b8c}
+.lm-course-main{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
+.lm-course-main>b{color:#684f5e;font-size:9px}
+.lm-course-main>small{color:#a38d99;font-size:7px}
+.lm-course-main>p{margin:0;color:#947f8c;font-size:7px}
+.lm-course-status{padding:4px 7px;border-radius:20px;background:#eaf7ef;color:#5d9a76;font-size:7px;font-weight:800;text-transform:capitalize}
+@media(max-width:900px){
+  .lm-resource-editor{grid-template-columns:100px 1fr 1fr}
+  .lm-resource-editor label:nth-child(3),.lm-resource-editor label:nth-child(4){grid-column:span 1}
+  .lm-resource-editor .lm-icon-button{grid-column:3;justify-self:end}
+}
+@media(max-width:620px){
+  .lm-heading{align-items:flex-start;flex-direction:column}
+  .lm-heading h2{font-size:19px}
+  .lm-form-grid,.lm-classroom-grid{grid-template-columns:1fr}
+  .lm-pick-grid{grid-template-columns:1fr}
+  .lm-chapter-editor-body{grid-template-columns:1fr}
+  .lm-chapter-editor-body>label{grid-column:1/-1}
+  .lm-resource-editor{grid-template-columns:1fr 1fr;align-items:stretch}
+  .lm-resource-editor label:nth-child(3),.lm-resource-editor label:nth-child(4){grid-column:1/-1}
+  .lm-resource-editor .lm-icon-button{grid-column:2;justify-self:end}
+  .lm-course-row{align-items:flex-start;flex-wrap:wrap}
+  .lm-course-main{min-width:calc(100% - 55px)}
+  .lm-course-row>.lm-button{margin-left:46px}
+  .lm-panel{padding:12px}
+}
