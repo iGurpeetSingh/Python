@@ -125,7 +125,7 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
       <div className="gl-auth-foot"><ShieldCheck size={14}/> Student accounts are created by the institute admin. Existing admin and teacher accounts use their own sign-in.</div>
     </div>
     <div className="gl-auth-side"><div className="gl-auth-orbit one"/><div className="gl-auth-orbit two"/><div className="gl-auth-feature"><span><BookOpen size={34}/></span><b>Learn with clarity.</b><p>Study at your pace, practise with purpose and track your progress.</p></div><span className="gl-auth-float f1"><FileCheck2 size={18}/> Smart assessments</span><span className="gl-auth-float f2"><Sparkles size={18}/> AI-assisted learning</span></div>
-    {busy && <div className="gl-loader-overlay"><PyramidLoader label={setupOpen ? 'Creating institute admin…' : 'Signing in securely…'}/></div>}
+    {busy && <div className="gl-loader-overlay"><PyramidLoader label="Signing in securely…"/></div>}
   </div>;
 }
 
