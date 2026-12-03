@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity, ArrowRight, Award, Bell, BookOpen, CalendarDays, CalendarClock, Check, CheckCircle2,
   ChevronDown, ChevronRight, Clock3, Flame, Heart, HelpCircle, Lightbulb, Loader2, MessageCircle,
-  MessageCircleQuestion, NotebookPen, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Target, Timer,
+  MessageCircleQuestion, NotebookPen, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Target, Timer, Save, Copy,
   Trophy, Users, X, Zap, Pause, Play, RotateCcw,
 } from 'lucide-react';
 
