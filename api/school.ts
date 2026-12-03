@@ -389,7 +389,6 @@ export default async function handler(req: any, res: any) {
         (course.batchIds || []).includes(account.batchId) ||
         (course.classroomIds || []).some((id: string) => visibleClassroomIds.has(id))
       );
-      const teacherIds = [...new Set(visible.flatMap((course: any) => course.teacherIds || []))];
       const userAccounts = await records<SchoolAccount>('students');
       const teacherMap = new Map(userAccounts.filter((item) => item.role === 'teacher').map((item) => [item.id, studentListItem(item)]));
       return res.status(200).json({ courses: visible.map((course: any) => ({
@@ -444,7 +443,7 @@ export default async function handler(req: any, res: any) {
       }
       const name = clean(req.body.name ?? previous?.name, 100);
       const subject = clean(req.body.subject ?? previous?.subject, 80);
-      const batchId = clean(req.body.batchId ?? previous?.batchId, 80);
+      const batchId = account.role === 'teacher' ? previous!.batchId : clean(req.body.batchId ?? previous?.batchId, 80);
       const description = clean(req.body.description ?? previous?.description, 500);
       if (!name || !subject || !batchId) return res.status(400).json({ error: 'Classroom name, subject and batch are required.' });
       const batch = await getJson<Batch>(recordKey('batches', batchId));
@@ -632,6 +631,10 @@ export default async function handler(req: any, res: any) {
       const existingTeacherIds = previous ? ((previous as any).teacherIds || []) : [];
       const teacherIds = account.role === 'teacher' ? [...new Set([...existingTeacherIds, account.id])] :
         Array.isArray(req.body.teacherIds) ? [...new Set(req.body.teacherIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 20))] : existingTeacherIds;
+      if (account.role === 'admin' && teacherIds.length) {
+        const validTeacherIds = new Set((await records<SchoolAccount>('students')).filter((user) => user.role === 'teacher' && !user.disabled).map((user) => user.id));
+        if (teacherIds.some((teacherId: string) => !validTeacherIds.has(teacherId))) return res.status(400).json({ error: 'One or more assigned teachers are invalid.' });
+      }
       const allowedClassroomIds = account.role === 'teacher' ? effectiveClassroomIds : classroomIds;
       const selectedClassrooms = classroomRows.filter((room) => allowedClassroomIds.includes(room.id));
       const effectiveBatchIds = account.role === 'teacher'
