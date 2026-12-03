@@ -23,6 +23,7 @@ type Resource = { id: string; title: string; type: 'PDF' | 'Video' | 'Notes' | '
 type Chapter = { id: string; title: string; description: string; introduction?: string; learningObjectives?: string[]; importantConcepts?: string[]; resources: Resource[] };
 type Course = { id: string; name: string; subject: string; className: string; batchIds: string[]; classroomIds?: string[]; teacherIds?: string[]; description?: string; academicYear?: string; status?: string; createdBy?: string; chapters: Chapter[]; createdAt: number; updatedAt: number };
 type Classroom = { id: string; name: string; subject: string; batchId: string; teacherIds: string[]; courseIds: string[]; description: string; createdAt: number; updatedAt: number; createdBy: string; active: boolean };
+type LearningProgress = { studentId: string; completedChapterIds: string[]; resourceProgress: Record<string, { positionSeconds: number; durationSeconds: number; updatedAt: number }>; updatedAt: number };
 type Question = { id: string; prompt: string; type: 'objective' | 'written'; options?: string[]; correctIndex?: number; answerGuide?: string; rubric?: string; marks: number; difficulty?: string };
 type Paper = { id: string; title: string; subject: string; className: string; paperType: 'objective' | 'written' | 'mixed'; durationMinutes: number; totalMarks: number; instructions: string; questions: Question[]; status: 'draft' | 'scheduled'; createdAt: number; updatedAt: number };
 type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number; createdAt: number; createdBy: string };
@@ -471,6 +472,70 @@ export default async function handler(req: any, res: any) {
         }
       }
       return res.status(previous ? 200 : 201).json({ classroom: room });
+    }
+
+    if (action === 'learning-progress' && req.method === 'GET') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const [stored, courses, classrooms] = await Promise.all([
+        getJson<LearningProgress>('school:learning-progress:student:' + student.id),
+        records<Course>('courses'), records<Classroom>('classrooms'),
+      ]);
+      const roomIds = new Set(classrooms.filter((room) => room.active !== false && room.batchId === student.batchId).map((room) => room.id));
+      const visibleCourses = courses.filter((course: any) =>
+        (course.batchIds || []).length === 0 && !(course.classroomIds || []).length ||
+        (course.batchIds || []).includes(student.batchId) ||
+        (course.classroomIds || []).some((id: string) => roomIds.has(id))
+      );
+      const allowedChapters = new Set(visibleCourses.flatMap((course) => course.chapters.map((chapter) => chapter.id)));
+      const completedChapterIds = (stored?.completedChapterIds || []).filter((id) => allowedChapters.has(id));
+      const allResourceIds = new Set(visibleCourses.flatMap((course: any) => course.chapters.flatMap((chapter: any) => (chapter.resources || []).map((resource: any) => resource.id))));
+      const resourceProgress = Object.fromEntries(Object.entries(stored?.resourceProgress || {}).filter(([id]) => allResourceIds.has(id)));
+      const totalChapters = visibleCourses.reduce((sum, course) => sum + course.chapters.length, 0);
+      return res.status(200).json({
+        completedChapterIds, resourceProgress, totalChapters,
+        completedChapters: completedChapterIds.length,
+        completionPercentage: totalChapters ? Math.round(completedChapterIds.length / totalChapters * 100) : 0,
+        updatedAt: stored?.updatedAt || null,
+      });
+    }
+
+    if (action === 'save-learning-progress' && req.method === 'POST') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const type = clean(req.body.type, 30);
+      const [stored, courses, classrooms] = await Promise.all([
+        getJson<LearningProgress>('school:learning-progress:student:' + student.id),
+        records<Course>('courses'), records<Classroom>('classrooms'),
+      ]);
+      const roomIds = new Set(classrooms.filter((room) => room.active !== false && room.batchId === student.batchId).map((room) => room.id));
+      const visibleCourses = courses.filter((course: any) =>
+        (course.batchIds || []).length === 0 && !(course.classroomIds || []).length ||
+        (course.batchIds || []).includes(student.batchId) ||
+        (course.classroomIds || []).some((id: string) => roomIds.has(id))
+      );
+      const progress: LearningProgress = stored || { studentId: student.id, completedChapterIds: [], resourceProgress: {}, updatedAt: now() };
+      if (type === 'chapter') {
+        const chapterId = clean(req.body.chapterId, 80);
+        const allowed = visibleCourses.some((course) => course.chapters.some((chapter) => chapter.id === chapterId));
+        if (!chapterId || !allowed) return res.status(404).json({ error: 'Chapter is not available in your assigned courses.' });
+        const completed = req.body.completed !== false;
+        progress.completedChapterIds = completed
+          ? [...new Set([...progress.completedChapterIds, chapterId])]
+          : progress.completedChapterIds.filter((id) => id !== chapterId);
+      } else if (type === 'video') {
+        const resourceId = clean(req.body.resourceId, 80);
+        const resource = visibleCourses.flatMap((course) => course.chapters).flatMap((chapter) => chapter.resources).find((item) => item.id === resourceId);
+        if (!resource || !resource.type.toLowerCase().includes('video')) return res.status(404).json({ error: 'Video lesson is not available in your assigned courses.' });
+        const positionSeconds = Math.max(0, Math.min(86400, Math.floor(Number(req.body.positionSeconds) || 0)));
+        const durationSeconds = Math.max(0, Math.min(86400, Math.floor(Number(req.body.durationSeconds) || 0)));
+        progress.resourceProgress[resourceId] = { positionSeconds, durationSeconds, updatedAt: now() };
+      } else {
+        return res.status(400).json({ error: 'Unsupported learning progress type.' });
+      }
+      progress.updatedAt = now();
+      await setJson('school:learning-progress:student:' + student.id, progress);
+      return res.status(200).json({ progress });
     }
 
     if (action === 'my-papers' && req.method === 'GET') {
