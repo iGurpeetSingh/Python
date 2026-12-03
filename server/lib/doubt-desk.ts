@@ -241,10 +241,18 @@ async function getHelperMessages(requestId: string): Promise<HelperMessage[]> {
   const messages = await Promise.all(ids.map((id) => getJson<HelperMessage>(key('helper-message', id))));
   return messages.filter((message): message is HelperMessage => Boolean(message)).sort((a, b) => a.createdAt - b.createdAt);
 }
+async function teacherHasBatchAccess(account: SchoolAccount, batchId: string): Promise<boolean> {
+  if (account.role === 'admin') return true;
+  if (account.role !== 'teacher' || !batchId) return false;
+  const ids = await getSet('school:classrooms:index');
+  const rooms = await Promise.all(ids.map((id) => getJson<any>('school:classrooms:' + id)));
+  return rooms.some((room) => room && room.active !== false && room.batchId === batchId && Array.isArray(room.teacherIds) && room.teacherIds.includes(account.id));
+}
 async function canAccessHelperRequest(account: SchoolAccount, request: HelperRequest): Promise<boolean> {
   if (account.role === 'admin') return true;
   if (account.role === 'teacher') {
-    return request.assignedTeacherId === account.id || !account.batchId || account.batchId === request.batchId;
+    if (request.assignedTeacherId === account.id) return true;
+    return teacherHasBatchAccess(account, request.batchId);
   }
   if (request.studentId === account.id) return true;
   return account.role === 'student' && request.status !== 'closed' && Boolean(account.batchId) && account.batchId === request.batchId;
@@ -633,11 +641,8 @@ export default async function handler(req: any, res: any) {
       if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Access denied.' });
       const ids = await getSet(prefix + 'helper-requests:index');
       const all = (await Promise.all(ids.map((id) => getJson<HelperRequest>(key('helper-request', id))))).filter((x): x is HelperRequest => Boolean(x));
-      const items = account.role === 'student'
-        ? all.filter((item) => item.studentId === account.id || (item.status !== 'closed' && Boolean(account.batchId) && item.batchId === account.batchId))
-        : account.role === 'teacher'
-          ? all.filter((item) => !account.batchId || item.batchId === account.batchId || item.assignedTeacherId === account.id)
-          : all;
+      const access = await Promise.all(all.map(async (item) => ({ item, allowed: await canAccessHelperRequest(account, item) })));
+      const items = access.filter((row) => row.allowed).map((row) => row.item);
       return res.status(200).json({ items: items.sort((a, b) => b.updatedAt - a.updatedAt).map((item) => ({ ...item, isOwner: item.studentId === account.id })) });
     }
 
@@ -652,7 +657,9 @@ export default async function handler(req: any, res: any) {
       for (const id of accountIds) {
         if (id === student.id) continue;
         const recipient = await getJson<SchoolAccount>('school:user:' + id);
-        if (recipient?.role === 'teacher' && !recipient.disabled) await pushNotification(id, 'New student help request', student.displayName + ' needs help with ' + subject + '.', 'helper');
+        if (recipient?.role === 'teacher' && !recipient.disabled && await teacherHasBatchAccess(recipient, student.batchId)) {
+          await pushNotification(id, 'New student help request', student.displayName + ' needs help with ' + subject + '.', 'helper');
+        }
       }
       return res.status(201).json({ request });
     }
