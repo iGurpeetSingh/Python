@@ -6,10 +6,10 @@ import { removePushSubscription, savePushSubscription, sendPushToUser, type Push
 
 export const config = { maxDuration: 25 };
 
-type DoubtMessage = { id: string; role: 'student' | 'assistant'; text: string; createdAt: number };
+type DoubtMessage = { id: string; role: 'student' | 'assistant'; text: string; steps?: string[]; keyConcepts?: string[]; followUpQuestions?: string[]; createdAt: number };
 type DoubtRecord = {
   id: string; studentId: string; subject: string; chapter: string; question: string; mode?: string; responseLanguage?: string;
-  status: 'waiting' | 'answered' | 'archived'; messages: DoubtMessage[];
+  status: 'waiting' | 'answered' | 'archived'; messages: DoubtMessage[]; aiError?: string;
   createdAt: number; updatedAt: number;
 };
 type PracticeQuestion = { id: string; prompt: string; options: string[]; correctIndex: number; explanation: string; difficulty: string };
@@ -472,23 +472,31 @@ export default async function handler(req: any, res: any) {
           'Student class: ' + (batch?.className || 'not specified') + '. Subject: ' + subject + '. Chapter: ' + chapter + '. Learning mode: ' + mode + '. Student doubt: ' + question,
           3000,
         );
-        const responseText = [clean(answer.answer, 3500), ...(Array.isArray(answer.steps) ? answer.steps.slice(0, 8).map((x: unknown, i: number) => (i + 1) + '. ' + clean(x, 500)) : [])].filter(Boolean).join('\n\n');
-        const aiMessage: DoubtMessage = { id: randomUUID(), role: 'assistant', text: responseText || 'Let us work through this concept one step at a time.', createdAt: stamp() };
-        doubt.messages.push(aiMessage); doubt.status = 'answered'; doubt.updatedAt = stamp();
+        const aiMessage: DoubtMessage = {
+          id: randomUUID(),
+          role: 'assistant',
+          text: clean(answer.answer, 3500) || 'Let us work through this concept one step at a time.',
+          steps: Array.isArray(answer.steps) ? answer.steps.slice(0, 8).map((x: unknown) => clean(x, 500)).filter(Boolean) : [],
+          keyConcepts: Array.isArray(answer.keyConcepts) ? answer.keyConcepts.slice(0, 8).map((x: unknown) => clean(x, 100)).filter(Boolean) : [],
+          followUpQuestions: Array.isArray(answer.followUpQuestions) ? answer.followUpQuestions.slice(0, 5).map((x: unknown) => clean(x, 180)).filter(Boolean) : [],
+          createdAt: stamp(),
+        };
+        doubt.messages.push(aiMessage); doubt.status = 'answered'; delete doubt.aiError; doubt.updatedAt = stamp();
         await setJson(key('doubt', doubt.id), doubt);
         await pushNotification(student.id, 'Your doubt has been answered', subject + ': ' + question.slice(0, 100), 'doubt');
         await evaluateAchievements(student.id);
-        return res.status(201).json({ doubt, ai: { keyConcepts: Array.isArray(answer.keyConcepts) ? answer.keyConcepts.slice(0, 8).map((x: unknown) => clean(x, 100)) : [], followUpQuestions: Array.isArray(answer.followUpQuestions) ? answer.followUpQuestions.slice(0, 5).map((x: unknown) => clean(x, 180)) : [] } });
+        return res.status(201).json({ doubt, ai: { keyConcepts: aiMessage.keyConcepts, followUpQuestions: aiMessage.followUpQuestions } });
       } catch (error) {
         console.error('DoubtDesk doubt solver failed', error);
-        doubt.status = 'waiting'; doubt.updatedAt = stamp();
+        doubt.status = 'waiting'; doubt.aiError = error instanceof Error ? error.message.slice(0, 180) : 'AI could not answer this doubt yet.'; doubt.updatedAt = stamp();
         await setJson(key('doubt', doubt.id), doubt);
-        return res.status(202).json({ doubt, warning: error instanceof Error ? error.message.slice(0, 180) : 'AI could not answer this doubt yet.' });
+        return res.status(202).json({ doubt, warning: doubt.aiError });
       }
     }
 
     if (action === 'reply-doubt' && req.method === 'POST') {
       const student = await studentFor(req, res); if (!student) return;
+      if (!await enforceRateLimit(req, res, { scope: 'dd-ai-follow-up', identity: student.id, keyMode: 'identity', limit: 30, windowSeconds: 3600 })) return;
       const doubtId = clean(req.body.doubtId, 80), text = clean(req.body.text, 2500);
       const doubt = await getJson<DoubtRecord>(key('doubt', doubtId));
       if (!doubt || doubt.studentId !== student.id) return res.status(404).json({ error: 'Doubt not found.' });
@@ -498,20 +506,29 @@ export default async function handler(req: any, res: any) {
       await setJson(key('doubt', doubt.id), doubt);
       try {
         const answer = await groqJson(
-          'You are DoubtDesk, a patient tutor continuing an existing lesson. Answer the latest student message in context. Keep the explanation simple and correct. Return JSON only with answer (string) and steps (array of strings).',
+          'You are DoubtDesk, a patient school tutor continuing an existing lesson. Answer the latest student message in context. Teach understanding, do not just paste a final answer. Return JSON only with answer (string), steps (array of strings), keyConcepts (array of strings), and followUpQuestions (array of strings).',
           JSON.stringify({ subject: doubt.subject, chapter: doubt.chapter, conversation: doubt.messages.slice(-12).map((m) => ({ role: m.role, text: m.text })) }),
-          2200,
+          2600,
         );
-        const answerText = [clean(answer.answer, 3000), ...(Array.isArray(answer.steps) ? answer.steps.slice(0, 6).map((x: unknown, i: number) => (i + 1) + '. ' + clean(x, 450)) : [])].filter(Boolean).join('\n\n');
-        doubt.messages.push({ id: randomUUID(), role: 'assistant', text: answerText || 'Let us break it down into smaller steps.', createdAt: stamp() });
+        doubt.messages.push({
+          id: randomUUID(),
+          role: 'assistant',
+          text: clean(answer.answer, 3000) || 'Let us break it down into smaller steps.',
+          steps: Array.isArray(answer.steps) ? answer.steps.slice(0, 8).map((x: unknown) => clean(x, 450)).filter(Boolean) : [],
+          keyConcepts: Array.isArray(answer.keyConcepts) ? answer.keyConcepts.slice(0, 8).map((x: unknown) => clean(x, 100)).filter(Boolean) : [],
+          followUpQuestions: Array.isArray(answer.followUpQuestions) ? answer.followUpQuestions.slice(0, 5).map((x: unknown) => clean(x, 180)).filter(Boolean) : [],
+          createdAt: stamp(),
+        });
+        delete doubt.aiError;
         doubt.status = 'answered'; doubt.updatedAt = stamp();
         await setJson(key('doubt', doubt.id), doubt);
         await pushNotification(student.id, 'Doubt follow-up answered', doubt.subject + ': your tutor replied.', 'doubt');
         await evaluateAchievements(student.id);
         return res.status(200).json({ doubt });
       } catch (error) {
+        doubt.aiError = error instanceof Error ? error.message.slice(0, 180) : 'AI reply is temporarily unavailable.';
         await setJson(key('doubt', doubt.id), doubt);
-        return res.status(202).json({ doubt, warning: error instanceof Error ? error.message.slice(0, 180) : 'AI reply is temporarily unavailable.' });
+        return res.status(202).json({ doubt, warning: doubt.aiError });
       }
     }
 
@@ -880,13 +897,13 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'chat-contacts' && req.method === 'GET') {
-      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
       const contacts = await chatContacts(account);
       return res.status(200).json({ items: contacts.map((item) => ({ id: item.id, displayName: item.displayName, username: item.username, role: item.role, batchId: item.batchId })) });
     }
 
     if (action === 'chat-list' && req.method === 'GET') {
-      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
       const directIds = await getSet(idsKey('conversations', account.id));
       const directRows = await Promise.all(directIds.map((id) => getJson<ChatConversation>(key('conversation', id))));
       const direct = directRows.filter((item): item is ChatConversation => Boolean(item) && item!.type === 'direct' && item!.participantIds.includes(account.id));
@@ -935,7 +952,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'start-classroom-chat' && req.method === 'POST') {
-      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Classroom chat is not available for this account.' });
+      if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Classroom chat is not available for this account.' });
       const classroomId = clean(req.body.classroomId, 80);
       const classroom = classroomId ? await getClassroomForChat(classroomId) : null;
       if (!classroom || !await canAccessChatroom(account, classroom)) return res.status(404).json({ error: 'Classroom not found or access denied.' });
@@ -951,7 +968,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'send-chat-message' && req.method === 'POST') {
-      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      if (!['student', 'teacher', 'admin'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
       if (!await enforceRateLimit(req, res, { scope: 'dd-chat-send', identity: account.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
       const conversationId = clean(req.body.conversationId, 100);
       const text = clean(req.body.text, 4000);
@@ -966,9 +983,20 @@ export default async function handler(req: any, res: any) {
       conversation.lastSenderId = account.id;
       conversation.updatedAt = message.createdAt;
       await setJson(key('conversation', conversation.id), conversation);
-      const recipients = conversation.type === 'direct'
-        ? conversation.participantIds.filter((id) => id !== account.id)
-        : (await chatContacts(account)).filter((peer) => peer.id !== account.id).map((peer) => peer.id);
+      const recipients = new Set<string>();
+      if (conversation.type === 'direct') {
+        conversation.participantIds.filter((id) => id !== account.id).forEach((id) => recipients.add(id));
+      } else {
+        const classroom = conversation.classroomId ? await getClassroomForChat(conversation.classroomId) : null;
+        if (classroom) {
+          const accountIds = await getSet('school:students:index');
+          for (const id of accountIds) {
+            if (id === account.id) continue;
+            const peer = await getJson<SchoolAccount>('school:user:' + id);
+            if (peer && !peer.disabled && await canAccessChatroom(peer, classroom)) recipients.add(peer.id);
+          }
+        }
+      }
       for (const recipientId of recipients) {
         await pushNotification(recipientId, 'New message from ' + account.displayName, text.slice(0, 180), 'message');
       }
