@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { currentSchoolAccount, type SchoolAccount } from './auth.js';
+import { currentSchoolAccount, currentUser, type SchoolAccount } from './auth.js';
+import { isNixoraOwner } from './owner.js';
 import { addToSet, getJson, getSet, redis, setJson } from './store.js';
 import { checkBodySize, enforceRateLimit, isPlainObject } from './security.js';
 import { removePushSubscription, savePushSubscription, sendPushToUser, type PushSubscriptionRecord } from './push.js';
@@ -352,7 +353,24 @@ export default async function handler(req: any, res: any) {
     }
     if (!await enforceRateLimit(req, res, { scope: 'doubt-desk-ip', limit: 180, windowSeconds: 60 })) return;
 
-    const account = await currentSchoolAccount(req);
+    const schoolAccount = await currentSchoolAccount(req);
+    const legacyUser = schoolAccount ? null : await currentUser(req);
+    const account: SchoolAccount | null = schoolAccount || (
+      legacyUser && isNixoraOwner(legacyUser.id)
+        ? {
+            id: legacyUser.id,
+            username: legacyUser.username,
+            displayName: legacyUser.displayName,
+            role: 'admin',
+            batchId: '',
+            rollNumber: '',
+            passwordHash: '',
+            createdAt: legacyUser.createdAt,
+            mustChangePassword: false,
+            disabled: false,
+          }
+        : null
+    );
     if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your verified school account.' });
 
     if (action === 'teacher-ai-drafts' && req.method === 'GET') {
