@@ -268,8 +268,17 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'bootstrap-status' && req.method === 'GET') {
       const setupKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
-      const existingAdmin = await redis(['GET', 'school:system:admin']);
-      return res.status(200).json({ setupReady: Boolean(setupKey && typeof existingAdmin !== 'string') });
+      const [existingAdmin, schoolAccounts] = await Promise.all([
+        redis(['GET', 'school:system:admin']),
+        records<SchoolAccount>('students'),
+      ]);
+      const existingAdminAccount = schoolAccounts.find((item) => item.role === 'admin' && !item.disabled);
+      if (existingAdminAccount && typeof existingAdmin !== 'string') {
+        await redis(['SET', 'school:system:admin', existingAdminAccount.id, 'NX']);
+      }
+      return res.status(200).json({
+        setupReady: Boolean(setupKey && typeof existingAdmin !== 'string' && !existingAdminAccount),
+      });
     }
 
     if (action === 'bootstrap-admin' && req.method === 'POST') {
@@ -277,8 +286,16 @@ export default async function handler(req: any, res: any) {
       const expectedKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
       const suppliedKey = req.body.setupKey;
       if (!safeSecretMatch(suppliedKey, expectedKey)) return res.status(401).json({ error: 'Initial setup key is invalid.' });
-      const existingAdmin = await redis(['GET', 'school:system:admin']);
+      const [existingAdmin, schoolAccounts] = await Promise.all([
+        redis(['GET', 'school:system:admin']),
+        records<SchoolAccount>('students'),
+      ]);
+      const existingAdminAccount = schoolAccounts.find((item) => item.role === 'admin' && !item.disabled);
       if (typeof existingAdmin === 'string' && existingAdmin) return res.status(409).json({ error: 'Initial admin has already been created. Use Admin Login.' });
+      if (existingAdminAccount) {
+        await redis(['SET', 'school:system:admin', existingAdminAccount.id, 'NX']);
+        return res.status(409).json({ error: 'An institute admin account already exists. Use Admin Login.' });
+      }
       const username = clean(req.body.username, 20).toLowerCase();
       const displayName = clean(req.body.displayName, 60);
       const password = String(req.body.password || '');
@@ -589,8 +606,9 @@ export default async function handler(req: any, res: any) {
       const rollNumber = clean(req.body.rollNumber, 40);
       const batchId = clean(req.body.batchId, 80);
       if (!/^[a-z0-9_]{3,20}$/.test(username) || !displayName) return res.status(400).json({ error: 'Valid username and student name are required.' });
-      const batch = batchId ? await getJson<Batch>(recordKey('batches', batchId)) : null;
-      if (batchId && !batch) return res.status(404).json({ error: 'Selected batch was not found.' });
+      if (!batchId) return res.status(400).json({ error: 'Select a batch for this student account so the student can access classroom lessons and peer chat.' });
+      const batch = await getJson<Batch>(recordKey('batches', batchId));
+      if (!batch) return res.status(404).json({ error: 'Selected batch was not found.' });
       if (batch && rollNumber) {
         const existing = await records<SchoolAccount>('students');
         if (existing.some((student) => student.batchId === batchId && student.rollNumber.toLowerCase() === rollNumber.toLowerCase())) {
@@ -621,28 +639,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'create-teacher' && req.method === 'POST') {
-      const admin = await requireAdmin(req, res);
-      if (!admin) return;
-      const username = clean(req.body.username, 20).toLowerCase();
-      const displayName = clean(req.body.displayName, 60);
-      if (!/^[a-z0-9_]{3,20}$/.test(username) || !displayName) return res.status(400).json({ error: 'Valid username and teacher name are required.' });
-      const id = randomUUID();
-      const reserved = await redis(['SET', 'school:username:' + username, id, 'NX']);
-      if (reserved !== 'OK') return res.status(409).json({ error: 'This username is already taken.' });
-      const tempPassword = randomBytes(9).toString('base64url');
-      const pass = hashPassword(tempPassword);
-      const account: SchoolAccount = {
-        id, username, displayName, role: 'teacher', batchId: '', rollNumber: '',
-        passwordHash: pass.salt + ':' + pass.hash, createdAt: now(), mustChangePassword: true,
-      };
-      try {
-        await setJson('school:user:' + id, account);
-        await addToSet(INDEX.students, id);
-      } catch (error) {
-        await redis(['DEL', 'school:username:' + username, 'school:user:' + id]).catch(() => undefined);
-        throw error;
-      }
-      return res.status(201).json({ teacher: studentListItem(account), temporaryPassword: tempPassword, oneTimeNotice: 'Copy this password now. It will not be shown again.' });
+      return res.status(403).json({ error: 'Teacher account creation is disabled here. Existing teacher accounts remain available for classroom assignments and teacher login.' });
     }
 
     if (action === 'create-batch' && req.method === 'POST') {
