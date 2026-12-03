@@ -27,6 +27,15 @@ type HelperRequest = {
   assignedTeacherId?: string; assignedTeacherName?: string; createdAt: number; updatedAt: number;
 };
 type HelperMessage = { id: string; requestId: string; senderId: string; senderName: string; senderRole: string; text: string; helpful?: boolean; createdAt: number };
+type ChatConversation = {
+  id: string; type: 'direct' | 'classroom'; title: string; batchId: string;
+  classroomId?: string; participantIds: string[]; createdAt: number; updatedAt: number;
+  lastMessage?: string; lastMessageAt?: number; lastSenderId?: string;
+};
+type ChatMessage = {
+  id: string; conversationId: string; senderId: string; senderName: string; senderRole: string;
+  text: string; readBy: string[]; createdAt: number;
+};
 type NotificationRecord = { id: string; studentId: string; title: string; body: string; type: string; readAt: number | null; createdAt: number };
 type Achievement = { id: string; title: string; description: string; icon: string; unlockedAt: number };
 type StudentPreferences = { inAppNotifications: boolean; studyReminders: boolean; achievementAlerts: boolean };
@@ -236,6 +245,65 @@ function buildFallbackPlan(subjects: string[], weakTopics: Array<{ subject: stri
   if (remaining >= 10) tasks.push({ id: randomUUID(), subject: 'Mixed', topic: 'Recall', title: 'Quick recap and self-check', durationMinutes: remaining, taskType: 'revision', priority: 'low', status: 'pending' });
   return { date: todayKey(), title: 'Your daily study plan', availableMinutes, generatedBy: 'Smart rules', tasks };
 }
+async function getClassroomForChat(classroomId: string): Promise<any | null> {
+  return getJson<any>('school:classrooms:' + classroomId);
+}
+async function canAccessChatroom(account: SchoolAccount, classroom: any): Promise<boolean> {
+  if (!classroom || classroom.active === false) return false;
+  if (account.role === 'admin') return true;
+  if (account.role === 'teacher') return Array.isArray(classroom.teacherIds) && classroom.teacherIds.includes(account.id);
+  return account.role === 'student' && Boolean(account.batchId) && account.batchId === classroom.batchId;
+}
+async function canDirectMessage(account: SchoolAccount, peer: SchoolAccount): Promise<boolean> {
+  if (!['student', 'teacher'].includes(account.role) || !['student', 'teacher'].includes(peer.role) || account.id === peer.id) return false;
+  if (account.role === 'student' && peer.role === 'student') return Boolean(account.batchId) && account.batchId === peer.batchId;
+  const teacher = account.role === 'teacher' ? account : peer;
+  const student = account.role === 'student' ? account : peer;
+  return teacherHasBatchAccess(teacher, student.batchId);
+}
+async function chatConversationAllowed(account: SchoolAccount, conversation: ChatConversation): Promise<boolean> {
+  if (conversation.type === 'direct') return conversation.participantIds.includes(account.id);
+  const classroom = conversation.classroomId ? await getClassroomForChat(conversation.classroomId) : null;
+  return canAccessChatroom(account, classroom);
+}
+async function ensureClassroomConversation(room: any): Promise<ChatConversation> {
+  const id = 'classroom_' + room.id;
+  const existing = await getJson<ChatConversation>(key('conversation', id));
+  if (existing) return existing;
+  const conversation: ChatConversation = {
+    id, type: 'classroom', title: room.name + ' · Group chat', batchId: room.batchId,
+    classroomId: room.id, participantIds: [], createdAt: stamp(), updatedAt: stamp(),
+  };
+  await setJson(key('conversation', id), conversation);
+  return conversation;
+}
+async function getChatMessages(conversationId: string, accountId: string): Promise<ChatMessage[]> {
+  const ids = await getSet(key('chat-message-ids', conversationId));
+  const rows = await Promise.all(ids.map((id) => getJson<ChatMessage>(key('chat-message', id))));
+  const messages = rows.filter((item): item is ChatMessage => Boolean(item)).sort((a, b) => a.createdAt - b.createdAt).slice(-120);
+  for (const message of messages) {
+    if (message.senderId !== accountId && !message.readBy.includes(accountId)) {
+      message.readBy = [...message.readBy, accountId];
+      await setJson(key('chat-message', message.id), message);
+    }
+  }
+  return messages;
+}
+async function chatContacts(account: SchoolAccount): Promise<SchoolAccount[]> {
+  const users = (await getSet('school:students:index'))
+    .map((id) => id);
+  const accounts = await Promise.all(users.map((id) => getJson<SchoolAccount>('school:user:' + id)));
+  const eligible = (accounts.filter((item): item is SchoolAccount => Boolean(item) && !item?.disabled) as SchoolAccount[])
+    .filter((peer) => peer.id !== account.id && canDirectRole(account, peer));
+  const allowed: SchoolAccount[] = [];
+  for (const peer of eligible) if (await canDirectMessage(account, peer)) allowed.push(peer);
+  return allowed.sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+function canDirectRole(account: SchoolAccount, peer: SchoolAccount): boolean {
+  return (account.role === 'student' && ['student', 'teacher'].includes(peer.role))
+    || (account.role === 'teacher' && peer.role === 'student');
+}
+
 async function getHelperMessages(requestId: string): Promise<HelperMessage[]> {
   const ids = await getSet(key('helper-message-ids', requestId));
   const messages = await Promise.all(ids.map((id) => getJson<HelperMessage>(key('helper-message', id))));
@@ -635,6 +703,102 @@ export default async function handler(req: any, res: any) {
       };
       await setJson(key('preferences', student.id), preferences);
       return res.status(200).json({ preferences });
+    }
+
+    if (action === 'chat-contacts' && req.method === 'GET') {
+      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      const contacts = await chatContacts(account);
+      return res.status(200).json({ items: contacts.map((item) => ({ id: item.id, displayName: item.displayName, username: item.username, role: item.role, batchId: item.batchId })) });
+    }
+
+    if (action === 'chat-list' && req.method === 'GET') {
+      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      const directIds = await getSet(idsKey('conversations', account.id));
+      const directRows = await Promise.all(directIds.map((id) => getJson<ChatConversation>(key('conversation', id))));
+      const direct = directRows.filter((item): item is ChatConversation => Boolean(item) && item!.type === 'direct' && item!.participantIds.includes(account.id));
+      const classroomIds = await getSet('school:classrooms:index');
+      const classroomRows = await Promise.all(classroomIds.map((id) => getClassroomForChat(id)));
+      const groupRooms = classroomRows.filter((room): room is NonNullable<typeof room> => Boolean(room));
+      const groups: ChatConversation[] = [];
+      for (const room of groupRooms) {
+        if (await canAccessChatroom(account, room)) groups.push(await ensureClassroomConversation(room));
+      }
+      const all = [...direct, ...groups];
+      const items = await Promise.all(all.map(async (conversation) => {
+        const messages = await getChatMessages(conversation.id, account.id);
+        const unreadCount = messages.filter((message) => message.senderId !== account.id && !message.readBy.includes(account.id)).length;
+        let title = conversation.title;
+        if (conversation.type === 'direct') {
+          const peerId = conversation.participantIds.find((id) => id !== account.id);
+          const peer = peerId ? await getJson<SchoolAccount>('school:user:' + peerId) : null;
+          title = peer?.displayName || 'Former member';
+        }
+        return { ...conversation, title, unreadCount, lastMessage: messages[messages.length - 1]?.text || conversation.lastMessage || '', lastMessageAt: messages[messages.length - 1]?.createdAt || conversation.lastMessageAt || conversation.updatedAt };
+      }));
+      return res.status(200).json({ items: items.sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
+    }
+
+    if (action === 'start-direct-chat' && req.method === 'POST') {
+      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      if (!await enforceRateLimit(req, res, { scope: 'dd-chat-start', identity: account.id, keyMode: 'identity', limit: 40, windowSeconds: 3600 })) return;
+      const peerId = clean(req.body.peerId, 80);
+      const peer = peerId ? await getJson<SchoolAccount>('school:user:' + peerId) : null;
+      if (!peer || peer.disabled || !await canDirectMessage(account, peer)) return res.status(404).json({ error: 'This student or teacher is not available for a direct conversation.' });
+      const participants = [account.id, peer.id].sort();
+      const existingIds = await getSet(idsKey('conversations', account.id));
+      for (const id of existingIds) {
+        const existing = await getJson<ChatConversation>(key('conversation', id));
+        if (existing?.type === 'direct' && existing.participantIds.slice().sort().join(':') === participants.join(':')) return res.status(200).json({ conversation: existing });
+      }
+      const conversation: ChatConversation = {
+        id: randomUUID(), type: 'direct', title: peer.displayName,
+        batchId: account.role === 'student' ? account.batchId : peer.batchId,
+        participantIds: participants, createdAt: stamp(), updatedAt: stamp(),
+      };
+      await setJson(key('conversation', conversation.id), conversation);
+      for (const participantId of participants) await addToSet(idsKey('conversations', participantId), conversation.id);
+      return res.status(201).json({ conversation });
+    }
+
+    if (action === 'start-classroom-chat' && req.method === 'POST') {
+      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Classroom chat is not available for this account.' });
+      const classroomId = clean(req.body.classroomId, 80);
+      const classroom = classroomId ? await getClassroomForChat(classroomId) : null;
+      if (!classroom || !await canAccessChatroom(account, classroom)) return res.status(404).json({ error: 'Classroom not found or access denied.' });
+      const conversation = await ensureClassroomConversation(classroom);
+      return res.status(200).json({ conversation });
+    }
+
+    if (action === 'chat-messages' && req.method === 'GET') {
+      const conversationId = clean(req.query.conversationId, 100);
+      const conversation = conversationId ? await getJson<ChatConversation>(key('conversation', conversationId)) : null;
+      if (!conversation || !await chatConversationAllowed(account, conversation)) return res.status(404).json({ error: 'Conversation not found or access denied.' });
+      return res.status(200).json({ conversation, messages: await getChatMessages(conversation.id, account.id) });
+    }
+
+    if (action === 'send-chat-message' && req.method === 'POST') {
+      if (!['student', 'teacher'].includes(account.role)) return res.status(403).json({ error: 'Messaging is not available for this account.' });
+      if (!await enforceRateLimit(req, res, { scope: 'dd-chat-send', identity: account.id, keyMode: 'identity', limit: 90, windowSeconds: 60 })) return;
+      const conversationId = clean(req.body.conversationId, 100);
+      const text = clean(req.body.text, 4000);
+      const conversation = conversationId ? await getJson<ChatConversation>(key('conversation', conversationId)) : null;
+      if (!conversation || !await chatConversationAllowed(account, conversation)) return res.status(404).json({ error: 'Conversation not found or access denied.' });
+      if (!text) return res.status(400).json({ error: 'Enter a message before sending.' });
+      const message: ChatMessage = { id: randomUUID(), conversationId, senderId: account.id, senderName: account.displayName, senderRole: account.role, text, readBy: [account.id], createdAt: stamp() };
+      await setJson(key('chat-message', message.id), message);
+      await addToSet(key('chat-message-ids', conversation.id), message.id);
+      conversation.lastMessage = text.slice(0, 160);
+      conversation.lastMessageAt = message.createdAt;
+      conversation.lastSenderId = account.id;
+      conversation.updatedAt = message.createdAt;
+      await setJson(key('conversation', conversation.id), conversation);
+      const recipients = conversation.type === 'direct'
+        ? conversation.participantIds.filter((id) => id !== account.id)
+        : (await chatContacts(account)).filter((peer) => peer.id !== account.id).map((peer) => peer.id);
+      for (const recipientId of recipients) {
+        await pushNotification(recipientId, 'New message from ' + account.displayName, text.slice(0, 180), 'message');
+      }
+      return res.status(201).json({ message, conversation });
     }
 
     if (action === 'helper-requests' && req.method === 'GET') {
