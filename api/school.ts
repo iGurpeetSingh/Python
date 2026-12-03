@@ -450,11 +450,11 @@ export default async function handler(req: any, res: any) {
       if (!batch) return res.status(404).json({ error: 'Selected batch was not found.' });
       const allAccounts = await records<SchoolAccount>('students');
       const teachers = allAccounts.filter((item) => item.role === 'teacher' && !item.disabled);
-      const requestedTeachers = Array.isArray(req.body.teacherIds) ? req.body.teacherIds.map((x: unknown) => clean(x, 80)).slice(0, 20) : (previous?.teacherIds || []);
-      const teacherIds = account.role === 'admin' ? [...new Set(requestedTeachers)] : previous!.teacherIds;
-      const requestedCourses = Array.isArray(req.body.courseIds) ? req.body.courseIds.map((x: unknown) => clean(x, 80)).slice(0, 50) : (previous?.courseIds || []);
+      const requestedTeachers: string[] = Array.isArray(req.body.teacherIds) ? req.body.teacherIds.map((x: unknown) => clean(x, 80)).slice(0, 20) : (previous?.teacherIds || []);
+      const teacherIds: string[] = account.role === 'admin' ? [...new Set(requestedTeachers)] : previous!.teacherIds;
+      const requestedCourses: string[] = Array.isArray(req.body.courseIds) ? req.body.courseIds.map((x: unknown) => clean(x, 80)).slice(0, 50) : (previous?.courseIds || []);
       const allCourses = await records<Course>('courses');
-      const courseIds = account.role === 'admin' ? [...new Set(requestedCourses)] : previous!.courseIds;
+      const courseIds: string[] = account.role === 'admin' ? [...new Set(requestedCourses)] : previous!.courseIds;
       if (courseIds.some((courseId) => !allCourses.some((course: any) => course.id === courseId))) return res.status(400).json({ error: 'One or more selected courses were not found.' });
       if (teacherIds.some((teacherId) => !teachers.some((teacher) => teacher.id === teacherId))) return res.status(400).json({ error: 'One or more assigned teachers are invalid.' });
       if (account.role === 'admin' && !teacherIds.length) return res.status(400).json({ error: 'Assign at least one teacher to this classroom.' });
@@ -591,13 +591,13 @@ export default async function handler(req: any, res: any) {
       const className = clean(req.body.className, 40);
       const description = clean(req.body.description, 600);
       const academicYear = clean(req.body.academicYear, 20);
-      const batchIds = Array.isArray(req.body.batchIds) ? req.body.batchIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
-      const classroomIds = Array.isArray(req.body.classroomIds) ? req.body.classroomIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
+      const batchIds: string[] = Array.isArray(req.body.batchIds) ? req.body.batchIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
+      const classroomIds: string[] = Array.isArray(req.body.classroomIds) ? req.body.classroomIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 50) : [];
       if (!name || !subject) return res.status(400).json({ error: 'Course name and subject are required.' });
       const id = clean(req.body.id, 80) || randomUUID();
       const previous: any = await getJson<Course & { classroomIds?: string[]; teacherIds?: string[]; description?: string; academicYear?: string }>(recordKey('courses', id));
       const classroomRows = await records<Classroom>('classrooms');
-      const effectiveClassroomIds = account.role === 'teacher'
+      const effectiveClassroomIds: string[] = account.role === 'teacher'
         ? [...new Set([...(previous?.classroomIds || []), ...classroomIds])]
         : classroomIds;
       if (account.role === 'teacher') {
