@@ -277,12 +277,12 @@ async function ensureClassroomConversation(room: any): Promise<ChatConversation>
   await setJson(key('conversation', id), conversation);
   return conversation;
 }
-async function getChatMessages(conversationId: string, accountId: string): Promise<ChatMessage[]> {
+async function getChatMessages(conversationId: string, accountId: string, markRead = true): Promise<ChatMessage[]> {
   const ids = await getSet(key('chat-message-ids', conversationId));
   const rows = await Promise.all(ids.map((id) => getJson<ChatMessage>(key('chat-message', id))));
   const messages = rows.filter((item): item is ChatMessage => Boolean(item)).sort((a, b) => a.createdAt - b.createdAt).slice(-120);
   for (const message of messages) {
-    if (message.senderId !== accountId && !message.readBy.includes(accountId)) {
+    if (markRead && message.senderId !== accountId && !message.readBy.includes(accountId)) {
       message.readBy = [...message.readBy, accountId];
       await setJson(key('chat-message', message.id), message);
     }
@@ -725,7 +725,7 @@ export default async function handler(req: any, res: any) {
       }
       const all = [...direct, ...groups];
       const items = await Promise.all(all.map(async (conversation) => {
-        const messages = await getChatMessages(conversation.id, account.id);
+        const messages = await getChatMessages(conversation.id, account.id, false);
         const unreadCount = messages.filter((message) => message.senderId !== account.id && !message.readBy.includes(account.id)).length;
         let title = conversation.title;
         if (conversation.type === 'direct') {
