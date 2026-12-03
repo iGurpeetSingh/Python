@@ -1084,3 +1084,25 @@ button:disabled{cursor:not-allowed;opacity:.56}
   .dd-chat-messages{min-height:300px}
   .dd-chat-bubble{max-width:88%}
 }
+
+.lm-assignment-list{display:flex;flex-direction:column;gap:10px}
+.lm-assignment-card{padding:13px;border:1px solid #efe2e9;border-radius:10px;background:#fff}
+.lm-assignment-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lm-assignment-tag{padding:5px 8px;border-radius:20px;background:#fff0f6;color:#b75487;font-size:7px;font-weight:800;text-transform:capitalize}
+.lm-assignment-card>h3{margin:9px 0 5px;color:#634a59;font:750 11px 'Plus Jakarta Sans'}
+.lm-assignment-card>p{margin:0;color:#897482;font-size:8px;line-height:1.6;white-space:pre-wrap}
+.lm-assignment-meta{display:flex;flex-wrap:wrap;gap:12px;margin:9px 0;padding:8px 0;border-top:1px solid #f3e8ee;border-bottom:1px solid #f3e8ee;color:#a08b98;font-size:7px}
+.lm-student-submission{display:flex;flex-direction:column;gap:8px;margin-top:9px}
+.lm-submission-receipt{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid #e8d5df;border-radius:8px;background:#fffafd}
+.lm-submission-receipt>b,.lm-submission-receipt>div>b{color:#725968;font-size:8px}
+.lm-submission-receipt>span,.lm-submission-receipt p{margin:0;color:#887482;font-size:8px;line-height:1.6;white-space:pre-wrap}
+.lm-submission-receipt a,.lm-submission-card>a{color:#bd5b8d;font-size:8px;font-weight:700;text-decoration:none}
+.lm-submission-receipt>div{display:flex;flex-direction:column;gap:5px;padding-top:8px;border-top:1px solid #f0e4eb}
+.lm-submissions-area{margin-top:10px;padding-top:8px;border-top:1px solid #f3e8ee}
+.lm-submission-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.lm-submission-card{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid #f0e5eb;border-radius:8px;background:#fffafd}
+.lm-submission-card>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lm-submission-card>div:first-child>b{color:#6f5665;font-size:8px}
+.lm-submission-card>div:first-child>span{color:#aa95a1;font-size:7px}
+.lm-submission-card>p{margin:0;color:#826d7a;font-size:8px;line-height:1.6;white-space:pre-wrap}
+.lm-feedback-copy{padding:8px;border-radius:7px;background:#eff8f2;color:#618a70!important}
