@@ -266,3 +266,137 @@ export function CourseManagementPanel({ user, batches = [], teachers = [], cours
     </LearnPanel>
   </div>;
 }
+
+
+type LearningAssignmentItem = {
+  id: string; title: string; instructions: string; classroomId: string; batchId: string;
+  courseId: string; chapterId: string; taskType: string; dueAt: number; createdByName: string;
+  submissionCount: number; mySubmission: null | { id: string; answerText: string; resourceUrl: string; status: string; feedback: string; submittedAt: number };
+  submissions?: Array<{ id: string; studentId: string; studentName: string; answerText: string; resourceUrl: string; status: string; feedback: string; submittedAt: number }>;
+};
+function localDateTimeValue(value: number) {
+  const date = new Date(value - new Date().getTimezoneOffset() * 60000);
+  return date.toISOString().slice(0, 16);
+}
+export function AssignmentManagementPanel({ user, classrooms = [], courses = [], onRefresh, notify }: Props & { classrooms?: LearningClassroom[] }) {
+  const [items, setItems] = useState<LearningAssignmentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [classroomId, setClassroomId] = useState('');
+  const [courseId, setCourseId] = useState('');
+  const [chapterId, setChapterId] = useState('');
+  const [title, setTitle] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [taskType, setTaskType] = useState('homework');
+  const [dueAt, setDueAt] = useState(localDateTimeValue(Date.now() + 24 * 60 * 60 * 1000));
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
+  const [expandedId, setExpandedId] = useState('');
+  const canAssign = user.role !== 'student';
+  const visibleCourses = courses.filter((course) => {
+    if (!classroomId) return false;
+    return (course.classroomIds || []).includes(classroomId) || course.batchIds.some((batchId) => classrooms.some((room) => room.id === classroomId && room.batchId === batchId));
+  });
+  const chapters = visibleCourses.find((course) => course.id === courseId)?.chapters || [];
+  const load = async (first = false) => {
+    if (first) setLoading(true);
+    try {
+      const data = await learningApi<{ items: LearningAssignmentItem[] }>('learning-assignments');
+      setItems(data.items || []);
+    } catch (error) {
+      if (first) notify(error instanceof Error ? error.message : 'Assignments could not load.', 'error');
+    } finally { if (first) setLoading(false); }
+  };
+  useEffect(() => { void load(true); }, [user.id, user.role]);
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!classroomId || !courseId || !title.trim() || instructions.trim().length < 5) {
+      notify('Choose a classroom and course, then enter the assignment title and instructions.', 'info'); return;
+    }
+    const deadline = new Date(dueAt).getTime();
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) { notify('Choose a future deadline.', 'info'); return; }
+    setBusy(true);
+    try {
+      await learningApi('create-learning-assignment', 'POST', { classroomId, courseId, chapterId, title, instructions, taskType, dueAt: deadline });
+      setTitle(''); setInstructions(''); setChapterId('');
+      await load(false); await onRefresh?.();
+      notify('Learning assignment created for the classroom.', 'success');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Assignment could not be created.', 'error'); }
+    finally { setBusy(false); }
+  };
+  const submit = async (event: FormEvent, assignmentId: string) => {
+    event.preventDefault();
+    const answerText = (answerDrafts[assignmentId] || '').trim();
+    const resourceUrl = (linkDrafts[assignmentId] || '').trim();
+    setBusy(true);
+    try {
+      await learningApi('submit-learning-assignment', 'POST', { assignmentId, answerText, resourceUrl });
+      setAnswerDrafts((old) => ({ ...old, [assignmentId]: '' }));
+      setLinkDrafts((old) => ({ ...old, [assignmentId]: '' }));
+      await load(false);
+      notify('Your assignment response was submitted.', 'success');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Assignment submission failed.', 'error'); }
+    finally { setBusy(false); }
+  };
+  const review = async (event: FormEvent, submissionId: string) => {
+    event.preventDefault();
+    const feedback = (feedbackDrafts[submissionId] || '').trim();
+    if (!feedback) { notify('Write feedback before publishing your review.', 'info'); return; }
+    setBusy(true);
+    try {
+      await learningApi('review-learning-submission', 'POST', { submissionId, feedback });
+      setFeedbackDrafts((old) => ({ ...old, [submissionId]: '' }));
+      await load(false);
+      notify('Teacher feedback published to the student.', 'success');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Feedback could not be published.', 'error'); }
+    finally { setBusy(false); }
+  };
+  if (loading) return <div className="lm-loading"><Loader2 size={18}/> Loading assignments…</div>;
+  return <div className="lm-workspace">
+    <LearnHeader kicker={canAssign ? 'CLASSROOM LEARNING ACTIVITIES' : 'YOUR CLASSROOM WORK'} title={canAssign ? 'Assignments & Practice Activities' : 'My Assignments'} description={canAssign ? 'Create chapter exercises, homework and practice activities; review student submissions.' : 'Open classroom activities, submit your work and read teacher feedback.'} action={<button className="lm-button secondary" onClick={() => void load(false)}><RefreshCw size={14}/> Refresh</button>}/>
+    {canAssign && <LearnPanel>
+      <div className="lm-panel-title"><div><span>NEW CLASSROOM ACTIVITY</span><h3>Create an assignment</h3></div><FileText size={18}/></div>
+      <form className="lm-form" onSubmit={create}>
+        <div className="lm-form-grid">
+          <label>Classroom<select value={classroomId} onChange={(e) => { setClassroomId(e.target.value); setCourseId(''); setChapterId(''); }} required><option value="">Choose assigned classroom</option>{classrooms.filter((room) => room.active).map((room) => <option key={room.id} value={room.id}>{room.name} · {room.batchName || room.subject}</option>)}</select></label>
+          <label>Course<select value={courseId} onChange={(e) => { setCourseId(e.target.value); setChapterId(''); }} required><option value="">Choose course</option>{visibleCourses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
+          <label>Chapter (optional)<select value={chapterId} onChange={(e) => setChapterId(e.target.value)}><option value="">General course activity</option>{chapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>
+          <label>Activity type<select value={taskType} onChange={(e) => setTaskType(e.target.value)}><option value="homework">Homework</option><option value="practice">Short practice</option><option value="worksheet">Worksheet</option><option value="written">Written exercise</option></select></label>
+          <label>Assignment title<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Practice 10 linear equations" required maxLength={120}/></label>
+          <label>Due date & time<input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} required/></label>
+        </div>
+        <label className="lm-full-label">Instructions<textarea rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Explain what students must complete and how to submit…" required maxLength={3000}/></label>
+        <button className="lm-button primary" disabled={busy || !classroomId || !courseId || !title.trim() || instructions.trim().length < 5}>{busy ? 'Creating assignment…' : 'Assign to classroom'} <Plus size={14}/></button>
+      </form>
+      {!classrooms.length && <p className="lm-muted">Create or get assigned to a classroom first.</p>}
+    </LearnPanel>}
+    <LearnPanel>
+      <div className="lm-panel-title"><div><span>ASSIGNMENT LIST</span><h3>{items.length} activities</h3></div><FileText size={18}/></div>
+      <div className="lm-assignment-list">
+        {items.map((item) => {
+          const mine = item.mySubmission;
+          const due = new Date(item.dueAt);
+          const isPastDue = item.dueAt < Date.now();
+          return <article className="lm-assignment-card" key={item.id}>
+            <div className="lm-assignment-top"><span className="lm-assignment-tag">{item.taskType}</span><span className={'lm-status ' + ((mine?.status === 'reviewed') ? 'active' : '')}>{mine?.status || (isPastDue ? 'Past due' : 'Not submitted')}</span></div>
+            <h3>{item.title}</h3><p>{item.instructions}</p>
+            <div className="lm-assignment-meta"><span>{new Date(item.dueAt).toLocaleString('en-IN')}</span><span>{item.createdByName}</span><span>{item.submissionCount} submissions</span></div>
+            {user.role === 'student' && <div className="lm-student-submission">
+              {mine ? <div className="lm-submission-receipt"><b>Submitted {new Date(mine.submittedAt).toLocaleString('en-IN')}</b><span>{mine.answerText || 'Link submission'}</span>{mine.resourceUrl && <a href={mine.resourceUrl} target="_blank" rel="noreferrer">Open submitted resource</a>}{mine.status === 'reviewed' && <div><b>Teacher feedback</b><p>{mine.feedback}</p></div>}</div>
+                : <form className="lm-form" onSubmit={(event) => void submit(event, item.id)}>
+                  <label>Your answer<textarea rows={3} value={answerDrafts[item.id] || ''} onChange={(e) => setAnswerDrafts((old) => ({ ...old, [item.id]: e.target.value }))} placeholder="Write your answer or explanation…"/></label>
+                  <label>Supporting resource link (optional)<input type="url" value={linkDrafts[item.id] || ''} onChange={(e) => setLinkDrafts((old) => ({ ...old, [item.id]: e.target.value }))} placeholder="https://…"/></label>
+                  <button className="lm-button primary" disabled={busy || isPastDue || (!(answerDrafts[item.id] || '').trim() && !(linkDrafts[item.id] || '').trim())}>{isPastDue ? 'Deadline passed' : 'Submit assignment'} <CheckCircle2 size={14}/></button>
+                </form>}
+            </div>}
+            {canAssign && <div className="lm-submissions-area"><button className="lm-link-button" onClick={() => setExpandedId(expandedId === item.id ? '' : item.id)}>{expandedId === item.id ? 'Hide submissions' : 'Review submissions'} <ChevronDown size={14}/></button>
+              {expandedId === item.id && <div className="lm-submission-list">{(item.submissions || []).map((submission) => <div className="lm-submission-card" key={submission.id}><div><b>{submission.studentName}</b><span>{new Date(submission.submittedAt).toLocaleString('en-IN')} · {submission.status}</span></div><p>{submission.answerText || 'No written answer.'}</p>{submission.resourceUrl && <a href={submission.resourceUrl} target="_blank" rel="noreferrer">Open resource</a>}{submission.status === 'reviewed' && <p className="lm-feedback-copy">Published feedback: {submission.feedback}</p>}<form className="lm-form" onSubmit={(event) => void review(event, submission.id)}><label>Teacher feedback<textarea rows={2} value={feedbackDrafts[submission.id] ?? (submission.status === 'reviewed' ? submission.feedback : '')} onChange={(e) => setFeedbackDrafts((old) => ({ ...old, [submission.id]: e.target.value }))} placeholder="Explain strengths and what to improve…"/></label><button className="lm-button secondary small" disabled={busy || !(feedbackDrafts[submission.id] || submission.feedback || '').trim()}><CheckCircle2 size={13}/> Publish feedback</button></form></div>)}{!(item.submissions || []).length && <LearnEmpty title="No submissions yet" body="Student responses will appear here."/ >}</div>}
+            </div>}
+          </article>;
+        })}
+        {!items.length && <LearnEmpty title="No assignments available" body={canAssign ? 'Create the first activity for one of your assigned classrooms.' : 'Your teachers will publish homework and practice activities here.'}/>}
+      </div>
+    </LearnPanel>
+  </div>;
+}
