@@ -346,6 +346,25 @@ export default async function handler(req: any, res: any) {
     const account = await currentSchoolAccount(req);
     if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your verified school account.' });
 
+    if (action === 'teacher-ai-drafts' && req.method === 'GET') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      const ids = await getSet(idsKey('teacher-ai-drafts', staff.id));
+      const rows = await Promise.all(ids.map((id) => getJson<any>(key('teacher-ai-draft', id))));
+      return res.status(200).json({ items: rows.filter((item): item is any => Boolean(item)).sort((a, b) => b.updatedAt - a.updatedAt) });
+    }
+
+    if (action === 'teacher-ai-save-draft' && req.method === 'POST') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      const draftId = clean(req.body.draftId, 80);
+      const current = draftId ? await getJson<any>(key('teacher-ai-draft', draftId)) : null;
+      if (!current || current.ownerId !== staff.id) return res.status(404).json({ error: 'Teaching draft not found.' });
+      const title = clean(req.body.title, 140), content = clean(req.body.content, 9000);
+      if (!title || !content) return res.status(400).json({ error: 'Draft title and content are required.' });
+      const updated = { ...current, title, content, updatedAt: stamp(), status: 'draft' };
+      await setJson(key('teacher-ai-draft', draftId), updated);
+      return res.status(200).json({ draft: updated });
+    }
+
     if (action === 'teacher-assistant' && req.method === 'POST') {
       const staff = await staffFor(req, res); if (!staff) return;
       if (!await enforceRateLimit(req, res, { scope: 'dd-teacher-ai', identity: staff.id, keyMode: 'identity', limit: 15, windowSeconds: 3600 })) return;
@@ -369,18 +388,19 @@ export default async function handler(req: any, res: any) {
           JSON.stringify({ teacher: staff.displayName, subject, chapter, topic, grade: clean(req.body.grade, 60), language: ['Hindi', 'English', 'Hindi + English'].includes(req.body.language) ? req.body.language : 'English', suppliedContext: context }),
           4200,
         );
-        return res.status(200).json({
-          draft: {
-            title: clean(output.title || (topic + ' · Teaching draft'), 140),
-            content: clean(output.draft, 9000),
-            keyPoints: Array.isArray(output.keyPoints) ? output.keyPoints.slice(0, 12).map((x: unknown) => clean(x, 400)) : [],
-            examples: Array.isArray(output.examples) ? output.examples.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
-            activities: Array.isArray(output.activities) ? output.activities.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
-            reviewNotes: Array.isArray(output.reviewNotes) ? output.reviewNotes.slice(0, 8).map((x: unknown) => clean(x, 500)) : [],
-            mode, subject, chapter, topic, generatedAt: stamp(), status: 'draft',
-          },
-          requiresTeacherReview: true,
-        });
+        const draft = {
+          id: randomUUID(),
+          title: clean(output.title || (topic + ' · Teaching draft'), 140),
+          content: clean(output.draft, 9000),
+          keyPoints: Array.isArray(output.keyPoints) ? output.keyPoints.slice(0, 12).map((x: unknown) => clean(x, 400)) : [],
+          examples: Array.isArray(output.examples) ? output.examples.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
+          activities: Array.isArray(output.activities) ? output.activities.slice(0, 8).map((x: unknown) => clean(x, 600)) : [],
+          reviewNotes: Array.isArray(output.reviewNotes) ? output.reviewNotes.slice(0, 8).map((x: unknown) => clean(x, 500)) : [],
+          mode, subject, chapter, topic, generatedAt: stamp(), updatedAt: stamp(), status: 'draft' as const,
+        };
+        await setJson(key('teacher-ai-draft', draft.id), { ...draft, ownerId: staff.id });
+        await addToSet(idsKey('teacher-ai-drafts', staff.id), draft.id);
+        return res.status(200).json({ draft, requiresTeacherReview: true });
       } catch (error) {
         return res.status(503).json({ error: error instanceof Error ? error.message.slice(0, 220) : 'Teacher AI assistant is unavailable.' });
       }
