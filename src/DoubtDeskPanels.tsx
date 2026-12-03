@@ -65,6 +65,8 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
   const [selectedDoubtId, setSelectedDoubtId] = useState('');
   const [doubtSubject, setDoubtSubject] = useState('Mathematics');
   const [doubtChapter, setDoubtChapter] = useState('');
+  const [tutorMode, setTutorMode] = useState('simple');
+  const [tutorLanguage, setTutorLanguage] = useState('auto');
   const [doubtQuestion, setDoubtQuestion] = useState('');
   const [doubtFollowUp, setDoubtFollowUp] = useState('');
   const [doubtFilter, setDoubtFilter] = useState('all');
@@ -201,7 +203,7 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
     if (!doubtQuestion.trim()) return;
     setBusy(true);
     try {
-      const data = await doubtApi<any>('create-doubt', 'POST', { subject: doubtSubject, chapter: doubtChapter, question: doubtQuestion });
+      const data = await doubtApi<any>('create-doubt', 'POST', { subject: doubtSubject, chapter: doubtChapter, question: doubtQuestion, mode: tutorMode, responseLanguage: tutorLanguage });
       setDoubts((old) => [data.doubt, ...old.filter((item) => item.id !== data.doubt.id)]);
       setSelectedDoubtId(data.doubt.id);
       setDoubtQuestion('');
@@ -402,7 +404,7 @@ export function DoubtDeskPanel({ user, tab, notify, onNavigate }: Props) {
         </DDCard>
         <div className="dd-doubt-main">
           <DDCard><div className="dd-card-head"><div><span>ASK A QUESTION</span><h3>Get a clear explanation</h3></div><MessageCircleQuestion size={18}/></div>
-            <form className="dd-form" onSubmit={askDoubt}><div className="dd-form-grid"><label>Subject<select value={doubtSubject} onChange={(e) => setDoubtSubject(e.target.value)}><option>Mathematics</option><option>Science</option><option>English</option><option>Social Studies</option><option>Computer Science</option><option>General</option></select></label><label>Chapter / topic<input value={doubtChapter} onChange={(e) => setDoubtChapter(e.target.value)} placeholder="e.g. Linear Equations"/></label></div><label>Your doubt<textarea rows={3} value={doubtQuestion} onChange={(e) => setDoubtQuestion(e.target.value)} placeholder="Type the exact question or concept you are stuck on…" required/></label><button className="dd-button primary" disabled={busy || doubtQuestion.trim().length < 8}><Sparkles size={14}/>{busy ? 'Asking AI tutor…' : 'Ask DoubtDesk AI'}</button></form>
+            <form className="dd-form" onSubmit={askDoubt}><div className="dd-form-grid"><label>Subject<select value={doubtSubject} onChange={(e) => setDoubtSubject(e.target.value)}><option>Mathematics</option><option>Science</option><option>English</option><option>Social Studies</option><option>Computer Science</option><option>General</option></select></label><label>Chapter / topic<input value={doubtChapter} onChange={(e) => setDoubtChapter(e.target.value)} placeholder="e.g. Linear Equations"/></label><label>AI tutor mode<select value={tutorMode} onChange={(e) => setTutorMode(e.target.value)}><option value="simple">Simple explanation</option><option value="detailed">Detailed explanation</option><option value="step_by_step">Step-by-step learning</option><option value="hint">Give me a hint</option><option value="find_mistake">Find my mistake</option><option value="examples">Explain with examples</option><option value="revise">Revise this chapter</option></select></label><label>Answer language<select value={tutorLanguage} onChange={(e) => setTutorLanguage(e.target.value)}><option value="auto">Auto-detect Hindi / English</option><option value="Hindi">Hindi</option><option value="English">English</option></select></label></div><label>Your doubt<textarea rows={3} value={doubtQuestion} onChange={(e) => setDoubtQuestion(e.target.value)} placeholder="Type the exact question, your attempted solution or concept you are stuck on…" required/></label><button className="dd-button primary" disabled={busy || doubtQuestion.trim().length < 8}><Sparkles size={14}/>{busy ? 'Asking AI tutor…' : 'Ask DoubtDesk AI'}</button></form>
           </DDCard>
           <DDCard><div className="dd-card-head"><div><span>CONVERSATION HISTORY</span><h3>{activeDoubt ? activeDoubt.subject + ' · ' + (activeDoubt.chapter || 'General') : 'Select a doubt'}</h3></div>{activeDoubt && <DDStatus value={activeDoubt.status}/>}</div>
             {activeDoubt ? <><div className="dd-chat-transcript">{activeDoubt.messages.map((message) => <div className={'dd-chat-message ' + message.role} key={message.id}><small>{message.role === 'assistant' ? 'DoubtDesk AI' : user.displayName} · {prettyTime(message.createdAt)}</small><p>{message.text}</p></div>)}</div><form className="dd-send-row" onSubmit={sendDoubtFollowUp}><input value={doubtFollowUp} onChange={(e) => setDoubtFollowUp(e.target.value)} placeholder="Ask a follow-up question…"/><button className="dd-button primary" disabled={busy || !doubtFollowUp.trim()}><Send size={14}/> Send</button></form></> : <DDEmpty title="Choose a saved doubt" body="Select a conversation from the left, or submit a new question above."/>}
