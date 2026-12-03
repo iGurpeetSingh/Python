@@ -5,7 +5,7 @@ import {
   GraduationCap, Layers3, Library, ListChecks, LockKeyhole, LogOut, Menu, NotebookPen, Bookmark, Timer, Play, Pause, RotateCcw, Trash2,
   Plus, RefreshCw, Save, Search, ShieldCheck, Sparkles, Users, X, Target,
 } from 'lucide-react';
-import { DoubtDeskPanel, TeacherHelpInbox } from './DoubtDeskPanels';
+import { DoubtDeskPanel, TeacherHelpInbox, TeacherAssistantPanel } from './DoubtDeskPanels';
 import { ClassroomManagementPanel, CourseManagementPanel } from './LearningManagementPanels';
 import { CommunicationPanel } from './CommunicationPanel';
 import { AssignmentManagementPanel } from './LearningManagementPanels';
@@ -186,12 +186,13 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
     { id: 'students', label: 'Student & Batch Management', icon: Users },
     { id: 'classrooms', label: 'Classrooms', icon: Layers3 },
     { id: 'courses', label: 'Courses & Lessons', icon: BookOpen },
+    { id: 'ai-assistant', label: 'AI Teaching Assistant', icon: Sparkles },
     { id: 'assignments', label: 'Assignments', icon: ListChecks },
     { id: 'helpdesk', label: 'Student Doubts & Help', icon: MessageCircleQuestion },
     { id: 'reports', label: 'Learning Progress', icon: ClipboardList },
   ];
   const nav = user.role === 'teacher'
-    ? [...adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'assignments', 'helpdesk', 'reports'].includes(item.id)), { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle }]
+    ? [...adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'ai-assistant', 'assignments', 'helpdesk', 'reports'].includes(item.id)), { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle }]
     : adminNav;
   const run = async (action: string, body: any, success: string): Promise<boolean> => {
     setBusy(true);
@@ -426,6 +427,7 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
           <Panel><div className="gl-panel-title"><div><span>ALL ASSIGNED STUDENT ACCOUNTS</span><h3>{filteredReports.length} report rows</h3></div></div><ReportTable rows={filteredReports} onReview={openReview}/></Panel>
         </>}
          {tab === 'helpdesk' && <TeacherHelpInbox user={user} notify={notify}/>}
+          {tab === 'ai-assistant' && <TeacherAssistantPanel user={user} notify={notify} onNavigate={setTab}/>}
           {tab === 'assignments' && <AssignmentManagementPanel user={user} classrooms={adminData.classrooms} courses={adminData.courses} onRefresh={refresh} notify={notify}/>}
           {tab === 'assignments' && <AssignmentManagementPanel user={user} notify={notify}/>}
       {tab === 'messages' && <CommunicationPanel user={user} notify={notify}/>}
