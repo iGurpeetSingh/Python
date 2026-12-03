@@ -36,6 +36,14 @@ type ChatMessage = {
   id: string; conversationId: string; senderId: string; senderName: string; senderRole: string;
   text: string; readBy: string[]; createdAt: number;
 };
+type InstituteAnnouncement = {
+  id: string; title: string; body: string; scope: 'institute' | 'batch' | 'classroom';
+  batchId: string; classroomId: string; createdBy: string; createdByName: string; createdAt: number; active: boolean;
+};
+type ClassSession = {
+  id: string; title: string; subject: string; description: string; classroomId: string; batchId: string;
+  startsAt: number; endsAt: number; meetingUrl: string; createdBy: string; createdByName: string; createdAt: number; active: boolean;
+};
 type NotificationRecord = { id: string; studentId: string; title: string; body: string; type: string; readAt: number | null; createdAt: number };
 type Achievement = { id: string; title: string; description: string; icon: string; unlockedAt: number };
 type StudentPreferences = { inAppNotifications: boolean; studyReminders: boolean; achievementAlerts: boolean };
@@ -43,6 +51,7 @@ type StudentPreferences = { inAppNotifications: boolean; studyReminders: boolean
 const prefix = 'school:dd:';
 const stamp = () => Date.now();
 const clean = (value: unknown, max = 240) => String(value ?? '').trim().slice(0, max);
+function safeWebUrl(value: string) { try { return new URL(value).protocol === 'https:'; } catch { return false; } }
 const key = (kind: string, id: string) => prefix + kind + ':' + id;
 const idsKey = (kind: string, studentId: string) => prefix + kind + ':student:' + studentId;
 
@@ -776,6 +785,98 @@ export default async function handler(req: any, res: any) {
       };
       await setJson(key('preferences', student.id), preferences);
       return res.status(200).json({ preferences });
+    }
+
+    if (action === 'institute-feed' && req.method === 'GET') {
+      const account = await currentSchoolAccount(req);
+      if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your school account.' });
+      const [announcementIds, sessionIds, classroomIds] = await Promise.all([
+        getSet(prefix + 'announcements:index'), getSet(prefix + 'sessions:index'),
+        getSet('school:classrooms:index'),
+      ]);
+      const [announcementsRaw, sessionsRaw, classroomsRaw] = await Promise.all([
+        Promise.all(announcementIds.map((id) => getJson<InstituteAnnouncement>(key('announcement', id)))),
+        Promise.all(sessionIds.map((id) => getJson<ClassSession>(key('session', id)))),
+        Promise.all(classroomIds.map((id) => getJson<any>('school:classrooms:' + id))),
+      ]);
+      const classrooms = classroomsRaw.filter((room): room is any => Boolean(room));
+      const allowedClassroomIds = new Set(classrooms.filter((room) => {
+        if (account.role === 'admin') return true;
+        if (account.role === 'teacher') return room.active !== false && room.teacherIds?.includes(account.id);
+        return room.active !== false && room.batchId === account.batchId;
+      }).map((room) => room.id));
+      const announcements = announcementsRaw.filter((item): item is InstituteAnnouncement => Boolean(item) && item.active).filter((item) =>
+        account.role === 'admin' ||
+        (item.scope === 'institute') ||
+        (item.scope === 'batch' && Boolean(account.batchId) && item.batchId === account.batchId) ||
+        (item.scope === 'classroom' && allowedClassroomIds.has(item.classroomId))
+      ).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
+      const sessions = sessionsRaw.filter((item): item is ClassSession => Boolean(item) && item.active).filter((item) =>
+        account.role === 'admin' || allowedClassroomIds.has(item.classroomId)
+      ).sort((a, b) => a.startsAt - b.startsAt).slice(0, 100);
+      const roomMap = new Map(classrooms.map((room) => [room.id, room]));
+      return res.status(200).json({
+        announcements,
+        sessions: sessions.map((session) => ({ ...session, classroomName: roomMap.get(session.classroomId)?.name || 'Classroom' })),
+        classrooms: classrooms.filter((room) => allowedClassroomIds.has(room.id)).map((room) => ({ id: room.id, name: room.name, subject: room.subject, batchId: room.batchId })),
+      });
+    }
+
+    if (action === 'create-announcement' && req.method === 'POST') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      const scope = ['institute', 'batch', 'classroom'].includes(req.body.scope) ? req.body.scope : 'classroom';
+      const classroomId = clean(req.body.classroomId, 80), batchId = clean(req.body.batchId, 80);
+      const title = clean(req.body.title, 140), body = clean(req.body.body, 3000);
+      if (!title || body.length < 5) return res.status(400).json({ error: 'Announcement title and message are required.' });
+      if (scope === 'institute' && staff.role !== 'admin') return res.status(403).json({ error: 'Only the institute admin can post institute-wide announcements.' });
+      let resolvedBatchId = batchId;
+      if (scope === 'classroom') {
+        const classroom = classroomId ? await getClassroomForChat(classroomId) : null;
+        if (!classroom || !await canAccessChatroom(account, classroom)) return res.status(404).json({ error: 'Classroom not found or access denied.' });
+        resolvedBatchId = classroom.batchId;
+      } else if (scope === 'batch') {
+        if (staff.role === 'teacher' && !await teacherHasBatchAccess(account, batchId)) return res.status(403).json({ error: 'You can only announce to batches in your assigned classrooms.' });
+        if (!batchId) return res.status(400).json({ error: 'Choose a target batch.' });
+      }
+      const announcement: InstituteAnnouncement = {
+        id: randomUUID(), title, body, scope, batchId: resolvedBatchId, classroomId,
+        createdBy: staff.id, createdByName: staff.displayName, createdAt: stamp(), active: true,
+      };
+      await setJson(key('announcement', announcement.id), announcement);
+      await addToSet(prefix + 'announcements:index', announcement.id);
+      let recipients: string[] = [];
+      if (scope === 'institute') recipients = await getSet('school:students:index');
+      else {
+        const batch = await getJson<any>('school:batches:' + resolvedBatchId);
+        recipients = batch?.studentIds || [];
+      }
+      for (const id of recipients) await pushNotification(id, 'New institute announcement', title, 'announcement');
+      return res.status(201).json({ announcement });
+    }
+
+    if (action === 'create-class-session' && req.method === 'POST') {
+      const staff = await staffFor(req, res); if (!staff) return;
+      const classroomId = clean(req.body.classroomId, 80);
+      const classroom = classroomId ? await getClassroomForChat(classroomId) : null;
+      if (!classroom || !await canAccessChatroom(account, classroom)) return res.status(404).json({ error: 'Classroom not found or access denied.' });
+      if (account.role === 'teacher' && !classroom.teacherIds.includes(account.id)) return res.status(403).json({ error: 'You can schedule only your assigned classroom.' });
+      const title = clean(req.body.title, 120), description = clean(req.body.description, 800);
+      const startsAt = Number(req.body.startsAt), endsAt = Number(req.body.endsAt);
+      const meetingUrl = req.body.meetingUrl ? clean(req.body.meetingUrl, 2048) : '';
+      if (!title || !Number.isFinite(startsAt) || !Number.isFinite(endsAt) || startsAt < stamp() - 60000 || endsAt <= startsAt || endsAt - startsAt > 8 * 60 * 60 * 1000) {
+        return res.status(400).json({ error: 'Enter a session title and valid start/end times.' });
+      }
+      if (meetingUrl && !safeWebUrl(meetingUrl)) return res.status(400).json({ error: 'Meeting link must use HTTPS.' });
+      const session: ClassSession = {
+        id: randomUUID(), title, subject: classroom.subject, description, classroomId,
+        batchId: classroom.batchId, startsAt, endsAt, meetingUrl, createdBy: staff.id,
+        createdByName: staff.displayName, createdAt: stamp(), active: true,
+      };
+      await setJson(key('session', session.id), session);
+      await addToSet(prefix + 'sessions:index', session.id);
+      const batch = await getJson<any>('school:batches:' + classroom.batchId);
+      for (const id of batch?.studentIds || []) await pushNotification(id, 'Upcoming class scheduled', title + ' · ' + new Date(startsAt).toLocaleString('en-IN'), 'class');
+      return res.status(201).json({ session });
     }
 
     if (action === 'chat-contacts' && req.method === 'GET') {
