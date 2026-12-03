@@ -268,6 +268,7 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'bootstrap-status' && req.method === 'GET') {
       const setupKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
+      const legacyOwnerConfigured = Boolean(String(process.env.NIXORA_OWNER_USER_ID || '').trim());
       const [existingAdmin, schoolAccounts] = await Promise.all([
         redis(['GET', 'school:system:admin']),
         records<SchoolAccount>('students'),
@@ -277,12 +278,15 @@ export default async function handler(req: any, res: any) {
         await redis(['SET', 'school:system:admin', existingAdminAccount.id, 'NX']);
       }
       return res.status(200).json({
-        setupReady: Boolean(setupKey && typeof existingAdmin !== 'string' && !existingAdminAccount),
+        setupReady: Boolean(setupKey && !legacyOwnerConfigured && typeof existingAdmin !== 'string' && !existingAdminAccount),
       });
     }
 
     if (action === 'bootstrap-admin' && req.method === 'POST') {
       if (!await enforceRateLimit(req, res, { scope: 'school-admin-bootstrap', limit: 5, windowSeconds: 3600 })) return;
+      if (String(process.env.NIXORA_OWNER_USER_ID || '').trim()) {
+        return res.status(409).json({ error: 'The existing institute owner account is already configured. Use the existing Admin Login.' });
+      }
       const expectedKey = process.env.GURILEARN_ADMIN_SETUP_KEY || '';
       const suppliedKey = req.body.setupKey;
       if (!safeSecretMatch(suppliedKey, expectedKey)) return res.status(401).json({ error: 'Initial setup key is invalid.' });
