@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Layers3, Link2, Loader2, Pencil, Plus, Save, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Layers3, Link2, Loader2, Pencil, Plus, Save, ShieldCheck, Trash2, Users, Video, X, RefreshCw } from 'lucide-react';
 
 type Role = 'admin' | 'teacher' | 'student';
 type LearningUser = { id: string; username: string; displayName: string; role: Role; batchId?: string };
