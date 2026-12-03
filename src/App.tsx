@@ -852,14 +852,24 @@ export default function App() {
       notify(role === 'teacher' ? 'Teacher account verified.' : 'Student account verified. Welcome to Guri Learn.', 'success');
       return;
     }
-    await schoolApi('student-login', 'POST', { username, password });
+    let schoolLoginSucceeded = false;
+    try {
+      await schoolApi('student-login', 'POST', { username, password });
+      schoolLoginSucceeded = true;
+    } catch {
+      // The original institute owner may be a legacy Nixora account.
+      // Preserve that exact account and authenticate it through its existing route.
+      await legacyLogin(username, password);
+    }
     const session = await schoolApi<{ authenticated: boolean; user?: User; role?: Role }>('me');
     if (!session.authenticated || session.role !== 'admin' || !session.user) {
       await schoolApi('logout', 'POST', {});
-      throw new Error('This account is not the verified Guri Learn admin account.');
+      throw new Error(schoolLoginSucceeded
+        ? 'This account is not the verified institute Admin account.'
+        : 'The existing Admin account could not be verified. Check its original username and password.');
     }
     setUser({ ...session.user, role: 'admin' });
-    notify('Admin access verified.', 'success');
+    notify('Existing Admin account verified.', 'success');
   };
   const logout = async () => {
     try { await schoolApi('logout', 'POST', {}); }
