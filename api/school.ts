@@ -20,8 +20,8 @@ export const config = { maxDuration: 25 };
 type Staff = { id: string; username: string; displayName: string; role: 'admin' | 'teacher' };
 type Batch = { id: string; name: string; className: string; description: string; studentIds: string[]; createdAt: number };
 type Resource = { id: string; title: string; type: 'PDF' | 'Video' | 'Notes' | 'Worksheet' | 'Link'; url: string; description: string };
-type Chapter = { id: string; title: string; description: string; resources: Resource[] };
-type Course = { id: string; name: string; subject: string; className: string; batchIds: string[]; chapters: Chapter[]; createdAt: number; updatedAt: number };
+type Chapter = { id: string; title: string; description: string; introduction?: string; learningObjectives?: string[]; importantConcepts?: string[]; resources: Resource[] };
+type Course = { id: string; name: string; subject: string; className: string; batchIds: string[]; classroomIds?: string[]; teacherIds?: string[]; description?: string; academicYear?: string; status?: string; createdBy?: string; chapters: Chapter[]; createdAt: number; updatedAt: number };
 type Classroom = { id: string; name: string; subject: string; batchId: string; teacherIds: string[]; courseIds: string[]; description: string; createdAt: number; updatedAt: number; createdBy: string; active: boolean };
 type Question = { id: string; prompt: string; type: 'objective' | 'written'; options?: string[]; correctIndex?: number; answerGuide?: string; rubric?: string; marks: number; difficulty?: string };
 type Paper = { id: string; title: string; subject: string; className: string; paperType: 'objective' | 'written' | 'mixed'; durationMinutes: number; totalMarks: number; instructions: string; questions: Question[]; status: 'draft' | 'scheduled'; createdAt: number; updatedAt: number };
@@ -389,11 +389,21 @@ export default async function handler(req: any, res: any) {
         (course.batchIds || []).includes(account.batchId) ||
         (course.classroomIds || []).some((id: string) => visibleClassroomIds.has(id))
       );
-      return res.status(200).json({ courses: visible.map((course) => ({
+      const teacherIds = [...new Set(visible.flatMap((course: any) => course.teacherIds || []))];
+      const userAccounts = await records<SchoolAccount>('students');
+      const teacherMap = new Map(userAccounts.filter((item) => item.role === 'teacher').map((item) => [item.id, studentListItem(item)]));
+      return res.status(200).json({ courses: visible.map((course: any) => ({
         id: course.id, name: course.name, subject: course.subject, className: course.className,
-        chapters: course.chapters.map((chapter) => ({
+        description: course.description || '', academicYear: course.academicYear || '',
+        batchIds: course.batchIds || [], classroomIds: course.classroomIds || [], teacherIds: course.teacherIds || [],
+        status: course.status || 'published',
+        teachers: (course.teacherIds || []).map((id: string) => teacherMap.get(id)).filter(Boolean),
+        chapters: course.chapters.map((chapter: any) => ({
           id: chapter.id, title: chapter.title, description: chapter.description,
-          resources: chapter.resources.map((r) => ({ id: r.id, title: r.title, type: r.type, url: r.url, description: r.description })),
+          introduction: chapter.introduction || '',
+          learningObjectives: chapter.learningObjectives || [],
+          importantConcepts: chapter.importantConcepts || [],
+          resources: chapter.resources.map((r: Resource) => ({ id: r.id, title: r.title, type: r.type, url: r.url, description: r.description })),
         })),
       })) });
     }
@@ -443,12 +453,12 @@ export default async function handler(req: any, res: any) {
       const teachers = allAccounts.filter((item) => item.role === 'teacher' && !item.disabled);
       const requestedTeachers = Array.isArray(req.body.teacherIds) ? req.body.teacherIds.map((x: unknown) => clean(x, 80)).slice(0, 20) : (previous?.teacherIds || []);
       const teacherIds = account.role === 'admin' ? [...new Set(requestedTeachers)] : previous!.teacherIds;
-      if (teacherIds.some((teacherId) => !teachers.some((teacher) => teacher.id === teacherId))) return res.status(400).json({ error: 'One or more assigned teachers are invalid.' });
-      if (account.role === 'admin' && !teacherIds.length) return res.status(400).json({ error: 'Assign at least one teacher to this classroom.' });
       const requestedCourses = Array.isArray(req.body.courseIds) ? req.body.courseIds.map((x: unknown) => clean(x, 80)).slice(0, 50) : (previous?.courseIds || []);
       const allCourses = await records<Course>('courses');
-      const courseIds = [...new Set(requestedCourses)];
-      if (courseIds.some((courseId) => !allCourses.some((course) => course.id === courseId))) return res.status(400).json({ error: 'One or more selected courses were not found.' });
+      const courseIds = account.role === 'admin' ? [...new Set(requestedCourses)] : previous!.courseIds;
+      if (courseIds.some((courseId) => !allCourses.some((course: any) => course.id === courseId))) return res.status(400).json({ error: 'One or more selected courses were not found.' });
+      if (teacherIds.some((teacherId) => !teachers.some((teacher) => teacher.id === teacherId))) return res.status(400).json({ error: 'One or more assigned teachers are invalid.' });
+      if (account.role === 'admin' && !teacherIds.length) return res.status(400).json({ error: 'Assign at least one teacher to this classroom.' });
       const room: Classroom = {
         id, name, subject, batchId, teacherIds, courseIds, description,
         createdAt: previous?.createdAt || now(), updatedAt: now(),
@@ -588,17 +598,21 @@ export default async function handler(req: any, res: any) {
       const id = clean(req.body.id, 80) || randomUUID();
       const previous: any = await getJson<Course & { classroomIds?: string[]; teacherIds?: string[]; description?: string; academicYear?: string }>(recordKey('courses', id));
       const classroomRows = await records<Classroom>('classrooms');
+      const effectiveClassroomIds = account.role === 'teacher'
+        ? [...new Set([...(previous?.classroomIds || []), ...classroomIds])]
+        : classroomIds;
       if (account.role === 'teacher') {
         const canManageExisting = Boolean(previous && (previous.teacherIds || []).includes(account.id));
-        const assignedRooms = classroomRows.filter((room) => classroomIds.includes(room.id) && room.teacherIds.includes(account.id));
+        const assignedRooms = classroomRows.filter((room) => effectiveClassroomIds.includes(room.id) && room.teacherIds.includes(account.id) && room.active !== false);
         if (!canManageExisting && !assignedRooms.length) return res.status(403).json({ error: 'Create or edit courses only inside a classroom assigned to you.' });
-        if (classroomIds.some((roomId) => !classroomRows.some((room) => room.id === roomId && room.teacherIds.includes(account.id)))) {
+        if (effectiveClassroomIds.some((roomId) => !classroomRows.some((room) => room.id === roomId && room.teacherIds.includes(account.id) && room.active !== false))) {
           return res.status(403).json({ error: 'One or more selected classrooms are not assigned to you.' });
         }
       }
       const allBatches = await records<Batch>('batches');
+      if (account.role === 'teacher' && batchIds.length) return res.status(403).json({ error: 'Teachers cannot publish courses to arbitrary batches; select an assigned classroom.' });
       if (batchIds.some((batchId) => !allBatches.some((batch) => batch.id === batchId))) return res.status(400).json({ error: 'One or more selected batches are invalid.' });
-      if (classroomIds.some((roomId) => !classroomRows.some((room) => room.id === roomId))) return res.status(404).json({ error: 'One or more selected classrooms were not found.' });
+      if (effectiveClassroomIds.some((roomId) => !classroomRows.some((room) => room.id === roomId))) return res.status(404).json({ error: 'One or more selected classrooms were not found.' });
       const chaptersInput = Array.isArray(req.body.chapters) ? req.body.chapters.slice(0, 100) : [];
       const chapters: Chapter[] = chaptersInput.map((raw: any) => ({
         id: clean(raw?.id, 80) || randomUUID(),
@@ -618,10 +632,15 @@ export default async function handler(req: any, res: any) {
       const existingTeacherIds = previous ? ((previous as any).teacherIds || []) : [];
       const teacherIds = account.role === 'teacher' ? [...new Set([...existingTeacherIds, account.id])] :
         Array.isArray(req.body.teacherIds) ? [...new Set(req.body.teacherIds.map((x: unknown) => clean(x, 80)).filter(Boolean).slice(0, 20))] : existingTeacherIds;
+      const allowedClassroomIds = account.role === 'teacher' ? effectiveClassroomIds : classroomIds;
+      const selectedClassrooms = classroomRows.filter((room) => allowedClassroomIds.includes(room.id));
+      const effectiveBatchIds = account.role === 'teacher'
+        ? [...new Set(selectedClassrooms.map((room) => room.batchId))]
+        : [...new Set([...batchIds, ...selectedClassrooms.map((room) => room.batchId)])];
       const course: any = {
         id, name, subject, className, description, academicYear,
-        batchIds: [...new Set([...batchIds, ...classroomRows.filter((room) => classroomIds.includes(room.id)).map((room) => room.batchId)])],
-        classroomIds, teacherIds, chapters,
+        batchIds: effectiveBatchIds,
+        classroomIds: allowedClassroomIds, teacherIds, chapters,
         status: req.body.status === 'draft' ? 'draft' : 'published',
         createdAt: previous?.createdAt || now(), updatedAt: now(), createdBy: previous?.createdBy || staff.id,
       };
