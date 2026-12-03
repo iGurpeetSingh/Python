@@ -1106,3 +1106,9 @@ button:disabled{cursor:not-allowed;opacity:.56}
 .lm-submission-card>div:first-child>span{color:#aa95a1;font-size:7px}
 .lm-submission-card>p{margin:0;color:#826d7a;font-size:8px;line-height:1.6;white-space:pre-wrap}
 .lm-feedback-copy{padding:8px;border-radius:7px;background:#eff8f2;color:#618a70!important}
+
+.dd-teacher-draft{display:flex;flex-direction:column;gap:10px}
+.dd-teacher-draft-extras>div{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #f0e4eb;border-radius:9px;background:#fffafd}
+.dd-teacher-draft-extras b{color:#745b6a;font-size:8px}
+.dd-teacher-draft-extras p{margin:0;color:#927e8b;font-size:8px;line-height:1.55}
+.dd-teacher-draft-actions{display:flex;flex-wrap:wrap;gap:8px}
