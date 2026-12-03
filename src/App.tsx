@@ -101,25 +101,6 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [setupReady, setSetupReady] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [setupKey, setSetupKey] = useState('');
-  const [setupName, setSetupName] = useState('');
-  const [setupUsername, setSetupUsername] = useState('');
-  const [setupPassword, setSetupPassword] = useState('');
-  useEffect(() => {
-    schoolApi<{ setupReady: boolean }>('bootstrap-status').then((result) => setSetupReady(Boolean(result.setupReady))).catch(() => setSetupReady(false));
-  }, []);
-  const setupAdmin = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setError('');
-    try {
-      await schoolApi('bootstrap-admin', 'POST', {
-        setupKey, displayName: setupName, username: setupUsername, password: setupPassword,
-      });
-      await onLogin('admin', setupUsername, setupPassword);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Initial admin setup failed.'); }
-    finally { setBusy(false); }
-  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await onLogin(mode, username, password); }
@@ -141,18 +122,7 @@ function LoginScreen({ onLogin }: { onLogin: (role: 'student' | 'teacher' | 'adm
         {error && <Notice kind="error">{error}</Notice>}
         <button className="gl-button primary full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'} <ArrowRight size={16}/></button>
       </form>
-      {setupReady && <div className="gl-admin-setup">
-        <button type="button" className="gl-text-button" onClick={() => { setSetupOpen(!setupOpen); setMode('admin'); setError(''); }}>{setupOpen ? 'Close initial setup' : 'First time here? Set up the institute admin'}</button>
-        {setupOpen && <form className="gl-form gl-setup-form" onSubmit={setupAdmin}>
-          <Notice kind="info">One-time setup is available only until the first admin account is created. Keep the setup key private.</Notice>
-          <label>One-time setup key<input type="password" autoComplete="off" value={setupKey} onChange={(e) => setSetupKey(e.target.value)} required/></label>
-          <label>Admin full name<input value={setupName} onChange={(e) => setSetupName(e.target.value)} required/></label>
-          <label>Admin username<input value={setupUsername} onChange={(e) => setSetupUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} pattern="[a-z0-9_]{3,20}" required/></label>
-          <label>Admin password<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={setupPassword} onChange={(e) => setSetupPassword(e.target.value)} required/><small>Use at least 12 characters. You choose this password.</small></label>
-          <button className="gl-button primary" disabled={busy}>{busy ? 'Creating admin…' : 'Create initial admin account'} <ArrowRight size={15}/></button>
-        </form>}
-      </div>}
-      <div className="gl-auth-foot"><ShieldCheck size={14}/> Student and teacher accounts are created by the institute admin.</div>
+      <div className="gl-auth-foot"><ShieldCheck size={14}/> Student accounts are created by the institute admin. Existing admin and teacher accounts use their own sign-in.</div>
     </div>
     <div className="gl-auth-side"><div className="gl-auth-orbit one"/><div className="gl-auth-orbit two"/><div className="gl-auth-feature"><span><BookOpen size={34}/></span><b>Learn with clarity.</b><p>Study at your pace, practise with purpose and track your progress.</p></div><span className="gl-auth-float f1"><FileCheck2 size={18}/> Smart assessments</span><span className="gl-auth-float f2"><Sparkles size={18}/> AI-assisted learning</span></div>
     {busy && <div className="gl-loader-overlay"><PyramidLoader label={setupOpen ? 'Creating institute admin…' : 'Signing in securely…'}/></div>}
@@ -165,7 +135,6 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
   const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string } | null>(null);
   const [batchForm, setBatchForm] = useState({ name: '', className: '', description: '' });
   const [studentForm, setStudentForm] = useState({ displayName: '', username: '', rollNumber: '', batchId: '' });
-  const [teacherForm, setTeacherForm] = useState({ displayName: '', username: '' });
   const [courseForm, setCourseForm] = useState({ name: '', subject: '', className: '', batchId: '', chapters: '', resources: '' });
   const [paperForm, setPaperForm] = useState({ className: 'Class 10', subject: 'Mathematics', topic: '', questionCount: '10', totalMarks: '20', durationMinutes: '30', difficulty: 'mixed', language: 'English', paperType: 'objective' });
   const [draftPaper, setDraftPaper] = useState<Paper | null>(null);
@@ -190,9 +159,10 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
     { id: 'assignments', label: 'Assignments', icon: ListChecks },
     { id: 'helpdesk', label: 'Student Doubts & Help', icon: MessageCircleQuestion },
     { id: 'reports', label: 'Learning Progress', icon: ClipboardList },
+    { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle },
   ];
   const nav = user.role === 'teacher'
-    ? [...adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'ai-assistant', 'assignments', 'helpdesk', 'reports'].includes(item.id)), { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle }]
+    ? adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'ai-assistant', 'assignments', 'helpdesk', 'reports', 'messages'].includes(item.id))
     : adminNav;
   const run = async (action: string, body: any, success: string): Promise<boolean> => {
     setBusy(true);
@@ -218,16 +188,6 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
       setStudentForm({ displayName: '', username: '', rollNumber: '', batchId: studentForm.batchId });
       await refresh(); notify('Verified student account created. Save the temporary password now.', 'success');
     } catch (error) { notify(error instanceof Error ? error.message : 'Student account could not be created.', 'error'); }
-    finally { setBusy(false); }
-  };
-  const createTeacher = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setOneTimePassword(null);
-    try {
-      const result = await schoolApi<{ teacher: User; temporaryPassword: string }>('create-teacher', 'POST', teacherForm);
-      setOneTimePassword({ username: result.teacher.username, password: result.temporaryPassword });
-      setTeacherForm({ displayName: '', username: '' });
-      await refresh(); notify('Teacher account created. Save the temporary password now.', 'success');
-    } catch (error) { notify(error instanceof Error ? error.message : 'Teacher account could not be created.', 'error'); }
     finally { setBusy(false); }
   };
   const createCourse = async (event: FormEvent) => {
@@ -391,11 +351,11 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
             <Panel><div className="gl-panel-title"><div><span>BATCH MANAGEMENT</span><h3>Create New Batch</h3></div><Layers3 size={18}/></div><form className="gl-form gl-grid-form" onSubmit={createBatch}><label>Batch name<input value={batchForm.name} onChange={(e) => setBatchForm({ ...batchForm, name: e.target.value })} placeholder="e.g. Class 10 - Morning" required/></label><label>Class / grade<input value={batchForm.className} onChange={(e) => setBatchForm({ ...batchForm, className: e.target.value })} placeholder="e.g. Class 10"/></label><label className="span-two">Description<input value={batchForm.description} onChange={(e) => setBatchForm({ ...batchForm, description: e.target.value })} placeholder="Optional batch details"/></label><button className="gl-button primary" disabled={busy}><Plus size={15}/> Create New Batch</button></form>
               <div className="gl-batch-list">{adminData.batches.map((batch) => <div key={batch.id}><span><b>{batch.name}</b><small>{batch.className || 'Class not set'}</small></span><em>{batch.studentIds?.length || adminData.students.filter((s) => s.batchId === batch.id).length} students</em></div>)}{!adminData.batches.length && <Empty title="No batches yet" body="Create a batch before enrolling students."/>}</div>
             </Panel>
-            <Panel><div className="gl-panel-title"><div><span>STUDENT ACCOUNT</span><h3>Create Student Account</h3></div><LockKeyhole size={18}/></div><form className="gl-form gl-grid-form" onSubmit={createStudent}><label>Student full name<input value={studentForm.displayName} onChange={(e) => setStudentForm({ ...studentForm, displayName: e.target.value })} placeholder="Student name" required/></label><label>Username<input value={studentForm.username} onChange={(e) => setStudentForm({ ...studentForm, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} placeholder="student_01" pattern="[a-z0-9_]{3,20}" required/></label><label>Roll number<input value={studentForm.rollNumber} onChange={(e) => setStudentForm({ ...studentForm, rollNumber: e.target.value })} placeholder="Optional roll number"/></label><label>Select Student Batch<select value={studentForm.batchId} onChange={(e) => setStudentForm({ ...studentForm, batchId: e.target.value })}><option value="">Not assigned</option>{adminData.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="gl-button primary" disabled={busy}><Plus size={15}/> Create student account</button></form>
+            <Panel><div className="gl-panel-title"><div><span>STUDENT ACCOUNT</span><h3>Create Student Account</h3></div><LockKeyhole size={18}/></div><form className="gl-form gl-grid-form" onSubmit={createStudent}><label>Student full name<input value={studentForm.displayName} onChange={(e) => setStudentForm({ ...studentForm, displayName: e.target.value })} placeholder="Student name" required/></label><label>Username<input value={studentForm.username} onChange={(e) => setStudentForm({ ...studentForm, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} placeholder="student_01" pattern="[a-z0-9_]{3,20}" required/></label><label>Roll number<input value={studentForm.rollNumber} onChange={(e) => setStudentForm({ ...studentForm, rollNumber: e.target.value })} placeholder="Optional roll number"/></label><label>Assign Student Batch<select value={studentForm.batchId} onChange={(e) => setStudentForm({ ...studentForm, batchId: e.target.value })} required><option value="" disabled>Choose a batch</option>{adminData.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="gl-button primary" disabled={busy}><Plus size={15}/> Create student account</button></form>
               {oneTimePassword && <div className="gl-credentials"><div><CheckCircle2 size={17}/><b>Account created — save these credentials</b></div><p>Username: <strong>{oneTimePassword.username}</strong></p><p>Temporary password: <code>{oneTimePassword.password}</code></p><small>The student must set a new password after first login. This password is shown only once.</small><button className="gl-button outline" onClick={() => void copyPassword()}><Copy size={14}/> Copy credentials</button></div>}
             </Panel>
-            <Panel><div className="gl-panel-title"><div><span>TEACHER MANAGEMENT</span><h3>Create Teacher Account</h3></div><ShieldCheck size={18}/></div><form className="gl-form" onSubmit={createTeacher}><label>Teacher full name<input value={teacherForm.displayName} onChange={(e) => setTeacherForm({ ...teacherForm, displayName: e.target.value })} placeholder="Teacher name" required/></label><label>Username<input value={teacherForm.username} onChange={(e) => setTeacherForm({ ...teacherForm, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} placeholder="teacher_01" pattern="[a-z0-9_]{3,20}" required/></label><button className="gl-button primary" disabled={busy}><Plus size={15}/> Create teacher account</button></form><div className="gl-batch-list">{adminData.teachers.map((teacher) => <div key={teacher.id}><span><b>{teacher.displayName}</b><small>@{teacher.username}</small></span><em>Teacher</em></div>)}{!adminData.teachers.length && <small className="gl-muted-copy">No teacher accounts created yet.</small>}</div></Panel>
-          </div>
+            <Panel><div className="gl-panel-title"><div><span>TEACHER DIRECTORY</span><h3>Existing Teacher Profiles</h3></div><ShieldCheck size={18}/></div><p className="gl-muted-copy">Teacher accounts are managed separately. Existing teachers remain available for classroom assignment and use their own Teacher login.</p><div className="gl-batch-list">{adminData.teachers.map((teacher) => <div key={teacher.id}><span><b>{teacher.displayName}</b><small>@{teacher.username}</small></span><em>Teacher profile</em></div>)}{!adminData.teachers.length && <small className="gl-muted-copy">No teacher profiles are linked yet.</small>}</div></Panel>
+                    </div>
           <Panel><div className="gl-panel-title"><div><span>STUDENT DIRECTORY</span><h3>All student accounts ({adminData.students.length})</h3></div><label className="gl-search"><Search size={14}/><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, username or roll no."/></label></div><div className="gl-table-wrap"><table className="gl-table"><thead><tr><th>STUDENT</th><th>USERNAME</th><th>ROLL NO.</th><th>BATCH</th><th>ACCOUNT</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><b>{student.displayName}</b></td><td>@{student.username}</td><td>{student.rollNumber || '—'}</td><td>{adminData.batches.find((b) => b.id === student.batchId)?.name || 'Unassigned'}</td><td><span className="gl-status success">Verified</span></td></tr>)}</tbody></table>{!filteredStudents.length && <Empty title="No student accounts" body="Create student accounts to populate this list."/>}</div></Panel>
         </>}
         {tab === 'classrooms' && <ClassroomManagementPanel user={user} batches={adminData.batches} teachers={adminData.teachers} courses={adminData.courses} onRefresh={refresh} notify={notify}/>}
