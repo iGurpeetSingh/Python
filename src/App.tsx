@@ -8,6 +8,7 @@ import {
 import { DoubtDeskPanel, TeacherHelpInbox } from './DoubtDeskPanels';
 import { ClassroomManagementPanel, CourseManagementPanel } from './LearningManagementPanels';
 import { CommunicationPanel } from './CommunicationPanel';
+import { AssignmentManagementPanel } from './LearningManagementPanels';
 
 type Role = 'admin' | 'teacher' | 'student';
 type User = { id: string; username: string; displayName: string; role: Role; batchId?: string; rollNumber?: string; mustChangePassword?: boolean };
@@ -185,11 +186,12 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
     { id: 'students', label: 'Student & Batch Management', icon: Users },
     { id: 'classrooms', label: 'Classrooms', icon: Layers3 },
     { id: 'courses', label: 'Courses & Lessons', icon: BookOpen },
+    { id: 'assignments', label: 'Assignments', icon: ListChecks },
     { id: 'helpdesk', label: 'Student Doubts & Help', icon: MessageCircleQuestion },
     { id: 'reports', label: 'Learning Progress', icon: ClipboardList },
   ];
   const nav = user.role === 'teacher'
-    ? [...adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'helpdesk', 'reports'].includes(item.id)), { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle }]
+    ? [...adminNav.filter((item) => ['overview', 'classrooms', 'courses', 'assignments', 'helpdesk', 'reports'].includes(item.id)), { id: 'messages', label: 'Messages & Classroom Chat', icon: MessageCircle }]
     : adminNav;
   const run = async (action: string, body: any, success: string): Promise<boolean> => {
     setBusy(true);
@@ -424,7 +426,9 @@ function AdminView({ user, data, refresh, logout, loading, loadError, notify }: 
           <Panel><div className="gl-panel-title"><div><span>ALL ASSIGNED STUDENT ACCOUNTS</span><h3>{filteredReports.length} report rows</h3></div></div><ReportTable rows={filteredReports} onReview={openReview}/></Panel>
         </>}
          {tab === 'helpdesk' && <TeacherHelpInbox user={user} notify={notify}/>}
-          {tab === 'messages' && <CommunicationPanel user={user} notify={notify}/>}
+          {tab === 'assignments' && <AssignmentManagementPanel user={user} classrooms={adminData.classrooms} courses={adminData.courses} onRefresh={refresh} notify={notify}/>}
+          {tab === 'assignments' && <AssignmentManagementPanel user={user} notify={notify}/>}
+      {tab === 'messages' && <CommunicationPanel user={user} notify={notify}/>}
         <footer className="gl-footer"><span>© 2026 Guri Learn</span><span><ShieldCheck size={13}/> Role-protected institute workspace</span></footer>
       </div>
     </main>
@@ -785,6 +789,7 @@ function StudentView({ user, logout, notify }: { user: User; logout: () => Promi
     { id: 'overview', label: 'Learning Dashboard', icon: Activity },
     { id: 'classrooms', label: 'My Classrooms', icon: Layers3 },
     { id: 'courses', label: 'My Learning', icon: BookOpen },
+    { id: 'assignments', label: 'Assignments', icon: ListChecks },
     { id: 'doubts', label: 'Ask AI / My Doubts', icon: MessageCircleQuestion },
     { id: 'practice', label: 'Quick Practice', icon: Zap },
     { id: 'papers', label: 'Assessments', icon: FileQuestion },
