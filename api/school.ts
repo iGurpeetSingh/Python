@@ -24,6 +24,16 @@ type Chapter = { id: string; title: string; description: string; introduction?: 
 type Course = { id: string; name: string; subject: string; className: string; batchIds: string[]; classroomIds?: string[]; teacherIds?: string[]; description?: string; academicYear?: string; status?: string; createdBy?: string; chapters: Chapter[]; createdAt: number; updatedAt: number };
 type Classroom = { id: string; name: string; subject: string; batchId: string; teacherIds: string[]; courseIds: string[]; description: string; createdAt: number; updatedAt: number; createdBy: string; active: boolean };
 type LearningProgress = { studentId: string; completedChapterIds: string[]; resourceProgress: Record<string, { positionSeconds: number; durationSeconds: number; updatedAt: number }>; updatedAt: number };
+type LearningAssignment = {
+  id: string; title: string; instructions: string; classroomId: string; batchId: string;
+  courseId: string; chapterId: string; taskType: 'homework' | 'practice' | 'worksheet' | 'written';
+  dueAt: number; createdBy: string; createdByName: string; createdAt: number; updatedAt: number; active: boolean;
+};
+type LearningSubmission = {
+  id: string; assignmentId: string; studentId: string; studentName: string;
+  answerText: string; resourceUrl: string; status: 'submitted' | 'reviewed';
+  feedback: string; reviewedBy?: string; reviewedAt?: number; submittedAt: number; updatedAt: number;
+};
 type Question = { id: string; prompt: string; type: 'objective' | 'written'; options?: string[]; correctIndex?: number; answerGuide?: string; rubric?: string; marks: number; difficulty?: string };
 type Paper = { id: string; title: string; subject: string; className: string; paperType: 'objective' | 'written' | 'mixed'; durationMinutes: number; totalMarks: number; instructions: string; questions: Question[]; status: 'draft' | 'scheduled'; createdAt: number; updatedAt: number };
 type Assignment = { id: string; paperId: string; batchIds: string[]; studentIds: string[]; startAt: number; endAt: number; createdAt: number; createdBy: string };
@@ -722,6 +732,118 @@ export default async function handler(req: any, res: any) {
         }
       }
       return res.status(previous ? 200 : 201).json({ course });
+    }
+
+    if (action === 'learning-assignments' && req.method === 'GET') {
+      const account = await currentSchoolAccount(req);
+      if (!account || account.disabled) return res.status(401).json({ error: 'Please sign in with your school account.' });
+      const [assignments, classrooms, users] = await Promise.all([
+        getSet('school:lms-assignments:index').then((ids) => Promise.all(ids.map((id) => getJson<LearningAssignment>(recordKey('lms-assignments', id))))),
+        records<Classroom>('classrooms'), records<SchoolAccount>('students'),
+      ]);
+      const validAssignments = assignments.filter((item): item is LearningAssignment => Boolean(item));
+      const visible = account.role === 'admin'
+        ? validAssignments
+        : account.role === 'teacher'
+          ? validAssignments.filter((item) => classrooms.some((room) => room.id === item.classroomId && room.teacherIds.includes(account.id)))
+          : validAssignments.filter((item) => item.active && item.batchId === account.batchId);
+      const submissionsByAssignment = await Promise.all(visible.map(async (item) => {
+        const ids = await getSet('school:lms-submissions:assignment:' + item.id);
+        const submissions = (await Promise.all(ids.map((id) => getJson<LearningSubmission>(recordKey('lms-submissions', id))))).filter((row): row is LearningSubmission => Boolean(row));
+        return { item, submissions };
+      }));
+      const ownTeacherName = new Map(users.map((user) => [user.id, user.displayName]));
+      return res.status(200).json({ items: submissionsByAssignment.map(({ item, submissions }) => ({
+        ...item,
+        createdByName: item.createdByName || ownTeacherName.get(item.createdBy) || 'Teacher',
+        submissionCount: submissions.length,
+        mySubmission: account.role === 'student' ? submissions.find((row) => row.studentId === account.id) || null : null,
+        submissions: account.role === 'student' ? undefined : submissions.sort((a, b) => b.submittedAt - a.submittedAt),
+      })).sort((a, b) => a.dueAt - b.dueAt) });
+    }
+
+    if (action === 'create-learning-assignment' && req.method === 'POST') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const account = await currentSchoolAccount(req);
+      if (!account) return res.status(401).json({ error: 'Please sign in again.' });
+      const classroomId = clean(req.body.classroomId, 80);
+      const classroom = await getJson<Classroom>(recordKey('classrooms', classroomId));
+      if (!classroom || classroom.active === false) return res.status(404).json({ error: 'Active classroom not found.' });
+      if (account.role === 'teacher' && !classroom.teacherIds.includes(account.id)) return res.status(403).json({ error: 'You can only assign activities to classrooms assigned to you.' });
+      const courseId = clean(req.body.courseId, 80);
+      const course = courseId ? await getJson<Course>(recordKey('courses', courseId)) : null;
+      if (!course || !((course as any).classroomIds || []).includes(classroom.id) && !(course.batchIds || []).includes(classroom.batchId)) {
+        return res.status(400).json({ error: 'Choose a course available in this classroom.' });
+      }
+      const chapterId = clean(req.body.chapterId, 80);
+      if (chapterId && !course.chapters.some((chapter) => chapter.id === chapterId)) return res.status(400).json({ error: 'The selected chapter is not part of this course.' });
+      const title = clean(req.body.title, 120), instructions = clean(req.body.instructions, 3000);
+      const dueAt = Number(req.body.dueAt);
+      const taskType = ['homework', 'practice', 'worksheet', 'written'].includes(req.body.taskType) ? req.body.taskType : 'homework';
+      if (!title || instructions.length < 5 || !Number.isFinite(dueAt) || dueAt < now() + 60000) {
+        return res.status(400).json({ error: 'Enter a title, clear instructions and a deadline at least one minute in the future.' });
+      }
+      const assignment: LearningAssignment = {
+        id: randomUUID(), title, instructions, classroomId, batchId: classroom.batchId,
+        courseId, chapterId, taskType, dueAt, createdBy: staff.id, createdByName: staff.displayName,
+        createdAt: now(), updatedAt: now(), active: true,
+      };
+      await setJson(recordKey('lms-assignments', assignment.id), assignment);
+      await addToSet('school:lms-assignments:index', assignment.id);
+      const batch = await getJson<Batch>(recordKey('batches', classroom.batchId));
+      for (const studentId of batch?.studentIds || []) {
+        const message = assignment.title + ' is due ' + new Date(dueAt).toLocaleString('en-IN');
+        const noticeId = randomUUID();
+        await setJson('school:dd:notification:' + noticeId, { id: noticeId, studentId, title: 'New learning assignment', body: message, type: 'assignment', readAt: null, createdAt: now() });
+        await addToSet('school:dd:notifications:student:' + studentId, noticeId);
+      }
+      return res.status(201).json({ assignment });
+    }
+
+    if (action === 'submit-learning-assignment' && req.method === 'POST') {
+      const student = await studentFor(req, res);
+      if (!student) return;
+      const assignmentId = clean(req.body.assignmentId, 80);
+      const assignment = await getJson<LearningAssignment>(recordKey('lms-assignments', assignmentId));
+      if (!assignment || !assignment.active || assignment.batchId !== student.batchId) return res.status(404).json({ error: 'Assignment is not available in your batch.' });
+      if (now() > assignment.dueAt) return res.status(409).json({ error: 'The submission deadline has passed.' });
+      const answerText = clean(req.body.answerText, 10000);
+      const resourceUrl = safeResourceUrl(req.body.resourceUrl);
+      if (!answerText && !resourceUrl) return res.status(400).json({ error: 'Write an answer or provide a valid HTTPS resource link.' });
+      const currentId = await redis(['GET', 'school:lms-submission:by-assignment-student:' + assignment.id + ':' + student.id]);
+      const existing = typeof currentId === 'string' ? await getJson<LearningSubmission>(recordKey('lms-submissions', currentId)) : null;
+      const submission: LearningSubmission = {
+        id: existing?.id || randomUUID(), assignmentId: assignment.id, studentId: student.id,
+        studentName: student.displayName, answerText, resourceUrl, status: 'submitted',
+        feedback: existing?.feedback || '', submittedAt: existing?.submittedAt || now(), updatedAt: now(),
+      };
+      await setJson(recordKey('lms-submissions', submission.id), submission);
+      await redis(['SET', 'school:lms-submission:by-assignment-student:' + assignment.id + ':' + student.id, submission.id]);
+      await addToSet('school:lms-submissions:assignment:' + assignment.id, submission.id);
+      await addToSet('school:lms-submissions:student:' + student.id, submission.id);
+      return res.status(201).json({ submission });
+    }
+
+    if (action === 'review-learning-submission' && req.method === 'POST') {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const account = await currentSchoolAccount(req);
+      if (!account) return res.status(401).json({ error: 'Please sign in again.' });
+      const submissionId = clean(req.body.submissionId, 80);
+      const submission = await getJson<LearningSubmission>(recordKey('lms-submissions', submissionId));
+      const assignment = submission ? await getJson<LearningAssignment>(recordKey('lms-assignments', submission.assignmentId)) : null;
+      if (!submission || !assignment) return res.status(404).json({ error: 'Student submission not found.' });
+      const classroom = await getJson<Classroom>(recordKey('classrooms', assignment.classroomId));
+      if (account.role === 'teacher' && (!classroom || !classroom.teacherIds.includes(account.id))) return res.status(403).json({ error: 'You cannot review submissions outside your assigned classrooms.' });
+      const feedback = clean(req.body.feedback, 2500);
+      if (!feedback) return res.status(400).json({ error: 'Enter feedback before publishing the review.' });
+      const updated: LearningSubmission = { ...submission, status: 'reviewed', feedback, reviewedBy: staff.displayName, reviewedAt: now(), updatedAt: now() };
+      await setJson(recordKey('lms-submissions', updated.id), updated);
+      const noticeId = randomUUID();
+      await setJson('school:dd:notification:' + noticeId, { id: noticeId, studentId: submission.studentId, title: 'Teacher feedback available', body: assignment.title + ': your teacher has reviewed your submission.', type: 'assignment', readAt: null, createdAt: now() });
+      await addToSet('school:dd:notifications:student:' + submission.studentId, noticeId);
+      return res.status(200).json({ submission: updated });
     }
 
     if (action === 'create-question' && req.method === 'POST') {
