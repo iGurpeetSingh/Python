@@ -580,7 +580,7 @@ function friends() {
     if (e.key === 'Enter') connect('join')
   }
 }
-function connect(type) {
+function connect(type, attempt = 0) {
   const code = $('codeField').value.toUpperCase().trim()
   if (type === 'join' && code.length !== 6) {
     toast('Enter the six-character room code.')
@@ -592,7 +592,7 @@ function connect(type) {
     if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) || url.username || url.password)
       throw Error()
     url.protocol = ['https:', 'wss:'].includes(url.protocol) ? 'wss:' : 'ws:'
-    url.pathname = '/arena'
+    url.pathname = '/api/arena'
     url.search = url.hash = ''
   } catch {
     toast('Enter the game server address under Game server.', 3500)
@@ -630,14 +630,31 @@ function connect(type) {
   const timer = setTimeout(() => {
     if (!room) fail('No reply. Use a running Skybreak server for rooms.')
   }, 6500)
-  client.onopen = () => send({ type, code, name: opts.name, map: opts.map, size: opts.size })
-  client.onclose = () =>
-    fail('Could not connect. Open the game from the same Skybreak server as your friends.')
+  client.onopen = () => {
+    if (socket === client) send({ type, code, name: opts.name, map: opts.map, size: opts.size })
+  }
+  client.onclose = (evt) =>
+    fail(
+      evt.reason === 'Room expired'
+        ? 'Room expired. Create a new room.'
+        : 'Could not connect. Open the game from the same Skybreak server as your friends.',
+    )
   client.onmessage = (evt) => {
     if (client !== socket) return
     const msg = JSON.parse(evt.data)
     clearTimeout(timer)
-    if (msg.type === 'error') fail(msg.message)
+    if (msg.type === 'error') {
+      if (msg.message.startsWith('Room not found') && type === 'join' && attempt < 2) {
+        const endpoint = url.origin.replace(/^ws/, 'http')
+        disconnect()
+        friends()
+        $('endpoint').value = endpoint
+        $('codeField').value = code
+        connect('join', attempt + 1)
+        return
+      }
+      fail(msg.message)
+    }
     if (msg.type === 'room') {
       room = msg
       showRoom()
@@ -659,6 +676,9 @@ function showRoom() {
       ' · ' +
       room.roster.length +
       '/4 friends</p><div class="roster" id="roster"></div>' +
+      (room.hosted
+        ? '<p>Start within a minute of creating the room. If the code is unavailable, re-create the room or use a local server.</p>'
+        : '') +
       (room.me === 0
         ? '<button id="start" class="primary">Start match</button>'
         : '<p>Waiting for the host to start.</p>') +

@@ -34,7 +34,7 @@ test('Four separate connections can join, drop, move and ping together. A fifth 
   assert.equal(res.status, 200)
   assert.match(await res.text(), /Skybreak/)
   for (let i = 0; i < 5; i++) {
-    const c = new WebSocket('ws://' + address + '/arena')
+    const c = new WebSocket('ws://' + address + '/api/arena')
     clients.push(c)
     await once(c, 'open')
   }
@@ -72,4 +72,27 @@ test('Four separate connections can join, drop, move and ping together. A fifth 
   clients[1].close()
   const replacement = await wait(host, 'state', (m) => m.data.players[1].bot)
   assert.ok(replacement.data.players[1].alive)
+})
+
+test('Hosted endpoint accepts a room and a second player on the same instance', async (t) => {
+  const { default: server } = await import('../api/arena.js')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const addr = '127.0.0.1:' + server.address().port
+  const url = 'ws://' + addr + '/api/arena'
+  const host = new WebSocket(url, { origin: 'http://' + addr })
+  const friend = new WebSocket(url, { origin: 'http://' + addr })
+  t.after(() => {
+    host.terminate()
+    friend.terminate()
+    server.close()
+  })
+  await Promise.all([once(host, 'open'), once(friend, 'open')])
+  send(host, { type: 'create', size: 4 })
+  const room = await wait(host, 'room')
+  assert.equal(room.hosted, true)
+  send(friend, { type: 'join', code: room.code })
+  const joined = await wait(friend, 'room')
+  assert.equal(joined.roster.length, 2)
+  assert.equal(joined.me, 1)
 })
