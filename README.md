@@ -6,7 +6,7 @@ An original low-poly third-person survival game for phones and desktops. Pick a 
 
 ## Play
 
-Use a modern browser with WebGL 2. Landscape mode gives touch controls more room. The first run needs Node.js 20 or newer and npm to build the game.
+Use a modern browser. WebGL 2 is preferred and a lower-resolution CPU renderer starts automatically when hardware acceleration is unavailable. Landscape mode gives touch controls more room. The first run needs Node.js 20 or newer and npm to build the game.
 
 ```sh
 npm ci

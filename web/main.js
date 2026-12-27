@@ -373,7 +373,7 @@ function readyView() {
     }
     return true
   } catch {
-    toast('Skybreak needs WebGL 2. Open in Chrome with hardware acceleration enabled.', 5000)
+    toast('Unable to initialize the renderer. Please open the game in Chrome.', 5000)
     return false
   }
 }

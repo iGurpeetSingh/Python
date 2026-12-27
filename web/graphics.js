@@ -1,3 +1,4 @@
+import { SoftwareRenderer } from './software.js'
 import * as T from 'three'
 import { camera, clamp, distance, EDGE, rng, TAU, weapons } from './world.js'
 
@@ -432,7 +433,14 @@ function dispose(root) {
 }
 export class View {
   constructor(canvas) {
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    const context = canvas.getContext('webgl2', {
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    })
+    this.renderer = context
+      ? new T.WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'high-performance' })
+      : new SoftwareRenderer(canvas)
     this.cam = new T.PerspectiveCamera(65, 1, 0.065, 550)
     this.quality = 1
     this.resize()
