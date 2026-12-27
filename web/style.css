@@ -1,0 +1,1133 @@
+@font-face {
+  font-family: Barlow;
+  src: url(assets/barlow.woff) format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  --ink: #07192b;
+  --orange: #ff992c;
+  --ice: #8feaff;
+  --line: #c1e5ff45;
+  --space: clamp(24px, 5.8vw, 125px);
+  --cut: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  --round: clamp(42px, 8vh, 60px);
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  font:
+    16px Arial,
+    sans-serif;
+  color: #fff;
+  background: #07192b;
+  overscroll-behavior: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  outline: none;
+  background: #0a2138b8;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  cursor: pointer;
+  font:
+    700 20px Barlow,
+    sans-serif;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    transform 0.15s;
+  touch-action: manipulation;
+}
+button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+button:disabled {
+  opacity: 0.53;
+  cursor: default;
+}
+button:not(:disabled):active {
+  transform: scale(0.96);
+}
+button svg {
+  width: 1.16em;
+  height: 1.16em;
+  flex: none;
+}
+button:has(> svg:only-child) {
+  padding: 0;
+  min-width: 40px;
+  min-height: 40px;
+}
+@media (hover: hover) {
+  button:not(.primary):hover {
+    background: #215070dc;
+  }
+  .primary:hover {
+    filter: brightness(1.11);
+  }
+}
+main,
+#game,
+#tactical,
+#overlay,
+.art,
+#world,
+#hud {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.art {
+  background:
+    linear-gradient(90deg, rgba(4, 15, 33, 0.53), rgba(1, 23, 43, 0.18) 38%, transparent 65%),
+    linear-gradient(0deg, #03162f61, transparent 33%),
+    url(assets/keyart.webp) 57% 50% / cover;
+  animation: in 0.55s ease-out both;
+}
+@keyframes in {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+header {
+  position: absolute;
+  left: var(--space);
+  right: var(--space);
+  top: max(4.5vh, env(safe-area-inset-top));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+nav {
+  display: flex;
+  gap: 10px;
+}
+nav button {
+  width: 48px;
+  height: 48px;
+  border-radius: 4px;
+  box-shadow: 0 3px 13px #00122912;
+  backdrop-filter: blur(12px);
+}
+#profile {
+  gap: 12px;
+  background: none;
+  border: none;
+  padding: 0;
+  justify-content: start;
+  text-align: left;
+  text-shadow: 0 2px 8px #1236;
+  max-width: 45%;
+}
+#profile span {
+  min-width: 0;
+}
+#profile svg:first-child {
+  width: 48px;
+  height: 48px;
+}
+#profile svg:last-child {
+  width: 15px;
+  height: 15px;
+  opacity: 0.71;
+}
+small {
+  display: block;
+  font:
+    700 11px/1.2 Arial,
+    sans-serif;
+  color: #bcd4e8;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#profile b,
+#mapChoice b {
+  display: block;
+  font:
+    700 26px/1.13 Barlow,
+    sans-serif;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch {
+  position: absolute;
+  left: var(--space);
+  top: 54%;
+  transform: translateY(-50%);
+  width: max-content;
+}
+.brand {
+  width: max-content;
+  margin: 0 0 clamp(40px, 9vh, 115px);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font:
+    700 clamp(80px, min(9.85vw, 16vh), 222px) / 0.87 Barlow,
+    Impact,
+    sans-serif;
+  transform: skew(-10deg);
+  letter-spacing: -0.037em;
+  -webkit-text-stroke: 0.023em;
+  filter: drop-shadow(0 0.06em 0 #02172c62);
+}
+h1 span {
+  color: var(--orange);
+}
+.tag {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 2vh 0 0;
+  font:
+    700 clamp(13px, min(1.46vw, 2.35vh), 30px) / 1.1 Arial,
+    sans-serif;
+  letter-spacing: 0.35em;
+  text-shadow: 0 1px 8px #0015;
+}
+.tag:before,
+.tag:after {
+  content: '';
+  height: 3px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #d3efff);
+}
+.tag:after {
+  transform: scaleX(-1);
+}
+.selection {
+  width: clamp(365px, min(33vw, 55vh), 625px);
+  display: grid;
+  gap: 12px;
+}
+#mapChoice {
+  position: relative;
+  height: clamp(70px, 9.7vh, 110px);
+  background: linear-gradient(102deg, #061d32d9, #0f2f47ee);
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  gap: 0;
+  border-radius: 4px;
+}
+#mapChoice canvas {
+  width: 35%;
+  height: 100%;
+  clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%);
+  object-fit: cover;
+  margin-right: 3%;
+}
+#mapChoice span {
+  flex: 1;
+}
+#mapChoice svg {
+  margin-right: 5%;
+  width: 27px;
+  height: 27px;
+}
+#mapChoice small {
+  color: var(--ice);
+  margin-bottom: 3px;
+}
+#mapChoice b {
+  font-size: clamp(23px, 3.5vh, 36px);
+}
+#modes,
+.goRow {
+  display: flex;
+  gap: 7px;
+}
+#modes button {
+  flex: 1;
+  height: clamp(47px, 6.4vh, 68px);
+  background: #061c32ce;
+  font-size: clamp(19px, 2.57vh, 26px);
+  border-radius: 3px;
+}
+#modes button svg {
+  width: 1.08em;
+}
+#modes button.active {
+  color: #ffb94b;
+  background: linear-gradient(#472f20ba, #663a19db);
+  border-color: #ffaf38;
+  box-shadow: inset 0 -3px #ffa329;
+}
+.goRow {
+  margin-top: 7px;
+  gap: 10px;
+}
+.primary {
+  color: #0a1a28;
+  background: linear-gradient(110deg, #ffb537, #ff8523);
+  border: 0;
+  clip-path: var(--cut);
+  min-height: 50px;
+  font:
+    700 24px Barlow,
+    sans-serif;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+#play {
+  height: clamp(65px, 9vh, 106px);
+  flex: 2.15;
+  font-size: clamp(32px, 4.7vh, 52px);
+  font-style: italic;
+  text-shadow: 0 1px #fffa;
+}
+#play svg {
+  width: 0.72em;
+  height: 0.72em;
+  fill: currentColor;
+}
+#party {
+  flex: 1;
+  border-radius: 4px;
+  font-size: clamp(18px, 2.5vh, 26px);
+}
+#matchInfo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  justify-content: center;
+  font:
+    700 12px/1.1 Arial,
+    sans-serif;
+  color: #def1ff;
+  letter-spacing: 0.035em;
+  text-shadow: 0 2px 5px #001a2f;
+}
+#matchInfo:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #59edce;
+  box-shadow: 0 0 8px #74ffeb80;
+}
+#overlay {
+  z-index: 20;
+  background: #010e20b8;
+  backdrop-filter: blur(9px);
+  display: grid;
+  place-items: center;
+}
+#panel {
+  background: linear-gradient(126deg, #123653, #091e32 76%);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--orange);
+  width: min(485px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  box-shadow: 0 24px 80px #00101fa6;
+  padding: clamp(16px, 3vh, 32px);
+  border-radius: 4px;
+}
+#panel.wide {
+  width: min(860px, 94vw);
+}
+.paneltop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+h2 {
+  font:
+    italic 700 clamp(30px, 4.6vh, 53px) / 1 Barlow,
+    sans-serif;
+  text-transform: uppercase;
+}
+h3 {
+  font:
+    700 25px Barlow,
+    sans-serif;
+}
+#close {
+  border-radius: 4px;
+}
+#content {
+  display: grid;
+  gap: 15px;
+}
+#content > button,
+#content > div > button,
+.mapactions button {
+  min-height: 48px;
+}
+p,
+.muted {
+  font:
+    15px/1.5 Arial,
+    sans-serif;
+  color: #c0d8e9;
+}
+input[type='text'],
+input[type='url'] {
+  width: 100%;
+  height: 46px;
+  border: 1px solid var(--line);
+  background: #061a2f;
+  padding: 0 13px;
+  user-select: text;
+  -webkit-user-select: text;
+  outline-color: var(--ice);
+  border-radius: 3px;
+}
+input {
+  accent-color: var(--orange);
+}
+input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+}
+label,
+summary {
+  cursor: pointer;
+}
+#content label,
+.pair {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+#content label {
+  font-weight: 600;
+}
+.pair > * {
+  flex: 1;
+}
+#panel hr {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  margin: 3px 0;
+}
+#maps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+#maps button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  position: relative;
+  padding: 0 0 20px;
+  text-align: left;
+  gap: 6px;
+}
+#maps button.active {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+#maps canvas {
+  width: 100%;
+  aspect-ratio: 1;
+}
+#maps b,
+#maps small {
+  padding: 0 15px;
+}
+#maps b {
+  font:
+    700 26px/1.2 Barlow,
+    sans-serif;
+}
+#maps small {
+  letter-spacing: 0.05em;
+}
+#maps svg {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  background: var(--orange);
+  color: #06192a;
+  padding: 3px;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+}
+.keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 26px;
+}
+.keys div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  font-size: 14px;
+  color: #e3f1fd;
+}
+kbd {
+  font: 700 13px/1.15 Arial;
+  color: #fff;
+  background: #082039;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+#roomCode {
+  font: 700 44px Barlow;
+  letter-spacing: 0.12em;
+  color: var(--ice);
+  user-select: text;
+}
+#codeField {
+  text-transform: uppercase;
+  min-width: 120px;
+}
+#codeField + button {
+  max-width: 118px;
+}
+.roster {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.roster span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 11px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.roster svg {
+  width: 16px;
+}
+#toast {
+  position: fixed;
+  z-index: 40;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 700 16px/1.35 Arial;
+  background: #07192bf0;
+  border-left: 4px solid var(--orange);
+  max-width: 85%;
+  width: max-content;
+  padding: 12px 19px;
+  pointer-events: none;
+  box-shadow: 0 5px 22px #08141a48;
+}
+#tactical {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5vw;
+  background: radial-gradient(ellipse at 33% 48%, #1d5070, #051727 78%);
+  z-index: 5;
+}
+.mapwrap {
+  width: min(84vh, 56vw);
+  aspect-ratio: 1;
+  border: 1px solid #a1daec80;
+  box-shadow: 0 8px 50px #0018;
+}
+#largeMap {
+  display: block;
+  cursor: crosshair;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.maptext {
+  width: min(29vw, 385px);
+  display: grid;
+  gap: 2.35vh;
+}
+.maptext small {
+  color: #ffbc5a;
+  font-size: 14px;
+}
+.maptext h2 {
+  font-size: clamp(36px, 4.55vw, 72px);
+}
+.mapactions {
+  display: grid;
+  gap: 11px;
+}
+#teamList {
+  display: grid;
+  gap: 5px;
+}
+#teamList > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font:
+    700 18px Barlow,
+    sans-serif;
+}
+#teamList b {
+  color: #6bead9;
+  font-size: 14px;
+  margin-left: auto;
+}
+#teamList i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+#game {
+  background: #9ed1e7;
+  touch-action: none;
+}
+#game * {
+  touch-action: none;
+}
+#hud {
+  pointer-events: none;
+}
+#game button {
+  position: absolute;
+  border: 1.5px solid #ffffff73;
+  background: #06172499;
+  backdrop-filter: blur(2px);
+}
+#game button.active,
+#game button:active {
+  color: #ffbd51;
+  background: #2b180eb8;
+  border-color: var(--orange);
+}
+#mini {
+  left: max(env(safe-area-inset-left), 15px);
+  top: 14px;
+  width: clamp(92px, min(17.8vh, 21vw), 177px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: 0;
+  box-shadow: 0 4px 18px #0014;
+}
+#minimap {
+  border-radius: 50%;
+  width: 100%;
+  height: 100%;
+}
+#game em {
+  font: 700 12px Arial;
+  position: absolute;
+  bottom: -6px;
+  right: -4px;
+  padding: 3px 6px;
+  background: #0d2233;
+  border-radius: 3px;
+  border: 1px solid #d9f1ff61;
+}
+.round {
+  border-radius: 50%;
+  width: var(--round);
+  height: var(--round);
+  font-size: calc(var(--round) * 0.47);
+}
+#pause {
+  top: 13px;
+  right: max(env(safe-area-inset-right), 16px);
+  width: 42px;
+  height: 42px;
+  font-size: 19px;
+}
+.items {
+  position: absolute;
+  display: flex;
+  gap: 13px;
+  left: 3vw;
+  bottom: 4vh;
+}
+#game .items button {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 5px;
+  font-size: 23px;
+}
+.items b {
+  position: absolute;
+  font-size: 16px;
+  top: 0;
+  right: 4px;
+}
+#weapon {
+  right: 3vw;
+  bottom: 4vh;
+  min-width: 174px;
+  min-height: 72px;
+  text-align: left;
+  padding: 7px 14px;
+  border-radius: 5px;
+  justify-content: space-between;
+}
+#weapon strong {
+  font: 700 28px/1 Barlow;
+  display: block;
+  color: #ffbe58;
+}
+#weapon small {
+  letter-spacing: 0;
+  font-size: 13px;
+}
+#weapon span {
+  font-size: 19px;
+}
+#use,
+#spectate {
+  bottom: 22vh;
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 42px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  font-size: 18px;
+  white-space: nowrap;
+}
+#game #use {
+  background: #071c30df;
+  color: #ffcf71;
+  border-color: #ffb336;
+}
+#game #spectate {
+  background: #071c30de;
+  bottom: 14vh;
+}
+#stick,
+.touch {
+  display: none;
+}
+.mobile #stick {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: max(6.3vw, 35px);
+  bottom: max(10vh, 40px);
+  width: clamp(94px, 22vh, 149px);
+  aspect-ratio: 1;
+  background: #11203145;
+  border: 2px solid #fff7;
+  border-radius: 50%;
+}
+#stick b {
+  width: 46%;
+  height: 46%;
+  background: #ffffffe3;
+  border-radius: 50%;
+  box-shadow: 0 3px 18px #05151f4d;
+  border: 3px solid #fff;
+}
+.mobile .touch {
+  display: flex;
+}
+.mobile #game em {
+  display: none;
+}
+#fire {
+  right: calc(var(--round) * 1.9);
+  bottom: calc(var(--round) * 1.55);
+  font-size: calc(var(--round) * 0.75);
+  width: calc(var(--round) * 1.62);
+  height: calc(var(--round) * 1.62);
+}
+#game #fire {
+  border-color: #ffd395;
+  background: #9f4615a1;
+}
+#scope {
+  right: 18px;
+  bottom: calc(var(--round) * 3.28);
+}
+#jump {
+  right: 18px;
+  bottom: calc(var(--round) * 1.95);
+}
+#crouch {
+  right: 18px;
+  bottom: calc(var(--round) * 0.58);
+}
+#prone {
+  right: calc(var(--round) * 1.7);
+  bottom: 9px;
+}
+#reload {
+  right: calc(var(--round) * 3.02);
+  bottom: 9px;
+}
+#sprint {
+  left: calc(max(6.3vw, 35px) + clamp(47px, 11vh, 75px) - var(--round) / 2);
+  bottom: calc(max(10vh, 40px) + clamp(94px, 22vh, 149px) + 12px);
+}
+.mobile #weapon {
+  right: 14px;
+  bottom: auto;
+  top: 65px;
+  font-size: 14px;
+  min-height: 44px;
+  min-width: 126px;
+  padding: 3px 9px;
+}
+.mobile #weapon strong,
+.mobile #weapon span {
+  font-size: 16px;
+}
+.mobile .items {
+  left: calc(max(6.3vw, 35px) + clamp(94px, 22vh, 149px) + 10px);
+  bottom: 12px;
+  gap: 6px;
+}
+.mobile #game .items button {
+  width: var(--round);
+  height: var(--round);
+  font-size: calc(var(--round) * 0.43);
+}
+.mobile #use {
+  bottom: 28vh;
+}
+@media (max-height: 620px) and (orientation: landscape) {
+  :root {
+    --round: clamp(40px, 10.3vh, 51px);
+    --space: max(4.4vw, env(safe-area-inset-left));
+  }
+  header {
+    top: 4vh;
+  }
+  nav {
+    gap: 6px;
+  }
+  nav button,
+  #profile svg:first-child {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+  #profile small,
+  #mapChoice small {
+    font-size: 9px;
+  }
+  #profile b {
+    font-size: 20px;
+  }
+  h1 {
+    font-size: min(15vh, 9.8vw);
+  }
+  .tag {
+    margin-top: 1.8vh;
+    font-size: clamp(9px, 2.55vh, 14px);
+  }
+  .brand {
+    margin-bottom: 5vh;
+  }
+  .launch {
+    top: 57%;
+  }
+  .selection {
+    gap: 1.65vh;
+    width: max(265px, min(37vw, 74vh));
+  }
+  #mapChoice {
+    height: 13vh;
+  }
+  #mapChoice b {
+    font-size: 19px;
+  }
+  #modes button {
+    height: 10vh;
+    font-size: 16px;
+  }
+  #play {
+    height: 13.5vh;
+    min-height: 38px;
+    font-size: 26px;
+  }
+  .goRow {
+    margin-top: 0.3vh;
+  }
+  #party {
+    font-size: 16px;
+  }
+  #matchInfo {
+    font-size: 10px;
+  }
+  .maptext h2 {
+    font-size: 34px;
+  }
+  .maptext {
+    width: 36vw;
+    gap: 2vh;
+  }
+  .maptext p {
+    font-size: 13px;
+  }
+  .maptext small {
+    font-size: 11px;
+  }
+  #teamList {
+    grid-template-columns: 1fr 1fr;
+  }
+  #teamList > div {
+    font-size: 14px;
+  }
+  .mapactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mapactions button {
+    flex: 1;
+    font-size: 16px;
+    min-height: 40px;
+  }
+  #maps canvas {
+    aspect-ratio: 1.6;
+    object-fit: cover;
+  }
+  #maps button {
+    padding-bottom: 8px;
+  }
+  .paneltop {
+    margin-bottom: 12px;
+  }
+  #mini {
+    width: clamp(77px, 20vh, 97px);
+  }
+  #pause {
+    top: 7px;
+  }
+  #mini {
+    top: 8px;
+  }
+  .mobile #weapon {
+    top: 52px;
+  }
+  .mobile .items {
+    bottom: 8px;
+  }
+  .mobile #stick {
+    bottom: 7vh;
+  }
+  #sprint {
+    bottom: calc(7vh + 109px);
+  }
+  .items {
+    gap: 7px;
+  }
+  #game .items button {
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+  }
+  #weapon {
+    min-height: 51px;
+    min-width: 145px;
+  }
+}
+@media (orientation: portrait) {
+  .art {
+    background-position: 68% 15%;
+  }
+  .art:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 21%, #07182e2e 39%, #031629eb 80%, #061524);
+  }
+  header {
+    top: max(3vh, env(safe-area-inset-top));
+  }
+  #profile svg:first-child {
+    width: 37px;
+    height: 37px;
+  }
+  #profile svg:last-child {
+    display: none;
+  }
+  #profile {
+    gap: 7px;
+    max-width: 35%;
+  }
+  #profile b {
+    font-size: 18px;
+  }
+  #profile small {
+    font-size: 9px;
+  }
+  nav {
+    gap: 5px;
+  }
+  nav button {
+    width: 39px;
+    height: 39px;
+    font-size: 16px;
+  }
+  .launch {
+    top: auto;
+    bottom: max(4vh, env(safe-area-inset-bottom));
+    transform: none;
+    left: 50%;
+    translate: -50% 0;
+    width: min(88vw, 53vh, 540px);
+  }
+  .brand {
+    margin: 0 auto clamp(21px, 4vh, 57px);
+  }
+  h1 {
+    font-size: min(19vw, 11vh, 112px);
+  }
+  .tag {
+    font-size: min(3.2vw, 17px);
+    margin-top: 1.4vh;
+  }
+  .selection {
+    width: 100%;
+    gap: 1.25vh;
+  }
+  #mapChoice {
+    height: 8.15vh;
+  }
+  #mapChoice b {
+    font-size: 22px;
+  }
+  #modes button {
+    height: 5.9vh;
+    font-size: 18px;
+  }
+  .goRow {
+    margin-top: 2px;
+  }
+  #play {
+    height: 7.85vh;
+  }
+  #party {
+    font-size: 18px;
+  }
+  #matchInfo {
+    font-size: 11px;
+  }
+  #maps {
+    grid-template-columns: 1fr;
+  }
+  #maps button {
+    display: grid;
+    grid-template-columns: 32% 1fr;
+    grid-template-rows: 1fr 1fr;
+    padding: 0;
+  }
+  #maps canvas {
+    grid-row: 1/3;
+  }
+  #maps b {
+    align-self: end;
+    font-size: 22px;
+  }
+  #maps small {
+    align-self: start;
+  }
+  #tactical {
+    flex-direction: column;
+    gap: 3vh;
+  }
+  .mapwrap {
+    width: min(91vw, 53vh);
+  }
+  .maptext {
+    width: min(90vw, 53vh);
+    gap: 1.3vh;
+  }
+  .maptext p {
+    font-size: 14px;
+  }
+  #teamList {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mapactions {
+    display: flex;
+  }
+  .mapactions button {
+    flex: 1;
+    font-size: 20px;
+  }
+  .keys {
+    grid-template-columns: 1fr;
+  }
+  .mobile .items {
+    bottom: 9px;
+    left: 12px;
+  }
+  .mobile #stick {
+    left: 20px;
+    width: 96px;
+    bottom: 17vh;
+  }
+  :root {
+    --round: 44px;
+  }
+  #sprint {
+    left: 44px;
+    bottom: calc(17vh + 107px);
+  }
+  #fire {
+    bottom: 18vh;
+    right: 72px;
+  }
+  #scope {
+    bottom: 30vh;
+  }
+  #jump {
+    bottom: 19vh;
+  }
+  #crouch {
+    bottom: 10vh;
+  }
+  #prone,
+  #reload {
+    bottom: 10px;
+  }
+  .mobile #weapon {
+    top: 68px;
+  }
+  .mobile #use {
+    bottom: 36vh;
+  }
+}

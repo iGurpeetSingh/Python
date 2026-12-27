@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#071a2c" />
+    <title>Skybreak · Battle Royale</title>
+    <link rel="icon" href="data:," />
+    <style>
+      /* sheet */
+    </style>
+  </head>
+  <body>
+    <main id="lobby">
+      <div class="art"></div>
+      <header>
+        <button id="profile" title="Edit pilot name">
+          <svg viewBox="0 0 56 56" width="52" height="52" aria-hidden="true">
+            <path fill="#ff982f" d="M7 0h49l-7 56H0z" />
+            <path fill="#0c2337" d="M8 11l19 9 22-9-6 10-16 7-14-7zm5 14 14 7 15-7-15 22z" />
+          </svg>
+          <span><small>PILOT</small><b id="callsign">Rookie</b></span
+          ><i data-icon="pencil"></i>
+        </button>
+        <nav>
+          <button id="sound" aria-label="Toggle sound"></button>
+          <button id="help" title="Controls" aria-label="Controls"><i data-icon="pad"></i></button>
+          <button id="settings" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+          <button id="full" title="Fullscreen" aria-label="Fullscreen"><i data-icon="expand"></i></button>
+        </nav>
+      </header>
+      <section class="launch">
+        <div class="brand">
+          <h1>SKY<span>BREAK</span></h1>
+          <div class="tag">BATTLE ROYALE</div>
+        </div>
+        <div class="selection">
+          <button id="mapChoice" aria-label="Choose map">
+            <canvas width="300" height="180" id="mapThumb"></canvas>
+            <span><small>MAP</small><b id="mapName">Azure Cay</b></span>
+            <i data-icon="right"></i>
+          </button>
+          <div id="modes">
+            <button data-size="1"><i data-icon="solo"></i>Solo</button>
+            <button data-size="2"><i data-icon="duo"></i>Duo</button>
+            <button data-size="4"><i data-icon="squad"></i>Squad</button>
+          </div>
+          <div class="goRow">
+            <button id="play" class="primary"><i data-icon="play"></i>PLAY</button>
+            <button id="party"><i data-icon="users"></i>Friends</button>
+          </div>
+          <div id="matchInfo"></div>
+        </div>
+      </section>
+    </main>
+    <section id="game" hidden>
+      <canvas id="world"></canvas><canvas id="hud"></canvas>
+      <button id="mini" aria-label="Tactical map">
+        <canvas id="minimap" width="320" height="320"></canvas><em>M</em>
+      </button>
+      <button id="pause" class="round" aria-label="Pause menu"><i data-icon="pause"></i></button>
+      <div id="combat">
+        <div id="stick"><b></b></div>
+        <button id="sprint" class="round touch" data-key="run" aria-label="Sprint">
+          <i data-icon="fast"></i>
+        </button>
+        <button id="fire" class="round touch" data-key="fire" aria-label="Fire">
+          <i data-icon="crosshair"></i>
+        </button>
+        <button id="scope" class="round touch" data-key="ads" aria-label="Aim">
+          <i data-icon="aim"></i>
+        </button>
+        <button id="jump" class="round touch" data-key="jump" aria-label="Jump">
+          <i data-icon="jump"></i>
+        </button>
+        <button id="crouch" class="round touch" data-key="crouch" aria-label="Crouch">
+          <i data-icon="crouch"></i>
+        </button>
+        <button id="prone" class="round touch" data-key="prone" aria-label="Prone">
+          <i data-icon="prone"></i>
+        </button>
+        <button id="reload" class="round touch" data-key="reload" aria-label="Reload">
+          <i data-icon="reload"></i>
+        </button>
+        <div class="items">
+          <button data-key="heal" title="Heal"><i data-icon="med"></i><b></b><em>H</em></button>
+          <button data-key="grenade" title="Throw frag"><i data-icon="bomb"></i><b></b><em>G</em></button>
+          <button data-key="shield" title="Deploy barrier"><i data-icon="wall"></i><b></b><em>Q</em></button>
+        </div>
+        <button id="weapon" data-key="swap" aria-label="Switch weapon">
+          <span></span>
+          <div><strong></strong><small></small></div>
+          <em>1 / 2</em><i data-icon="swap"></i>
+        </button>
+        <button id="use" data-key="use" hidden></button>
+      </div>
+      <button id="spectate" hidden>Next teammate <i data-icon="right"></i></button>
+    </section>
+    <section id="tactical" hidden>
+      <div class="mapwrap"><canvas id="largeMap" width="900" height="900"></canvas></div>
+      <div class="maptext">
+        <small id="mapStatus"></small>
+        <h2 id="zoneName"></h2>
+        <p id="instruction"></p>
+        <div id="teamList"></div>
+        <div class="mapactions">
+          <button id="land" class="primary">Drop in</button><button id="abort">Leave match</button>
+        </div>
+      </div>
+    </section>
+    <div id="overlay" hidden>
+      <section id="panel" role="dialog" aria-modal="true" aria-labelledby="caption">
+        <div class="paneltop">
+          <h2 id="caption"></h2>
+          <button id="close" aria-label="Close"><i data-icon="close"></i></button>
+        </div>
+        <div id="content"></div>
+      </section>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <noscript>Enable JavaScript to play Skybreak.</noscript>
+    <script>
+      /* code */
+    </script>
+    <!-- licenses -->
+  </body>
+</html>

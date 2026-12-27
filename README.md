@@ -1,110 +1,62 @@
-# Guri Voice Assistant
+# Skybreak · Battle Royale
 
-Guri has two independent local runtimes. **No Render URL, cloud URL, pairing code, or backend link is required for the basic workflows.**
+An original low-poly third-person survival game for phones and desktops. Pick a landing spot and glide into one of three islands. Loot supplies, travel by buggy and fight to be the last team inside the shrinking zone.
 
-## Windows PC mode
+![Skybreak key art](web/assets/keyart.webp)
 
-1. Download the latest repository ZIP from GitHub and extract it.
-2. Install Python 3.11+ and Node.js LTS once.
-3. Double-click `Start-Guri.bat`.
-4. On first launch, the script creates the Python virtual environment, installs backend/frontend dependencies, installs Playwright Chromium, starts the API and React voice UI, checks both health endpoints, and opens Guri in your browser.
-5. Press the microphone button and speak. Commands run through the Python process on this same Windows PC.
+## Play
 
-Examples:
-- "New Tab खोलो और ChatGPT खोलो"
-- "ChatGPT को Hi message करो"
-- "Google खोलो और मौसम search करो"
-- "Amazon खोलो"
+Use a modern browser with WebGL 2. Landscape mode gives touch controls more room. The first run needs Node.js 20 or newer and npm to build the game.
 
-Keep the extracted Guri folder on the PC. Do not open the Vercel-hosted page for local PC automation: a remote website cannot access your PC's localhost, terminal, browser profile, or screen. Use the page that `Start-Guri.bat` opens at `http://127.0.0.1:5173`.
-
-The launcher writes diagnostic logs under `%TEMP%\guri-*.log`. If startup fails, it displays the exact missing dependency or port error instead of silently claiming success.
-
-## Bulk ChatGPT Image Automation
-
-The Guri dashboard includes a sequential image-prompt queue for up to 50 prompts per batch.
-
-### Local Windows mode
-
-1. Run `Start-Guri.bat` and open the local Guri dashboard.
-2. Paste numbered prompts into **Bulk Image Automation** (one prompt per numbered item).
-3. Sign in to ChatGPT manually in the Chrome window opened by Playwright.
-4. Press **Start batch**. The worker sends one prompt, waits until a generated image is visible and the response has stopped, then sends the next prompt.
-5. Use **Pause** to stop after the current image, **Resume** to continue, or **Retry failed prompt** to retry the prompt that did not finish.
-
-The automation uses the existing Playwright browser profile under `backend/browser_profile`. It does not use an OpenAI API key or a paid automation API. ChatGPT account limits, login checks, CAPTCHA, and usage verification remain under the user's control. The current implementation verifies image completion in the page; it does not automatically download generated images.
-
-### Remote dashboard mode
-
-The Vercel frontend can call the existing FastAPI cloud service by setting `VITE_API_URL` to the HTTPS URL of the deployed Guri API. Keep the FastAPI/WebSocket broker on a WebSocket-capable host (the existing Render service), because Vercel Functions do not host the long-lived Windows-agent WebSocket connection.
-
-- Configure the Render service with `GURI_CLOUD_MODE=true` and a private `GURI_PAIRING_CODE`.
-- Start the Windows agent with `GURI_CLOUD_URL` and `GURI_DEVICE_TOKEN` set to that Render URL and the same pairing code.
-- Open the Vercel dashboard and enter the pairing code in the image automation panel.
-- The dashboard submits the prompt queue to the Windows agent and polls progress from the cloud API.
-
-Do not expose the pairing code in public source code or commit it to GitHub.
-
-## Android phone mode (standalone)
-
-The Android companion can listen and run its supported phone commands locally. It does not need a cloud URL, Render URL, pairing code, Windows PC, or USB connection.
-
-1. Install the latest **Guri Voice Assistant APK** from the GitHub Actions artifact named `Guri-Android-debug`.
-2. Open Guri and allow Microphone permission.
-3. Tap **Phone Control चालू करें** once. Android Settings → Accessibility → Guri Voice Assistant → ON.
-4. Return to Guri. It listens in Hindi while its activity is visible.
-5. Say: "गुरी, Instagram खोलो और Reels scroll करो".
-
-For Instagram/Reels automation, Guri:
-- launches the installed Instagram app on the phone;
-- checks that Instagram is the foreground app;
-- captures the current display in memory on Android 11+ (the screenshot is immediately released and is not uploaded or saved);
-- inspects the active accessibility window for the Reels control and attempts to tap it;
-- sends swipe gestures sequentially, waiting for Android's gesture callback before reporting completion.
-
-Android Accessibility permission is required for tapping and scrolling. It is an explicit Android system permission and cannot be silently enabled by an app. Android may also restrict background microphone use; start the command while Guri is open and listening. Once Instagram is foreground, Guri does not secretly listen in the background.
-
-## Coaching & Exam Control (optional cloud feature)
-
-The Android app now has a **Coaching & Exam Control** screen for creating and publishing Objective and Written exam papers. This feature is separate from Guri's local voice commands and requires the FastAPI service to be deployed over HTTPS.
-
-- Set `PAPER_GITHUB_TOKEN` and `PAPER_ADMIN_TOKEN` in the Render service Environment.
-- The GitHub token needs Contents: Read and write access to the private storage repository.
-- The Paper API stores `data/exams/objective.json` and `data/exams/written.json` in GitHub. It does not use a database.
-- Enter the deployed Render API base URL and the private admin token in the Android Coaching & Exam Control screen.
-- Set `VITE_EXAMS_API_URL` in the Coaching website's Vercel project to the same Render base URL.
-
-See [Exam Publishing API setup](docs/EXAM-PUBLISHING-API.md) for API paths, paper format, security, and deployment configuration. Until the Render secrets are configured and the backend is deployed, the publish/website connection is not live. The ordinary local Guri voice workflows remain independent.
-
-## Important boundaries
-
-- The phone app currently implements the Instagram/Reels voice flow. It is not yet a general-purpose visual AI agent for every Android app.
-- Screen capture is a local verification input only; current code does not run general OCR/vision reasoning over arbitrary screens.
-- Instagram UI labels and navigation can change. If Reels cannot be located, Guri reports failure rather than claiming it worked.
-- The PC runtime controls the Windows PC only. The Android standalone app controls the phone only. A future PC-to-phone remote bridge would need an explicit local network/device pairing mechanism; the two local modes do not silently control each other.
-- Do not use automation to bypass logins, CAPTCHA, or app/site access protections.
-
-## Optional local development
-
-Backend:
-```powershell
-cd backend
-py -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-playwright install chromium
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Frontend:
-```powershell
-cd frontend
-npm install
+```sh
+npm ci
 npm run dev
 ```
 
-Tests:
-```powershell
-cd backend
-python -m unittest discover -s tests -v
-```
+Open [localhost on port 8080](http://localhost:8080). The build also creates a standalone **dist/index.html** with all artwork, fonts and code embedded. You can copy that file to another device and open it in a browser for bot matches without an internet connection.
+
+1. Select **Azure Cay**, **Red Mesa** or **Frostline**.
+2. Pick Solo, Duo or Squad and press **Play**. Tap the tactical map and select **Drop in**. The game auto-drops after 14 seconds.
+3. Move while parachuting. Supplies are collected as you walk over them. Use the action button to exchange a weapon, drive or revive. Each player starts with a rifle, pistol, consumables and armor.
+4. Watch the map. The dashed circle shows the next safe zone. Blue areas outside the active circle drain health. The last surviving team wins.
+
+| Mode | Teams per round | Friends in a private room |
+| --- | ---: | --- |
+| Solo | 32 × 1 | Everyone competes individually |
+| Duo | 16 × 2 | Slots 1–2 and 3–4 are separate teams |
+| Squad | 8 × 4 | All four slots share a team |
+
+## Private rooms
+
+Run one copy of the Node server on a trusted local network. Every player opens the host's LAN address on port 8080 in a browser, for example `http://192.168.1.10:8080` if that is the host's address. The host picks the map and mode, opens **Friends → Create room** and shares the six-character code. Other players enter that code under **Friends → Join**. The host selects **Start match**. A dropped connection hands that character to a bot.
+
+The game fills all empty seats with AI. A room holds up to four humans, including the host. There is no public matchmaking, user account or paid service. The server simulates at 30 Hz and sends snapshots at 15 Hz. Rooms are in memory and expire after 20 minutes. Players should keep the game in the foreground.
+
+The provided Vercel configuration serves the standalone build. Static hosting by itself supports bot matches. Live rooms need the persistent Node WebSocket server at `/arena`. For remote play, use a single server with HTTPS and WebSocket upgrades on the same origin. No remote room service is bundled. After building, start the server with `npm start`. Its default port is 8080, configurable with `PORT`.
+
+## Controls
+
+| Action | Keyboard / mouse | Touch |
+| --- | --- | --- |
+| Move, sprint | WASD, Shift | Left stick, double chevron |
+| Look | Move mouse or drag | Swipe on the right |
+| Shoot | Left mouse | Hold the large crosshair and drag to aim |
+| Aim down sights | Hold right mouse | Tap the scope |
+| Jump, crouch, prone | Space, C, Z | Up, down and prone buttons |
+| Reload, change gun | R, 1 / 2 or wheel | Reload icon, tap weapon |
+| Collect, drive, exit, revive | F | Context button |
+| Medkit, grenade, barrier | H, G, Q | Supply buttons |
+| View map, ping | M, click a point | Tap minimap, then a point |
+| Pause, spectate next teammate | P or Esc, N | Pause, Next teammate |
+
+A local match pauses in the menu. Private matches continue. Sensitivity, assisted aiming, sound, touch controls and render resolution can be changed in Settings.
+
+## Development
+
+- `npm run build` bundles the standalone file with esbuild.
+- `npm test` builds first, exercises match rules and runs a real four-client WebSocket integration test on an ephemeral loopback port.
+- `web/world.js` and `web/match.js` are the shared map generator and game simulation.
+- `web/graphics.js`, `web/hud.js`, `web/map.js` and `web/main.js` implement the renderer and interaction.
+- `server.mjs` serves the bundle and manages rooms. It reads no previous app data or secrets.
+
+The environment, avatars and props are generated by the game. Original lobby art was created for Skybreak. Third-party credits include Three.js (MIT), Lucide (ISC and MIT) and Barlow Condensed (SIL OFL). License notices are included in the built file. The server uses ws (MIT).
