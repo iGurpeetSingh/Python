@@ -335,9 +335,9 @@ function help() {
   ]
   modal(
     'Field guide',
-    '<p>Eject over an island, steer in flight and stay inside the safe zone. In Clash, buy gear before the round starts. The dashed line shows the next safe zone. The last team standing wins.</p><div class="keys">' +
+    '<p>Eject over an island, steer in flight and stay inside the safe zone. In Clash, buy gear before the round starts. The dashed line shows the next safe zone. The last team standing wins. BR starts closing at 02:00 and ends the final circle at 10:00. Select a rifle to mount a 4× scope from the side panel.</p><div class="keys">' +
       list.map(([a, b]) => '<div>' + a + '<kbd>' + b + '</kbd></div>').join('') +
-      '</div><p><b>Touch</b> · Move with the left stick. Swipe on the right to look, hold the crosshair to fire, and tap a slot to switch. Drag fully up to run hands-free. Tap the stick to stop. Tap the map to mark a location. Move close to loot, a buggy or a downed teammate for the action button. Gold squares are shops. Blue dots are launch pads. V is vest and H is helmet.</p><button id="save" class="primary">Got it</button>',
+      '</div><p><b>Touch</b> · Move with the left stick. Swipe on the right to look, hold the bullet to fire, tap the reticle to zoom, and tap a slot to switch. Drag fully up to run hands-free. Tap the stick to stop. Tap the map to mark a location. Move close to loot, a buggy or a downed teammate for the action button. Gold squares are shops. Blue dots are launch pads. V is vest and H is helmet.</p><button id="save" class="primary">Got it</button>',
     'guide',
     true,
   )
@@ -391,6 +391,7 @@ function inventory(shop = false) {
         .join('') +
       state.loot
         .filter((o) => distance(o, p) < 2.65)
+        .flatMap((o) => o.contents || [o])
         .map((o) => row('take:' + o.id, item(o.kind) + (o.level ? ' Lv.' + o.level : ''), 'Pick up'))
         .join('')
   modal(
@@ -782,7 +783,7 @@ function showRoom() {
       room.roster.length +
       '/4 friends</p><div class="roster" id="roster"></div>' +
       (room.hosted
-        ? '<p>Start within a minute of creating the room. If the code is unavailable, re-create the room or use a local server.</p>'
+        ? '<p>Hosted Friends rooms expire in under five minutes. For a full ten-minute battle, use a local room server or play against bots.</p>'
         : '') +
       (room.me === 0
         ? '<button id="start" class="primary">Start match</button>'
@@ -813,7 +814,13 @@ function showRoom() {
 function turning(dx, dy, phone = false) {
   const rate =
     ((phone ? 0.0052 : 0.0024) *
-      (ads ? (state?.players[me].guns[state.players[me].slot].k === 3 ? 0.125 : 0.5) : 1) *
+      (ads
+        ? state?.players[me].guns[state.players[me].slot].k === 3
+          ? 0.125
+          : state?.players[me].guns[state.players[me].slot].optic
+            ? 0.25
+            : 0.5
+        : 1) *
       opts.sensitivity) /
     100
   if (phone && held && opts.assist && fx?.target != null && state) {
@@ -932,6 +939,10 @@ function setupInput() {
     turning(e.clientX - r.x, e.clientY - r.y, e.pointerType !== 'mouse')
     r.x = e.clientX
     r.y = e.clientY
+  }
+  $('nearby').onclick = (e) => {
+    const pick = e.target.closest('[data-take]')
+    if (pick && !blocked() && !dialog && screen === 'play') actions.push('take:' + pick.dataset.take)
   }
   const stick = $('stick')
   function moveStick(e) {

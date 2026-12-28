@@ -1,3 +1,5 @@
+import { lootName } from './weapons.js'
+import { clearPath } from './aiBots.js'
 import { capacity } from './loot.js'
 import { pilots } from './skills.js'
 import { inShop } from './loot.js'
@@ -50,7 +52,7 @@ function progress(cx, cy, f) {
   c.lineWidth = 4
   c.stroke()
 }
-function scope(w, h, x, y) {
+function scope(w, h, x, y, zoom) {
   const r = h * 0.465
   c.beginPath()
   c.rect(0, 0, w, h)
@@ -68,7 +70,7 @@ function scope(w, h, x, y) {
     c.fillRect(x - 1, y + 14 * s, 2, s * (r - 14))
     for (let i = 1; i < 8; i++) c.fillRect(x - 6, y + (i * r * s) / 9, 12, 1)
   }
-  label('8×', x + r * 0.61, y + r * 0.43, 17)
+  label(zoom + '×', x + r * 0.61, y + r * 0.43, 17)
 }
 export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   const w = innerWidth,
@@ -80,7 +82,19 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   c.clearRect(0, 0, w, h)
   const gun = p.guns[p.slot],
     def = weapons[gun.k]
-  if (ads && gun.k === 3) scope(w, h, cx, cy)
+  if (ads && (gun.k === 3 || gun.optic)) scope(w, h, cx, cy, gun.optic || 8)
+  else if (ads) {
+    const r = h * 0.185
+    c.beginPath()
+    c.arc(cx, cy, r, 0, TAU)
+    c.strokeStyle = '#0b1622b8'
+    c.lineWidth = h * 0.017
+    c.stroke()
+    c.strokeStyle = '#afc5cd'
+    c.lineWidth = 1
+    c.stroke()
+    label(def.zoom < 36 ? '2×' : 'RED DOT', cx, cy + r * 0.76, 12)
+  }
   const z = s.zone,
     unsafe = distance(p, z) > z.r
   if (p.hit > 0 || unsafe) {
@@ -274,7 +288,53 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   const canShop = active && inShop(s, p, view.world)
   const combat = el('combat')
   if (combat.dataset.flight !== p.flight) combat.dataset.flight = p.flight
-  el('use').hidden = !hint
+  const list = el('nearby')
+  const nearby =
+    active && !p.ride && !p.flight && !p.down && !ads
+      ? s.loot
+          .filter((o) => distance(p, o) < 2.7 && clearPath(p, o, view.world.blocks, 0.5, 0.35))
+          .sort((a, b) => (b.kind === 18) - (a.kind === 18))
+      : []
+  list.hidden = !nearby.length
+  const key = nearby.map((o) => o.id + '-' + (o.contents?.map((i) => i.id).join('.') || o.kind)).join('/')
+  if (list.dataset.key !== key) {
+    list.dataset.key = key
+    const items = nearby.flatMap((o) => o.contents || [o])
+    const scroll = list.querySelector('section')?.scrollTop || 0
+    list.innerHTML =
+      '<header>' +
+      (nearby[0]?.contents ? 'LOOT BOX' : 'NEARBY') +
+      ' · ' +
+      (nearby[0]?.contents?.length ?? items.length) +
+      (items.length > 3 ? '  ▾' : '') +
+      '</header><section>' +
+      items
+        .map((o) => {
+          const detail =
+            o.gun && weapons[o.gun.k].melee
+              ? 'MELEE'
+              : o.gun
+                ? o.gun.mag + ' / ' + o.gun.spare
+                : o.level
+                  ? 'Lv ' + o.level
+                  : '×' + (o.qty || 1)
+          return (
+            (nearby[0]?.contents && o === items[nearby[0].contents.length] ? '<header>NEARBY</header>' : '') +
+            '<button data-take="' +
+            o.id +
+            '"><span>' +
+            lootName(o.kind) +
+            (o.gun?.optic ? ' 4×' : '') +
+            '</span><b>' +
+            detail +
+            '</b></button>'
+          )
+        })
+        .join('') +
+      '</section>'
+    list.querySelector('section').scrollTop = scroll
+  }
+  el('use').hidden = !hint || (mobile && hint.type === 'grab' && nearby.length > 0)
   if (hint) put(el('use'), (mobile ? '' : 'F  ') + hint.text)
   el('shop').hidden = !canShop
   if (canShop) put(el('shop'), (mobile ? '' : 'E  ') + 'SHOP  •  ' + p.cash)
@@ -292,9 +352,13 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
     const b = el(id),
       k = p.guns[slot].k
     if (id !== 'equipped') b.dataset.key = 'slot' + slot
-    if (b.dataset.model !== String(k)) {
-      b.dataset.model = k
-      put(id === 'equipped' ? b.querySelector('span') : b, weapons[k].name)
+    const model = k + '-' + (p.guns[slot].optic || 0)
+    if (b.dataset.model !== model) {
+      b.dataset.model = model
+      put(
+        id === 'equipped' ? b.querySelector('span') : b,
+        weapons[k].name + (p.guns[slot].optic ? ' 4×' : ''),
+      )
       b.querySelector('svg')?.remove()
       const shape =
         k === 8

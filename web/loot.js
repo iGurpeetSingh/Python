@@ -29,18 +29,17 @@ export function award(m, p, k, box = {}) {
     const level = box.level || Math.min(3, p[which] + 1)
     if (level <= p[which]) return false
     p[which] = level
-  } else if (k === 12) p.meds++
-  else if (k === 13) p.frags++
-  else if (k === 14) p.shields++
+  } else if (k === 12) p.meds += box.qty || 1
+  else if (k === 13) p.frags += box.qty || 1
+  else if (k === 14) p.shields += box.qty || 1
   else if (k === 16) {
     if (p.ep >= 100) return false
     p.ep = Math.min(100, p.ep + 60)
-  } else if (k === 17) p.cash += 150
-  else if (k === 18) {
-    p.cash += 200
-    p.meds++
-    p.shields++
-    if (box.gun) award(m, p, box.gun.k, box)
+  } else if (k === 17) p.cash += box.qty || 150
+  else if (k === 19) {
+    const w = p.guns[p.slot]
+    if (weapons[w.k].category !== 'Rifle' || w.optic) return false
+    w.optic = 4
   } else return false
   return true
 }
@@ -50,7 +49,8 @@ export function bagAction(m, p, a) {
   const i = Number(num)
   if (action === 'buy' && stock.includes(i) && inShop(m, p)) {
     if (p.cash < price(i)) return m.message(p, 'Not enough credits')
-    if (!award(m, p, i)) return m.message(p, 'Already at maximum')
+    if (!award(m, p, i))
+      return m.message(p, i === 19 ? 'Select a rifle without a 4× scope' : 'Already at maximum')
     p.cash -= price(i)
     m.message(p, 'Purchased ' + lootName(i))
   } else if (action === 'take') m.grab(p, i)

@@ -50,12 +50,13 @@ export function sight(state, world, blocks, p, cam, range, assist, dx = cam.fx, 
 export function shoot(m, p, k) {
   const w = p.guns[p.slot],
     def = weapons[w.k]
-  if (p.cd > 0 || p.task || p.down || p.ride || p.flight || m.buyTime > 0) return
+  if (p.cd > 0 || (w.readyAt || 0) > m.time || p.task || p.down || p.ride || p.flight || m.buyTime > 0) return
   if (!def.melee && !w.mag) {
     if (w.spare) m.action(p, 'reload')
     else m.action(p, 'swap')
     return
   }
+  w.readyAt = m.time + def.rate
   p.cd = def.rate
   p.fire = 0.09
   const eye = p.base + p.y + height(p) * 0.86

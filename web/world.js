@@ -19,13 +19,13 @@ export const islands = [
     name: 'Azure Cay',
     climate: 'Tropical coast',
     seed: 1937,
-    land: '#83b961',
+    land: '#899858',
     sand: '#efd69d',
     sea: '#269eb4',
-    sky: '#309ad7',
+    sky: '#397fbd',
     fog: '#c5e8ef',
     roof: '#cd573a',
-    foliage: '#2c9665',
+    foliage: '#446237',
     light: '#fff1cc',
     places: [
       ['Clocktower Quay', -70, -81],
@@ -63,13 +63,13 @@ export const islands = [
     name: 'Verdant Vale',
     climate: 'River highlands',
     seed: 9012,
-    land: '#75af52',
+    land: '#73894a',
     sand: '#dec498',
     sea: '#2788b7',
     sky: '#5172ae',
     fog: '#c8e8ff',
     roof: '#4882b0',
-    foliage: '#2f686a',
+    foliage: '#33583c',
     light: '#fff6ed',
     places: [
       ['Timber', -63, -80],
@@ -144,6 +144,7 @@ export function buildWorld(index) {
     }
     add(p.x, p.z, 1 + (i % 3))
     add(p.x + 2, p.z, 11)
+    add(p.x - 1.8, p.z, 19)
   }
   for (let i = 0; i < 280; i++) {
     let x = rand() * 280 - 140,

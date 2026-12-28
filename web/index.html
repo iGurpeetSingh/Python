@@ -104,10 +104,15 @@
           <i data-icon="fast"></i>
         </button>
         <button id="fire" class="round touch" data-key="fire" aria-label="Fire">
-          <i data-icon="crosshair"></i>
+          <svg viewBox="0 0 32 32" aria-hidden="true" fill="currentColor" stroke="none">
+            <g transform="rotate(-43 16 16)">
+              <path d="M12 12Q12 5 16 1Q20 5 20 12Z M11 14H21V26H11Z M10 28H22V31H10Z" />
+              <path d="M6 16H8V27H6ZM24 20H26V29H24Z" opacity=".6" />
+            </g>
+          </svg>
         </button>
         <button id="scope" class="round touch" data-key="ads" aria-label="Aim">
-          <i data-icon="aim"></i>
+          <i data-icon="crosshair"></i>
         </button>
         <button id="jump" class="round touch" data-key="jump" aria-label="Jump">
           <svg
@@ -152,7 +157,12 @@
           </svg>
         </button>
         <button id="leftFire" class="round touch" data-key="fire" aria-label="Secondary fire">
-          <i data-icon="crosshair"></i>
+          <svg viewBox="0 0 32 32" aria-hidden="true" fill="currentColor" stroke="none">
+            <g transform="rotate(-43 16 16)">
+              <path d="M12 12Q12 5 16 1Q20 5 20 12Z M11 14H21V26H11Z M10 28H22V31H10Z" />
+              <path d="M6 16H8V27H6ZM24 20H26V29H24Z" opacity=".6" />
+            </g>
+          </svg>
         </button>
         <button id="bag" class="round" aria-label="Backpack"><i data-icon="bag"></i><b></b><em>B</em></button>
         <button id="heal" class="round" data-key="heal" aria-label="Medkit">
@@ -178,6 +188,7 @@
         </button>
         <button id="shop" hidden></button>
         <button id="eject" data-key="jump" hidden></button>
+        <aside id="nearby" hidden></aside>
         <button id="use" data-key="use" hidden></button>
       </div>
       <button id="spectate" hidden>Next teammate <i data-icon="right"></i></button>

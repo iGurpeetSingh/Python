@@ -1,3 +1,5 @@
+import { finish, surface, undergrowth } from './landscape.js'
+import { firearm } from './armory.js'
 import { barriers } from './crystal.js'
 import { SoftwareRenderer } from './software.js'
 import * as T from 'three'
@@ -34,6 +36,14 @@ function building(b, o, t) {
   for (const sign of [-1, 1]) {
     b.box(paint, x + (sign * w) / 2, h / 2, z, 0.35, h, d)
     b.box(trim, x + (sign * w) / 2, 0.45, z, 0.4, 0.85, d)
+    for (const a of [-1, 1]) {
+      const wx = x + sign * (w / 2 + 0.19),
+        wz = z + d * 0.235 * a
+      b.box(ink, wx, 2, wz, 0.056, 1.47, 1.89)
+      b.box(0x5b7479, wx + sign * 0.036, 2, wz, 0.031, 1.26, 1.68)
+      b.box(white, wx + sign * 0.043, 1.28, wz, 0.27, 0.108, 2.04)
+      b.box(ink, wx + sign * 0.065, 2, wz, 0.03, 1.31, 0.073)
+    }
     b.box(trim, x + (sign * w) / 2, 3.5, z, 0.42, 0.27, d)
     for (const side of [-1, 1]) {
       const cx = x + (side * (w + 2.8)) / 4,
@@ -42,6 +52,9 @@ function building(b, o, t) {
       b.box(trim, cx, 0.45, cz, (w - 2.8) / 2, 0.86, 0.42)
       b.box(ink, cx, 1.95, cz + sign * 0.2, 1.55, 1.36, 0.1)
       b.box(0x59899f, cx, 2, cz + sign * 0.26, 1.32, 1.15, 0.04)
+      b.box(0x344248, cx, 1.95, cz + sign * 0.289, 0.062, 1.19, 0.05)
+      b.box(0x344248, cx, 2.18, cz + sign * 0.289, 1.38, 0.057, 0.05)
+      b.box(0xa8c1bf, cx, 2.38, cz + sign * 0.281, 1.28, 0.3, 0.01)
       b.box(white, cx, 1.3, cz + sign * 0.27, 1.82, 0.12, 0.25)
       b.box(trim, x + side * 1.42, 1.45, cz, 0.12, 2.9, 0.44)
       b.box(trim, x + (side * w) / 2, 2, cz, 0.46, 4, 0.46)
@@ -67,6 +80,19 @@ function building(b, o, t) {
   if (i % 2 === 0) {
     for (const s of [-1, 1])
       b.box(t.roof, x, h + 0.65, z + s * (d / 4 + 0.19), w + 1.05, 0.24, d * 0.55 + 0.57, s * 0.27)
+    b.box(0x67372c, x, h + 0.71 + d * 0.067, z, w + 1.12, 0.22, 0.32)
+    for (let j = -w / 2; j < w / 2; j += 0.74)
+      for (const dsign of [-1, 1])
+        b.box(
+          mod(t.roof, 0.68),
+          x + j,
+          h + 0.78,
+          z + dsign * (d / 4 + 0.19),
+          0.049,
+          0.029,
+          d * 0.55 + 0.59,
+          dsign * 0.27,
+        )
     b.box(0x6c7f87, x + w * 0.3, h + 1.3, z - 0.85, 0.75, 2.5, 0.76)
   } else {
     b.box(t.roof, x, h + 0.19, z, w + 0.74, 0.21, d + 0.74)
@@ -92,7 +118,23 @@ function vegetation(b, o, index, t) {
     for (let j = 0; j < 3; j++) {
       const w = h * (0.65 - j * 0.11),
         y = h * (0.4 + j * 0.216)
-      b.cone(mod(t.foliage, 0.72 + j * 0.25), x, y, z, w, h * 0.59, w)
+      b.cone(mod(t.foliage, 0.67 + j * 0.2), x, y, z, w * 0.86, h * 0.54, w * 0.86)
+      for (let k = 0; k < 6; k++) {
+        const a1 = k * 1.047 + j * 1.3 + a * 12,
+          rad = w * (0.29 + 0.055 * Math.sin(k * 9))
+        b.add(
+          facet,
+          mod(t.foliage, 0.59 + j * 0.17 + k * 0.055),
+          x + Math.sin(a1) * rad,
+          y - h * 0.15,
+          z + Math.cos(a1) * rad,
+          w * 0.26,
+          h * 0.36,
+          w * 0.33,
+          -0.62,
+          a1,
+        )
+      }
     }
   } else {
     b.pole(0x81593a, x, h * 0.4, z, 0.68, h * 0.8, 0.68)
@@ -102,7 +144,7 @@ function vegetation(b, o, index, t) {
           dist = h * 0.209
         b.add(
           facet,
-          j % 2 ? 0x4ba04d : 0x2c8655,
+          j % 2 ? 0x6c863d : 0x405e31,
           x + Math.sin(r) * dist,
           0.78 * h + (j % 2) * 0.49,
           z + Math.cos(r) * dist,
@@ -115,9 +157,9 @@ function vegetation(b, o, index, t) {
         )
       }
     } else {
-      b.rock(0x287a51, x, 0.64 * h, z, h * 0.78, h * 0.52, h * 0.73)
-      b.rock(0x52a34f, x - 0.65, 0.82 * h, z, h * 0.61, h * 0.55, h * 0.59)
-      b.rock(0x7aba4d, x + 1.09, 0.71 * h, z + 0.55, h * 0.56, h * 0.48, h * 0.5)
+      b.rock(0x304e27, x, 0.64 * h, z, h * 0.53, h * 0.39, h * 0.52)
+      b.rock(0x537434, x - 0.65, 0.82 * h, z, h * 0.42, h * 0.39, h * 0.42)
+      b.rock(0x698637, x + 1.09, 0.71 * h, z + 0.55, h * 0.38, h * 0.34, h * 0.35)
     }
   }
 }
@@ -164,8 +206,13 @@ function backdrop(scene, world) {
       vertexShader:
         'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: `varying vec3 v; uniform vec3 top,horizon;
+   float hash(vec2 p){return fract(sin(dot(p,vec2(15.93,73.89)))*14567.99);}
+   float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(a),hash(a+vec2(1,0)),f.x),mix(hash(a+vec2(0,1)),hash(a+1.),f.x),f.y);}
    void main(){vec3 d=normalize(v); float a=clamp(d.y*1.75,0.,1.);vec3 col=mix(horizon,top,pow(a,.64));
    float p=max(0.,dot(d,normalize(vec3(-.57,.48,-.69))));col+=vec3(.95,.69,.31)*pow(p,17.)*.46+vec3(2.)*pow(p,650.);
+   vec2 uv=d.xz/max(.04,d.y)*1.4;
+   float cloud=.52*noise(uv)+.27*noise(uv*2.7)+.14*noise(uv*5.8)+.07*noise(uv*13.);
+   col=mix(col,vec3(.97,.97,.95),smoothstep(.48,.72,cloud)*smoothstep(.04,.25,d.y)*.84);
    gl_FragColor=vec4(col,1.);
    #include <colorspace_fragment>
    }`,
@@ -184,13 +231,8 @@ function backdrop(scene, world) {
       far.pole(color, x, h * 0.33, z, 30, h * 0.79, 37)
       far.pole(0xd88361, x, h * 0.7, z, 32, 6, 39)
     } else {
-      far.cone(color, x, h * 0.37, z, 55 + r() * 46, h, 74, 0, a)
-      far.cone(index === 2 ? 0xffffff : 0xa6c8ca, x, h * 0.737, z, 29, h * 0.302, 29, 0, a)
-    }
-    if (i % 2 === 0) {
-      const y = 39 + r() * 48
-      for (let j = 0; j < 4; j++)
-        far.rock(0xfffbf0, x + j * 9, y + r() * 5, z + r() * 7, 31 + r() * 24, 9 + r() * 11, 21)
+      far.rock(color, x, h * 0.14, z, 65 + r() * 56, h * 0.87, 77, 0.4, a, 0.36)
+      far.cone(index === 2 ? 0xffffff : 0xa6c8ca, x, h * 0.48, z, 37, h * 0.235, 29, 0, a)
     }
   }
   const mountains = far.mesh(new T.MeshLambertMaterial({ vertexColors: true, fog: false }))
@@ -251,7 +293,8 @@ function backdrop(scene, world) {
     b.pole(white, x, 14, z, 0.13, 4, 0.13)
     b.rock(0xf94327, x, 16, z, 0.54, 0.56, 0.54)
   }
-  for (const b of chunks.values()) scene.add(b.mesh())
+  const masonry = finish('stone')
+  for (const b of chunks.values()) scene.add(surface(b, masonry, 4))
   return sky
 }
 function vehicle() {
@@ -280,10 +323,19 @@ function parcel(kind) {
         ? kind === 3
           ? 0xff7753
           : 0x60ceff
-        : [0xffda3b, 0x51cefd, 0xff6860, 0x94cd55, 0xae76ff, 0x65ffff, 0xcfef6a, 0xffff55, 0xff9d17][
-            kind - 10
-          ]
+        : [
+            0xffda3b, 0x51cefd, 0xff6860, 0x94cd55, 0xae76ff, 0x65ffff, 0xcfef6a, 0xffff55, 0xff9d17,
+            0x59d7eb,
+          ][kind - 10]
   b.pole(col, 0, 0.07, 0, 0.92, 0.02, 0.92)
+  if (kind === 19) {
+    b.pole(ink, 0, 0.32, 0, 0.21, 0.49, 0.21, 0, 0, 1.57)
+    for (const s of [-1, 1]) {
+      b.pole(gunmetal, s * 0.25, 0.32, 0, 0.31, 0.13, 0.31, 0, 0, 1.57)
+      b.pole(cyan, s * 0.32, 0.32, 0, 0.24, 0.014, 0.24, 0, 0, 1.57)
+    }
+    return b.mesh()
+  }
   if (kind === 18) {
     b.box(amber, 0, 0.55, 0, 1.32, 0.92, 0.89)
     b.box(ink, 0, 0.53, 0, 1.33, 0.31, 0.92)
@@ -292,9 +344,15 @@ function parcel(kind) {
     return b.mesh(plain)
   }
   if (kind < 8) {
-    b.box(ink, 0, 0.59, 0, 1.06, 0.133, 0.125)
-    b.box(col, -0.23, 0.47, 0, 0.14, 0.32, 0.1, 0, 0, 0.21)
-    b.box(ink, 0.58, 0.61, 0, 0.28, 0.07, 0.08)
+    const model = firearm(kind),
+      { position, normal, color } = model.attributes
+    for (let j = 0; j < position.count; j++) {
+      b.p.push(-position.getZ(j) - 0.142, 0.51 + position.getY(j), position.getX(j))
+      b.n.push(-normal.getZ(j), normal.getY(j), normal.getX(j))
+      b.c.push(color.getX(j), color.getY(j), color.getZ(j))
+    }
+    b.pole(col, 0, 0.08, 0, 0.72, 0.04, 0.72)
+    return b.mesh()
   }
   b.box(ink, 0, 0.215, 0, 0.739, 0.372, 0.523)
   b.box(col, 0, 0.385, 0, 0.762, 0.124, 0.54)
@@ -313,6 +371,8 @@ function dispose(root) {
   })
   geos.forEach((g) => g.dispose())
   mats.forEach((m) => {
+    m.map?.dispose()
+    m.aoMap?.dispose()
     if (m !== plain && m !== lit) m.dispose()
   })
 }
@@ -348,6 +408,7 @@ export class View {
     this.world = world
     const scene = (this.scene = new T.Scene())
     this.sky = backdrop(scene, world)
+    if (this.renderer.isWebGLRenderer) undergrowth(scene, world, elevation)
     this.samples = this.duration = 0
     this.actors = players.map((p) => {
       const a = operator(p.hero)
@@ -359,7 +420,7 @@ export class View {
       scene.add(car)
       return car
     })
-    this.parcels = Array.from({ length: 19 }, (_, i) => {
+    this.parcels = Array.from({ length: 20 }, (_, i) => {
       const b = parcel(i),
         m = new T.InstancedMesh(b.geometry, b.material, 384)
       m.frustumCulled = false
@@ -455,7 +516,9 @@ export class View {
       cam.position.set(p.x - 16, 75, p.z + 6)
       cam.lookAt(p.x + 3, 62, p.z)
     }
-    const targetFov = (ads ? weapons[p.guns[p.slot].k].zoom : air ? 72 : 65) + (cam.aspect < 1 ? 15 : 0)
+    const targetFov =
+      (ads ? (p.guns[p.slot].optic === 4 ? 18.098 : weapons[p.guns[p.slot].k].zoom) : air ? 72 : 65) +
+      (cam.aspect < 1 ? 15 : 0)
     cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-dt * 23))
     cam.updateProjectionMatrix()
     this.sky.position.copy(cam.position)

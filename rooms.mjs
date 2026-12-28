@@ -116,7 +116,7 @@ export function attachRooms(server, { hosted = false } = {}) {
   }
   function publish(r, force = false) {
     const game = r.game,
-      key = game.loot.length + '-' + game.nextLoot
+      key = game.loot.length + '-' + game.nextLoot + '-' + (game.lootRevision || 0)
     for (const c of r.members) {
       if (c.room !== r || c.bufferedAmount > 150000) continue
       const pack = game.snapshot(c.sent, force || key !== c.loot)

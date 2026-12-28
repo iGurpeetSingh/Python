@@ -162,7 +162,7 @@ test('Closing zone moves inward and a full round resolves', () => {
   const m = new Match(1, 4, ['Human'], 68)
   m.input(0, { actions: ['jump'] })
   let prev = EDGE
-  for (let i = 0; i < 260 / STEP && m.phase !== 'end'; i++) {
+  for (let i = 0; i < 645 / STEP && m.phase !== 'end'; i++) {
     m.tick()
     assert.ok(m.zone.r <= prev)
     prev = m.zone.r
@@ -220,7 +220,7 @@ test('Dome, wall destruction, hit events, helmet protection and death case', () 
   assert.ok(m.events.some((e) => e.type === 'hit' && e.head && e.n < 33))
   tick(m, 36)
   assert.equal(q.alive, false)
-  assert.ok(m.loot.some((o) => o.kind === 18 && o.gun))
+  assert.ok(m.loot.some((o) => o.kind === 18 && o.contents.some((i) => i.gun)))
   assert.equal(q.killer, p.name)
 })
 test('Five abilities, speed, timed effects, two dashes and charge refill', () => {
@@ -333,4 +333,65 @@ test('Jump placement consumes one wall and centers the arc at 2.5m', () => {
   assert.equal(m.walls.length, 9)
   assert.equal(m.walls[4].x, 2.5)
   assert.ok(m.walls.every((o) => o.hp === 400))
+})
+import { zoneAt, makeZone } from '../web/safeZone.js'
+test('BR waits two minutes and closes at ten, independent of Clash', () => {
+  const zones = makeZone(() => 0.33)
+  assert.equal(zoneAt(zones, 119).closing, false)
+  assert.equal(zoneAt(zones, 121).closing, true)
+  assert.ok(zoneAt(zones, 599).r > 0)
+  assert.equal(zoneAt(zones, 600).r, 0)
+  assert.equal(zoneAt(zones, 20, true).closing, true)
+})
+test('Loot case allows selective pickups exactly once and checks distance', () => {
+  const m = arena(),
+    [p, q] = m.players
+  q.x = 0
+  q.z = -1
+  q.meds = 4
+  q.vest = 2
+  m.kill(q, 0)
+  const box = m.loot[0],
+    id = box.contents.find((i) => i.kind === 12).id
+  assert.equal(box.contents.filter((i) => i.gun).length, 3)
+  p.x = 10
+  m.action(p, 'take:' + id)
+  assert.equal(p.meds, 3)
+  p.x = 0
+  m.action(p, 'take:' + id)
+  m.action(p, 'take:' + id)
+  assert.equal(p.meds, 7)
+  assert.ok(m.loot.includes(box))
+  assert.equal(m.lootRevision, 1)
+  assert.ok(box.contents.some((i) => i.kind === 11 && i.level === 2))
+})
+test('Hip fire never enters ADS, switching from a sniper buffers a quick second shot', () => {
+  const m = arena(),
+    p = m.players[0]
+  p.guns[0] = { k: 3, mag: 5, spare: 15 }
+  m.input(0, { actions: ['tap'] })
+  m.tick()
+  assert.equal(p.guns[0].mag, 4)
+  assert.equal(p.ads, false)
+  m.input(0, { actions: ['slot1', 'tap'] })
+  tick(m, 6)
+  assert.equal(p.guns[1].mag, 1)
+  assert.equal(p.ads, false)
+  m.input(0, { actions: ['slot0', 'tap'] })
+  tick(m, 8)
+  assert.equal(p.guns[0].mag, 4)
+})
+test('4× scope stays on the chosen rifle, including in a loot case', () => {
+  const m = arena(),
+    p = m.players[0]
+  m.loot.push({ x: 0, z: 0, id: 828, kind: 19 })
+  m.action(p, 'slot1')
+  m.action(p, 'take:828')
+  assert.equal(m.loot.length, 1)
+  m.action(p, 'slot0')
+  m.action(p, 'take:828')
+  assert.equal(p.guns[0].optic, 4)
+  assert.equal(m.loot.length, 0)
+  m.kill(p, 1)
+  assert.equal(m.loot[0].contents[0].gun.optic, 4)
 })

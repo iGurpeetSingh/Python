@@ -25,7 +25,7 @@ export function think(m, p, k) {
   if (b.think <= t) {
     b.think = t + 0.19 + m.rand() * 0.19
     const range = weapons[p.guns[p.slot].k].range
-    let best = Math.min(t < 25 ? 35 : 54, range * 0.94),
+    let best = Math.min(!m.quick && t < 120 ? 27 : t < 25 ? 35 : 54, range * 0.94),
       ally = null
     const prev = b.target
     b.target = -1
@@ -59,6 +59,9 @@ export function think(m, p, k) {
     if (!danger && b.target < 0 && !p.task) {
       let nearest = 16
       for (const o of m.loot) {
+        if (o.kind === 19 && (weapons[p.guns[p.slot].k].category !== 'Rifle' || p.guns[p.slot].optic))
+          continue
+        if (o.contents && p.foundGun && o.contents[0].kind < 10) continue
         if (!(o.kind === 18 || o.kind >= 10 || (o.kind < 8 && o.kind !== 4 && !p.foundGun))) continue
         if (
           (o.kind === 11 && p.vest >= o.level) ||
@@ -83,7 +86,7 @@ export function think(m, p, k) {
       const a = m.rand() * TAU,
         r = m.rand() * dest.r * 0.8
       b.goal =
-        t < 27
+        t < (m.quick ? 27 : 120)
           ? radial(p.x + Math.cos(a) * 15, p.z + Math.sin(a) * 15, 136)
           : { x: dest.x + Math.cos(a) * r, z: dest.z + Math.sin(a) * r }
     }

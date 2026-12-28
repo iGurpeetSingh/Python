@@ -1,5 +1,12 @@
 import { EDGE, TAU, clamp } from './world.js'
 const STAGES = [
+  [120, 75, 99],
+  [65, 65, 62],
+  [55, 60, 33],
+  [45, 50, 13],
+  [30, 35, 0],
+]
+const FAST = [
   [18, 35, 99],
   [12, 33, 62],
   [10, 28, 33],
@@ -16,9 +23,10 @@ export function makeZone(rand) {
   }
   return zones
 }
-export function zoneAt(zones, t) {
-  for (let i = 0; i < STAGES.length; i++) {
-    const [hold, close] = STAGES[i],
+export function zoneAt(zones, t, quick = false) {
+  const stages = quick ? FAST : STAGES
+  for (let i = 0; i < stages.length; i++) {
+    const [hold, close] = stages[i],
       a = zones[i],
       b = zones[i + 1]
     if (t < hold + close) {

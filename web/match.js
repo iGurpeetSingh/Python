@@ -60,7 +60,8 @@ export function promptFor(s, p, world = s.world) {
   if (best)
     return {
       type: 'grab',
-      text: 'Take ' + lootName(best.kind) + (best.level ? ' Lv.' + best.level : ''),
+      text:
+        'Take ' + lootName(best.contents?.[0]?.kind ?? best.kind) + (best.level ? ' Lv.' + best.level : ''),
       id: best.id,
     }
   return null
@@ -183,7 +184,7 @@ export class Match {
     const hub = this.world.sites[3]
     if (this.quick) {
       this.zones = [48, 36, 26, 16, 7, 0].map((r) => ({ x: hub.x, z: hub.z, r }))
-      this.zone = zoneAt(this.zones, 0)
+      this.zone = zoneAt(this.zones, 0, true)
     }
     for (const p of this.players) {
       if (this.quick) {
@@ -283,7 +284,8 @@ export class Match {
       p.previous = p.slot
       p.slot = next
       p.task = null
-      p.cd = Math.max(0.18, p.cd)
+      p.cd = Math.max(0.105, (p.guns[next].readyAt || 0) - this.time)
+      this.inputs.get(p.id).pendingShot = 0
     }
     if (a === 'reload' && !p.task && item.mag < def.mag && item.spare > 0) {
       const total = def.reload * (p.hero === 0 && p.active > 0 ? 0.55 : 1)
@@ -318,14 +320,22 @@ export class Match {
     if (a === 'skill') activate(this, p)
   }
   grab(p, id) {
-    const i = this.loot.findIndex((o) => o.id === id)
+    const i = this.loot.findIndex((o) => o.id === id || o.contents?.some((item) => item.id === id))
     if (i < 0) return
     const obj = this.loot[i],
-      k = obj.kind
-    if (distance(p, obj) > 2.7 || !clearPath(p, obj, this.blocks, 0.5, 0.35) || !award(this, p, k, obj))
+      item = obj.contents ? (obj.id === id ? obj.contents[0] : obj.contents.find((e) => e.id === id)) : obj,
+      k = item.kind
+    if (distance(p, obj) > 2.7 || !clearPath(p, obj, this.blocks, 0.5, 0.35)) return
+    if (!award(this, p, k, item)) {
+      if (!p.bot && k === 19) this.message(p, 'Select a rifle without a 4× scope')
       return
-    if (k < 10 || k === 18) p.foundGun = true
-    this.loot.splice(i, 1)
+    }
+    if (k < 10) p.foundGun = true
+    if (obj.contents) {
+      obj.contents.splice(obj.contents.indexOf(item), 1)
+      this.lootRevision = (this.lootRevision || 0) + 1
+    }
+    if (!obj.contents?.length) this.loot.splice(i, 1)
     if (!p.bot) this.message(p, '+ ' + lootName(k))
   }
   finishTask(p, dt) {
@@ -365,7 +375,18 @@ export class Match {
       k.kills++
       k.cash += 220
     }
-    this.loot.push({ id: this.nextLoot++, x: p.x, z: p.z, kind: 18, gun: p.guns[p.slot] })
+    const contents = []
+    const add = (kind, qty, extra = {}) => {
+      if (qty) contents.push({ id: this.nextLoot++, kind, qty, ...extra })
+    }
+    for (const i of new Set([p.slot, 0, 1, 2])) add(p.guns[i].k, 1, { gun: { ...p.guns[i] } })
+    add(12, p.meds)
+    add(14, p.shields)
+    add(13, p.frags)
+    if (p.vest) add(11, 1, { level: p.vest })
+    if (p.helmet) add(15, 1, { level: p.helmet })
+    add(17, p.cash)
+    this.loot.push({ id: this.nextLoot++, x: p.x, z: p.z, kind: 18, contents })
   }
   kill(p, by) {
     if (!p.alive) return
@@ -447,8 +468,11 @@ export class Match {
     p.ads = k.ads && !weapons[p.guns[p.slot].k].melee && !p.ride && !p.down && p.y < 2
 
     for (const a of k.actions) {
-      if (a === 'tap') k.tap = true
-      else this.action(p, a)
+      if (a === 'tap') {
+        k.tap = true
+        if (!this.buyTime && !p.task && !p.down && !p.ride && p.cd > 0 && p.cd <= 0.15)
+          k.pendingShot = this.time + 0.17
+      } else this.action(p, a)
     }
     k.actions.length = 0
     if (p.flight || this.buyTime > 0) return
@@ -522,7 +546,7 @@ export class Match {
     this.buyTime = this.quick ? Math.max(0, 10 - this.time) : 0
     this.left = Math.max(0, DROP_TIME - this.time)
     updateSkills(this, dt)
-    this.zone = zoneAt(this.zones, Math.max(0, this.quick ? (this.time - 10) * 2.25 : this.time - 12))
+    this.zone = zoneAt(this.zones, Math.max(0, this.quick ? (this.time - 10) * 2.25 : this.time), this.quick)
     this.pings = this.pings.filter((q) => q.until > this.time)
     if (this.walls.some((o) => o.until <= this.time)) {
       this.walls = this.walls.filter((o) => o.until > this.time)
@@ -558,7 +582,10 @@ export class Match {
       }
       this.move(p, k, dt)
       this.finishTask(p, dt)
-      if (k.fire || k.tap) this.shoot(p, k)
+      if (k.fire || k.tap || k.pendingShot >= this.time) {
+        if (p.cd <= 0) k.pendingShot = 0
+        this.shoot(p, k)
+      }
       k.tap = false
       if (distance(p, this.zone) > this.zone.r || this.zone.r === 0)
         this.hurt(p, dt * (this.zone.stage === 6 ? 24 : 2.5 + this.zone.stage * 1.6), null, true)

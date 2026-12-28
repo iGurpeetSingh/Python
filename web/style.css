@@ -1541,3 +1541,73 @@ body:not(.mobile) #shield {
     top: calc(var(--safeT) + 25vh);
   }
 }
+#game #nearby {
+  position: absolute;
+  left: 55%;
+  width: min(19vw, 200px);
+  top: 33%;
+  z-index: 4;
+  background: #081421d9;
+  border-left: 3px solid #ffb63e;
+  box-shadow: 0 4px 14px #0004;
+  color: #fff;
+  font-size: clamp(12px, 3.4vh, 18px);
+}
+#nearby header {
+  padding: 0.28em 0.55em;
+  font-weight: 800;
+  color: #ffd172;
+  letter-spacing: 0.06em;
+}
+#game #nearby section {
+  overflow-y: auto;
+  max-height: 32vh;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#game #nearby section,
+#game #nearby section * {
+  touch-action: pan-y;
+}
+#game #nearby button {
+  position: relative;
+  width: 100%;
+  height: clamp(30px, 8.1vh, 49px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.5em;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid #ffffff34;
+  font-size: inherit;
+}
+#nearby b {
+  font-size: 0.89em;
+  color: #94efff;
+}
+#game #fire svg,
+#game #leftFire svg {
+  stroke: none;
+  fill: currentColor;
+}
+#game #fire {
+  background: radial-gradient(#b56318b3, #342113be);
+}
+#game #scope.active {
+  background: #167378cc;
+  border-color: #76ffff;
+}
+#game #nearby header {
+  position: static;
+  display: block;
+  text-align: left;
+  background: #172b3a;
+}
+#game #nearby {
+  left: 54%;
+  width: min(18vw, 200px);
+}
+#game #nearby section {
+  max-height: 30vh;
+}

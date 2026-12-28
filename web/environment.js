@@ -1,3 +1,4 @@
+import { finish, surface, shadows } from './landscape.js'
 import * as T from 'three'
 import { Batch, ink, gunmetal, white, amber, cyan, unit, mod, plain } from './mesh.js'
 import { elevation, bridges } from './mapGenerator.js'
@@ -22,7 +23,8 @@ export function terrain(scene, ground, world, r) {
     const tint = 0.94 + r() * 0.12
     for (let j = 0; j < 9; j++) dirt.c[n + j] *= tint
   }
-  scene.add(dirt.mesh())
+  const field = surface(dirt, finish('grass', index === 1), 9)
+  scene.add(field)
   geo.dispose()
   hill.dispose()
   // Conform each road edge separately to the same height function used for hit tests.
@@ -39,9 +41,16 @@ export function terrain(scene, ground, world, r) {
     }
     for (let i = 0; i < steps; i++) {
       if (index === 2 && Math.abs(vertex(i, 0)[0]) < 10) continue
-      for (const [l, h, col] of [
+      for (const [l, h, col, raise = 0] of [
+        ...(index === 1
+          ? []
+          : [
+              [-2, -1.94, 0xece0be, 0.012],
+              [1.94, 2, 0xece0be, 0.012],
+              ...(i % 4 < 2 ? [[-0.05, 0.05, 0xe1bd79, 0.012]] : []),
+            ]),
         [-2.7, -2.08, t.sand],
-        [-2.08, 2.08, index === 1 ? 0xb77b55 : 0x9e907d],
+        [-2.08, 2.08, index === 1 ? 0xb77b55 : 0x666363],
         [2.08, 2.7, t.sand],
       ]) {
         const a = vertex(i, l),
@@ -50,14 +59,16 @@ export function terrain(scene, ground, world, r) {
           e = vertex(i, h)
         const color = new T.Color(col)
         for (const p of [a, b, c, a, c, e]) {
-          track.p.push(...p)
+          track.p.push(p[0], p[1] + raise, p[2])
           track.n.push(0, 1, 0)
           track.c.push(color.r, color.g, color.b)
         }
       }
     }
   }
-  scene.add(track.mesh())
+  const roads = surface(track, finish('road'), 6)
+  scene.add(roads)
+  shadows(world, roads, field)
   if (index === 2) {
     ground.box(t.sea, 0, 0.018, 0, 16, 0.05, 308)
     for (let i = 0; i < 145; i++)
