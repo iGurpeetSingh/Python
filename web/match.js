@@ -1,10 +1,16 @@
+import { gun, loadouts } from './weapons.js'
+import { elevation, flightAt, river, bridge } from './mapGenerator.js'
+import { award, bagAction } from './loot.js'
+import { activate, pilotId, updateSkills } from './skills.js'
+import { shoot } from './combat.js'
+import { deploy } from './glooWall.js'
+import { flight, launchPad } from './flight.js'
+import { think, clearPath } from './aiBots.js'
+import { makeZone, zoneAt } from './safeZone.js'
 import {
-  angle,
   buildWorld,
-  camera,
   clamp,
   COUNT,
-  cover,
   distance,
   EDGE,
   heading,
@@ -13,13 +19,12 @@ import {
   landing,
   lootName,
   radial,
-  rayBox,
   rng,
   TAU,
   weapons,
 } from './world.js'
 
-export const DROP_TIME = 14,
+export const DROP_TIME = 16,
   STEP = 1 / 30
 export const cleanName = (name) =>
   String(name || '')
@@ -30,53 +35,17 @@ const names =
   'Atlas Juno Cedar Ace Orion Rook Knox Pike Echo Kira Phoenix Lynx Raj Alta Rio Nell Haze Grey Veda Flint Axel Luna Jet Kai Dev Nova Ghost Ember Cruz Sol Shan Zed'.split(
     ' ',
   )
-const gun = (k) => ({ k, mag: weapons[k].mag, spare: weapons[k].mag * 3 })
 const number = (v, lo, hi) => (Number.isFinite(v) ? clamp(v, lo, hi) : 0)
-const STAGES = [
-  [18, 35, 99],
-  [12, 33, 62],
-  [10, 28, 33],
-  [8, 23, 13],
-  [5, 18, 0],
-]
 const grow = (n, want, speed) => n + clamp(want - n, -speed, speed)
-function makeZone(rand) {
-  const zones = [{ x: 0, z: 0, r: EDGE }]
-  for (const [, , r] of STAGES) {
-    const a = rand() * TAU,
-      last = zones.at(-1),
-      shift = (last.r - r) * (0.3 + rand() * 0.5)
-    zones.push({ x: last.x + Math.sin(a) * shift, z: last.z + Math.cos(a) * shift, r })
-  }
-  return zones
-}
-function zoneAt(zones, t) {
-  for (let i = 0; i < STAGES.length; i++) {
-    const [hold, close] = STAGES[i],
-      a = zones[i],
-      b = zones[i + 1]
-    if (t < hold + close) {
-      const f = clamp((t - hold) / close, 0, 1)
-      return {
-        x: a.x + (b.x - a.x) * f,
-        z: a.z + (b.z - a.z) * f,
-        r: a.r + (b.r - a.r) * f,
-        next: b,
-        stage: i + 1,
-        closing: t >= hold,
-        left: Math.ceil(t < hold ? hold - t : hold + close - t),
-      }
-    }
-    t -= hold + close
-  }
-  return { ...zones.at(-1), stage: 6, left: 0, closing: true, next: zones.at(-1) }
-}
-export function promptFor(s, p) {
+export function promptFor(s, p, world = s.world) {
+  if (p.flight || p.down || !p.alive) return null
   if (p.ride) return { type: 'ride', text: 'Exit buggy' }
   const friend = s.players.find(
     (q) => q.team === p.team && q.down && q.alive && q !== p && distance(q, p) < 3,
   )
   if (friend) return { type: 'revive', text: 'Revive ' + friend.name, id: friend.id }
+  const pad = world.pads.findIndex((o) => distance(p, o) < 2.2)
+  if (pad >= 0) return { type: 'pad', text: 'Launch pad', id: pad }
   const car = s.cars.find((c) => c.driver < 0 && distance(c, p) < 3.6)
   if (car) return { type: 'ride', text: 'Drive buggy', id: car.id }
   let best = null,
@@ -88,24 +57,28 @@ export function promptFor(s, p) {
       d = n
     }
   }
-  if (best) return { type: 'grab', text: 'Take ' + lootName(best.kind), id: best.id }
+  if (best)
+    return {
+      type: 'grab',
+      text: 'Take ' + lootName(best.kind) + (best.level ? ' Lv.' + best.level : ''),
+      id: best.id,
+    }
   return null
 }
-function clearPath(a, b, blocks, ah = 1.35, bh = 1.18) {
-  const x = b.x - a.x,
-    z = b.z - a.z,
-    d = Math.hypot(x, z) || 0.01
-  return cover(blocks, a.x, ah, a.z, x / d, (bh - ah) / d, z / d, d) >= d
-}
 export class Match {
-  constructor(index = 0, size = 1, users = ['Rookie'], seed = Date.now()) {
+  constructor(index = 0, size = 1, users = ['Rookie'], seed = Date.now(), config = {}) {
+    this.quick = !!config.quick
+    if (this.quick) size = 4
+    this.buyTime = this.quick ? 10 : 0
+    this.domes = []
+    this.wallId = 0
     this.world = buildWorld(index)
     this.size = size
     this.rand = rng(seed)
     this.zones = makeZone(this.rand)
     this.zone = zoneAt(this.zones, 0)
     this.time = 0
-    this.phase = 'drop'
+    this.phase = 'play'
     this.left = DROP_TIME
     this.winner = -1
     this.players = []
@@ -125,7 +98,7 @@ export class Match {
       yaw: 0,
     }))
     const offset = this.rand() * TAU
-    for (let i = 0; i < COUNT; i++) {
+    for (let i = 0; i < (this.quick ? 8 : COUNT); i++) {
       const team = Math.floor(i / size),
         a = team * 2.4 + offset
       const r = 30 + Math.sqrt(this.rand()) * 94
@@ -138,7 +111,9 @@ export class Match {
         name: bot ? names[i] : cleanName(users[i]),
         bot,
         ...pos,
-        y: 32,
+        y: 65,
+        base: 0,
+        flight: 'aboard',
         vy: 0,
         yaw: heading(pos, { x: 0, z: 0 }),
         pitch: -0.04,
@@ -146,8 +121,17 @@ export class Match {
         ads: false,
         moving: false,
         speed: 0,
-        hp: 100,
-        armor: bot ? 0 : 25,
+        hp: 200,
+        ep: 40,
+        vest: bot ? 0 : 1,
+        helmet: 0,
+        cash: this.quick ? 1050 : 500,
+        hero: bot ? i % 5 : pilotId(config.heroes?.[i]),
+        active: 0,
+        cool: 0,
+        charges: 2,
+        hits: 0,
+        heads: 0,
         alive: true,
         down: false,
         bleed: 0,
@@ -155,14 +139,18 @@ export class Match {
         damage: 0,
         place: 0,
         slot: 0,
-        guns: [gun(bot ? Math.floor(this.rand() * 4) : 0), gun(4)],
+        guns: [
+          gun(bot ? loadouts[i % loadouts.length] : loadouts.includes(config.guns?.[i]) ? config.guns[i] : 0),
+          gun(4),
+          gun(8),
+        ],
         meds: 2,
         frags: 2,
         shields: 2,
         cd: 0,
         task: null,
         ride: 0,
-        ready: bot,
+
         hit: 0,
         fire: 0,
         autoLootAt: 0,
@@ -180,7 +168,8 @@ export class Match {
       })
     }
     this.brains = this.players.map(() => ({ think: 0, until: 0, target: -1, stuck: 0, turn: 0 }))
-    this.teams = COUNT / size
+    this.teams = this.players.length / size
+    this.launch()
   }
   event(type, data) {
     this.events.push({ id: ++this.sequence, type, ...data })
@@ -189,48 +178,28 @@ export class Match {
   message(p, text) {
     this.event('info', { who: p.id, text })
   }
-  choose(id, x, z, lock = false) {
-    const p = this.players[id]
-    if (!p || p.bot || this.phase !== 'drop') return
-    const pos = landing(this.world, number(x, -EDGE, EDGE), number(z, -EDGE, EDGE))
-    for (const ally of this.players) {
-      if (ally.id === id || (ally.bot && ally.team === p.team && id % this.size === 0)) {
-        const a = (ally.id - id) * 2.2,
-          r = ally === p ? 0 : 4
-        Object.assign(ally, landing(this.world, pos.x + r * Math.sin(a), pos.z + r * Math.cos(a)))
-        ally.yaw = heading(ally, { x: 0, z: 0 })
-        this.inputs.get(ally.id).yaw = ally.yaw
-      }
-    }
-    p.ready = !!lock
-    if (this.players.every((q) => q.ready)) this.launch()
-  }
   launch() {
-    this.phase = 'play'
-    this.time = 0
-    const humans = this.players.filter((q) => !q.bot)
-    // Keep opposing AI away from human landing sites at the start.
-    for (const p of this.players) {
-      if (!p.bot || humans.some((q) => q.team === p.team)) continue
-      if (humans.some((q) => distance(p, q) < 48)) {
-        const lead = this.players[p.team * this.size]
-        for (let n = 0; n < 24; n++) {
-          const a = this.rand() * TAU,
-            r = 68 + this.rand() * 62
-          const x = p === lead ? Math.sin(a) * r : lead.x + Math.sin(a) * 6
-          const z = p === lead ? Math.cos(a) * r : lead.z + Math.cos(a) * 6
-          Object.assign(p, landing(this.world, x, z))
-          if (humans.every((q) => distance(p, q) >= 48)) break
-        }
-      }
+    const hub = this.world.sites[3]
+    if (this.quick) {
+      this.zones = [48, 36, 26, 16, 7, 0].map((r) => ({ x: hub.x, z: hub.z, r }))
+      this.zone = zoneAt(this.zones, 0)
     }
     for (const p of this.players) {
-      p.y = 32
-      p.vy = -6.8
-      if (p.bot && this.players.some((q) => !q.bot && q.team === p.team)) {
-        const q = humans.find((q) => q.team === p.team)
-        Object.assign(p, landing(this.world, q.x + 9 * Math.cos(p.id * 2), q.z + 9 * Math.sin(p.id * 2)))
+      if (this.quick) {
+        Object.assign(p, landing(this.world, hub.x + ((p.id % 4) - 1.5) * 3, hub.z + (p.team ? -21 : 21)))
+        p.flight = ''
+        p.y = 0
+        p.base = elevation(this.world.index, p.x, p.z)
+        p.yaw = heading(p, hub)
+      } else {
+        p.land = { x: p.x, z: p.z }
+        p.depart = this.players.some((q) => !q.bot && q.team === p.team)
+          ? 16
+          : clamp((p.x + 122) / 15.25, 0.65, 15.35)
+        Object.assign(p, flightAt(0))
+        p.yaw = 1.765
       }
+      this.inputs.get(p.id).yaw = p.yaw
     }
     this.event('start', {})
   }
@@ -270,7 +239,9 @@ export class Match {
     Object.assign(p, landing(this.world, p.x + 2 * Math.cos(p.yaw), p.z + 2 * Math.sin(p.yaw)))
   }
   action(p, a) {
-    if (p.down || p.y > 2) return
+    if (p.down || p.flight || !p.alive) return
+    if (!p.ride && a.includes(':')) return bagAction(this, p, a)
+    if (this.buyTime > 0 && !a.startsWith('slot') && a !== 'swap') return
     const item = p.guns[p.slot],
       def = weapons[item.k]
     if (a === 'use') {
@@ -279,6 +250,7 @@ export class Match {
         this.message(p, 'Move closer to loot or a buggy')
         return
       }
+      if (hint.type === 'pad') return launchPad(this, p, hint.id)
       if (hint.type === 'ride') {
         if (p.ride) this.exitCar(p)
         else {
@@ -304,16 +276,22 @@ export class Match {
       const n = a === 'crouch' ? 1 : 2
       p.stance = p.stance === n ? 0 : n
     }
-    if (a === 'slot0' || a === 'slot1' || a === 'swap') {
-      p.slot = a === 'swap' ? 1 - p.slot : Number(a[4])
+    if (a === 'slot0' || a === 'slot1' || a === 'slot2' || a === 'swap') {
+      p.slot = a === 'swap' ? (p.slot + 1) % 3 : Number(a[4])
       p.task = null
       p.cd = Math.max(0.18, p.cd)
     }
-    if (a === 'reload' && !p.task && item.mag < def.mag && item.spare > 0)
-      p.task = { type: 'Reloading', left: def.reload, total: def.reload }
+    if (a === 'reload' && !p.task && item.mag < def.mag && item.spare > 0) {
+      const total = def.reload * (p.hero === 0 && p.active > 0 ? 0.55 : 1)
+      p.task = { type: 'Reloading', left: total, total }
+      this.event('reload', { who: p.id })
+    }
     if (a === 'heal' && !p.task) {
-      if (p.hp >= 100 || !p.meds) this.message(p, p.meds ? 'Health full' : 'No medkits')
-      else p.task = { type: 'Healing', left: 2.4, total: 2.4 }
+      if (p.hp >= 200 || !p.meds) this.message(p, p.meds ? 'Health full' : 'No medkits')
+      else {
+        p.task = { type: 'Healing', left: 3, total: 3 }
+        this.event('heal', { who: p.id })
+      }
     }
     const s = Math.sin(p.yaw),
       c = Math.cos(p.yaw)
@@ -321,7 +299,7 @@ export class Match {
       this.grenades.push({
         x: p.x,
         z: p.z,
-        y: p.y + height(p) * 0.8,
+        y: p.base + p.y + height(p) * 0.8,
         dx: s * 16,
         dz: -c * 16,
         dy: 6 + Math.sin(p.pitch) * 11,
@@ -332,51 +310,17 @@ export class Match {
       p.cd = 0.5
       p.task = null
     }
-    if (a === 'shield' && p.shields > 0) {
-      const alongX = Math.abs(c) > 0.7
-      const b = {
-        type: 'shield',
-        x: p.x + s * 3,
-        z: p.z - c * 3,
-        w: alongX ? 4.8 : 0.4,
-        d: alongX ? 0.4 : 4.8,
-        h: 2.65,
-        until: this.time + 16,
-      }
-      if (
-        this.blocks.some(
-          (o) => Math.abs(o.x - b.x) < (o.w + b.w) / 2 && Math.abs(o.z - b.z) < (o.d + b.d) / 2,
-        ) ||
-        this.players.some((q) => q.alive && inside(b, q.x, q.z, 0.5))
-      ) {
-        this.message(p, 'Barrier blocked')
-        return
-      }
-      this.walls.push(b)
-      this.blocks.push(b)
-      p.shields--
-    }
+    if (a === 'shield') deploy(this, p)
+    if (a === 'skill') activate(this, p)
   }
   grab(p, id) {
     const i = this.loot.findIndex((o) => o.id === id)
     if (i < 0) return
     const obj = this.loot[i],
       k = obj.kind
-    if (!clearPath(p, obj, this.blocks, 0.45, 0.3)) return
-    if (k < 5) {
-      const old = p.guns[p.slot]
-      p.guns[p.slot] = obj.gun || gun(k)
-      p.task = null
-      this.loot.push({ id: this.nextLoot++, x: obj.x, z: obj.z, kind: old.k, gun: old })
-    }
-    if (k === 5) for (const g of p.guns) g.spare += weapons[g.k].mag * 2
-    if (k === 6) {
-      if (p.armor >= 100) return
-      p.armor = Math.min(100, p.armor + 55)
-    }
-    if (k === 7) p.meds++
-    if (k === 8) p.frags++
-    if (k === 9) p.shields++
+    if (distance(p, obj) > 2.7 || !clearPath(p, obj, this.blocks, 0.5, 0.35) || !award(this, p, k, obj))
+      return
+    if (k < 10 || k === 18) p.foundGun = true
     this.loot.splice(i, 1)
     if (!p.bot) this.message(p, '+ ' + lootName(k))
   }
@@ -390,14 +334,14 @@ export class Match {
         return
       }
     }
-    if ((task.left -= dt) > 0) return
+    if ((task.left -= dt) > 1e-6) return
     if (task.type === 'Reloading') {
       const w = p.guns[p.slot],
         n = Math.min(weapons[w.k].mag - w.mag, w.spare)
       w.spare -= n
       w.mag += n
     } else if (task.type === 'Healing') {
-      p.hp = Math.min(100, p.hp + 65)
+      p.hp = Math.min(200, p.hp + 85)
       p.meds--
     } else {
       const q = this.players[task.target]
@@ -409,6 +353,16 @@ export class Match {
     }
     p.task = null
   }
+  reward(p, by) {
+    p.killer = this.players[by]?.name || 'Storm'
+    p.deadAt = this.time
+    const k = this.players[by]
+    if (k && k.team !== p.team) {
+      k.kills++
+      k.cash += 220
+    }
+    this.loot.push({ id: this.nextLoot++, x: p.x, z: p.z, kind: 18, gun: p.guns[p.slot] })
+  }
   kill(p, by) {
     if (!p.alive) return
     p.alive = false
@@ -416,13 +370,7 @@ export class Match {
     p.down = false
     p.task = null
     this.exitCar(p)
-    const killer = by != null ? this.players[by] : null
-    if (killer && killer.team !== p.team) killer.kills++
-    const g = p.guns[p.slot]
-    this.loot.push(
-      { id: this.nextLoot++, x: p.x, z: p.z, kind: g.k, gun: g },
-      { id: this.nextLoot++, x: p.x + 0.85, z: p.z, kind: 5 },
-    )
+    this.reward(p, by)
     this.event('kill', { who: by ?? -1, target: p.id })
     const team = this.players.filter((q) => q.team === p.team)
     if (team.some((q) => q.alive && !q.down)) return
@@ -432,23 +380,35 @@ export class Match {
         q.hp = 0
         q.down = false
         q.task = null
-        const k = this.players[q.downBy]
-        if (k && k.team !== q.team) k.kills++
+        this.reward(q, q.downBy)
         this.event('kill', { who: q.downBy ?? -1, target: q.id })
       }
     for (const q of team) q.place = this.teams
     this.teams--
   }
-  hurt(p, amount, by, zone = false) {
+  hurt(p, amount, by, zone = false, head = false) {
     if (!p.alive || (!zone && this.players[by]?.team === p.team && p.id !== by)) return
-    const blocked = zone || p.down ? 0 : Math.min(p.armor, amount * 0.58)
-    p.armor -= blocked
-    p.hp -= amount - blocked
+    if (!zone && !p.down)
+      amount *= (1 - (head ? p.helmet * 0.16 : p.vest * 0.125)) * (p.hero === 0 && p.active > 0 ? 0.57 : 1)
+    amount = Math.min(amount, p.hp)
+    p.hp -= amount
     p.hit = 0.24
     if (!zone) {
       const attacker = this.players[by]
-      if (attacker && attacker !== p) attacker.damage += amount
-      this.event('hit', { who: by, target: p.id, n: Math.round(amount), x: p.x, y: p.y + height(p), z: p.z })
+      if (attacker && attacker !== p) {
+        attacker.damage += amount
+        attacker.hits++
+        if (head) attacker.heads++
+      }
+      this.event('hit', {
+        head,
+        who: by,
+        target: p.id,
+        n: Math.round(amount),
+        x: p.x,
+        y: p.base + p.y + height(p),
+        z: p.z,
+      })
       if (p.task?.type !== 'Reloading') p.task = null
     }
     if (p.hp > 0) return
@@ -465,113 +425,63 @@ export class Match {
     } else this.kill(p, by ?? p.downBy)
   }
   shoot(p, k) {
-    const w = p.guns[p.slot],
-      def = weapons[w.k]
-    if (p.cd > 0 || p.task || p.down || p.ride || p.y > 2) return
-    if (!w.mag) {
-      if (w.spare) this.action(p, 'reload')
-      else if (p.guns[1 - p.slot].mag) this.action(p, 'swap')
-      return
-    }
-    w.mag--
-    p.cd = def.rate
-    p.fire = 0.08
-    const eye = p.y + height(p) * 0.86
-    const cam = camera(
-      p,
-      p.yaw,
-      p.pitch,
-      p.ads ? this.blocks : this.world.cameraBlocks.concat(this.walls),
-      p.ads,
-    )
-    const dmg = new Map()
-    for (let shot = 0; shot < (def.pellets || 1); shot++) {
-      const spread =
-        def.spread * (p.ads && !def.pellets ? 0.32 : 1) * (p.moving ? 1.18 : 1) * (p.stance ? 0.7 : 1)
-      let dx = cam.fx + (this.rand() - 0.5) * spread,
-        dy = cam.fy + (this.rand() - 0.5) * spread,
-        dz = cam.fz + (this.rand() - 0.5) * spread
-      const d = Math.hypot(dx, dy, dz)
-      dx /= d
-      dy /= d
-      dz /= d
-      let max = cover(this.blocks, cam.x, cam.y, cam.z, dx, dy, dz, def.range)
-      if (dy < 0) max = Math.min(max, -cam.y / dy)
-      let victim = null,
-        head = false
-      for (const q of this.players) {
-        if (!q.alive || q.team === p.team || q.y > 2) continue
-        const dist = distance(q, p),
-          h = height(q)
-        const assist = !p.bot && k.assist ? Math.min(dist * 0.035, 1.1) : 0
-        const extent = (q.ride ? 1.55 : 0.82) + assist * 2
-        const box = { x: q.x, z: q.z, w: extent, d: extent, h: h + assist * 2 }
-        const hit = rayBox(cam.x, cam.y - q.y + assist, cam.z, dx, dy, dz, box, max)
-        if (hit >= max || !clearPath(p, q, this.blocks, eye, q.y + h * 0.69)) continue
-        max = hit
-        victim = q
-        head = cam.y + hit * dy - q.y > h * 0.79 && cam.y + hit * dy - q.y <= h
-      }
-      if (victim) {
-        const n = def.damage * (head ? 1.65 : 1) * (p.bot ? 0.42 : 1) * (max > def.range * 0.65 ? 0.8 : 1)
-        dmg.set(victim, (dmg.get(victim) || 0) + n)
-      }
-      if (!shot)
-        this.event('shot', {
-          who: p.id,
-          x: p.x,
-          y: eye,
-          z: p.z,
-          tx: cam.x + dx * max,
-          ty: cam.y + dy * max,
-          tz: cam.z + dz * max,
-        })
-    }
-    for (const [q, n] of dmg) this.hurt(q, n, p.id)
-    if (w.mag === 0 && w.spare) this.action(p, 'reload')
+    shoot(this, p, k)
   }
   move(p, k, dt) {
     p.yaw = k.yaw
     p.pitch = k.pitch
-    p.ads = k.ads && !p.ride && !p.down && p.y < 2
-    const air = p.y > 2
-    if (!air)
-      for (const a of k.actions) {
-        if (a === 'tap') k.tap = true
-        else this.action(p, a)
-      }
-    k.actions = []
+    p.ads = k.ads && !weapons[p.guns[p.slot].k].melee && !p.ride && !p.down && p.y < 2
+
+    for (const a of k.actions) {
+      if (a === 'tap') k.tap = true
+      else this.action(p, a)
+    }
+    k.actions.length = 0
+    if (p.flight || this.buyTime > 0) return
     const s = Math.sin(p.yaw),
       c = Math.cos(p.yaw)
     const len = Math.max(1, Math.hypot(k.mx, k.mz))
-    const speed = air
-      ? 8
-      : p.ride
-        ? 19
-        : p.down
-          ? 1.25
-          : p.task?.type === 'Reviving'
-            ? 0
-            : p.stance === 2
-              ? 1.6
-              : p.stance === 1
-                ? 3
-                : p.ads || p.task?.type === 'Healing'
-                  ? 3.65
-                  : k.run
-                    ? 8
-                    : 5.45
-    const dx = ((k.mx * c + k.mz * s) / len) * speed * dt,
+    let speed = p.ride
+      ? 19
+      : p.down
+        ? 1.25
+        : p.task?.type === 'Reviving'
+          ? 0
+          : p.stance === 2
+            ? 1.6
+            : p.stance === 1
+              ? 3
+              : p.ads || p.task?.type === 'Healing'
+                ? 3.65
+                : k.run
+                  ? 8
+                  : 5.45
+    if (!p.ride && !p.down) {
+      if (p.boost) speed *= 1.21
+      if (speed >= 8 && p.hero === 3) speed *= 1.15
+      if (weapons[p.guns[p.slot].k].melee) speed *= 1.12
+      if (this.world.index === 2 && river(p.x) && !bridge(p.z)) speed *= 0.6
+    }
+    let dx = ((k.mx * c + k.mz * s) / len) * speed * dt,
       dz = ((k.mx * s - k.mz * c) / len) * speed * dt
+    if (p.hero === 4 && p.active > 0 && !p.down && !p.ride) {
+      dx = Math.sin(p.dashYaw) * 35 * dt
+      dz = -Math.cos(p.dashYaw) * 35 * dt
+    }
     p.speed = Math.hypot(dx, dz) / dt
     p.moving = p.speed > 0.3
     const margin = p.ride ? 1.25 : 0.4
-    const blocked = (x, z) => this.blocks.some((o) => p.y < o.h && inside(o, x, z, margin))
+    const blocked = (x, z) =>
+      this.blocks.some((o) => o.type !== 'roof' && p.base + p.y < o.h && inside(o, x, z, margin))
     const before = { x: p.x, z: p.z }
-    if (air || !blocked(p.x + dx, p.z)) p.x += dx
-    if (air || !blocked(p.x, p.z + dz)) p.z += dz
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.38))
+    for (let i = 0; i < steps; i++) {
+      if (!blocked(p.x + dx / steps, p.z)) p.x += dx / steps
+      if (!blocked(p.x, p.z + dz / steps)) p.z += dz / steps
+    }
     Object.assign(p, radial(p.x, p.z, EDGE - margin))
-    if (p.bot && p.moving && !air) {
+    p.base = elevation(this.world.index, p.x, p.z)
+    if (p.bot && p.moving) {
       const b = this.brains[p.id]
       if (distance(before, p) < speed * dt * 0.3) {
         b.stuck += dt
@@ -584,114 +494,21 @@ export class Match {
     }
     if (p.ride) Object.assign(this.cars[p.ride - 1], { x: p.x, z: p.z, yaw: p.yaw })
     if (p.y > 0 || p.vy > 0) {
-      if (!air) p.vy -= 16 * dt
+      p.vy -= 16 * dt
       p.y += p.vy * dt
-      if (air && p.y <= 2) {
-        Object.assign(p, landing({ ...this.world, blocks: this.blocks }, p.x, p.z, 0.7))
-        p.y = 0
-        p.vy = 0
-      }
       if (p.y <= 0) {
         p.y = 0
         p.vy = 0
       }
     }
   }
-  bot(p, k) {
-    if (p.y > 2) return
-    const b = this.brains[p.id],
-      t = this.time
-    const danger = distance(p, this.zone) > this.zone.r - 4
-    const dest = this.zone.next
-    k.run = true
-    k.mx = 0
-    k.mz = 0
-    k.fire = false
-    if (p.down) {
-      k.mz = 0.4
-      k.yaw = heading(p, dest)
-      return
-    }
-    if (b.think <= t) {
-      b.think = t + 0.19 + this.rand() * 0.19
-      const range = weapons[p.guns[p.slot].k].range
-      let best = Math.min(t < 25 ? 35 : 48, range * 0.94),
-        ally = null
-      b.target = -1
-      for (const q of this.players) {
-        if (!q.alive || q === p || q.y > 2) continue
-        const d = distance(p, q)
-        if (p.team === q.team) {
-          if (q.down && d < 23 && (!ally || d < distance(p, ally))) ally = q
-          continue
-        }
-        if (d >= best || !clearPath(p, q, this.blocks, height(p) * 0.82, height(q) * 0.64)) continue
-        best = d
-        b.target = q.id
-      }
-      b.rescue = ally?.id
-      if (!p.task && p.hp < 48 && p.meds && best > 12) this.action(p, 'heal')
-      if (b.target < 0 && t > b.until) {
-        b.until = t + 3 + this.rand() * 3
-        const a = this.rand() * TAU,
-          r = this.rand() * dest.r * 0.8
-        b.goal =
-          t < 27
-            ? radial(p.x + Math.cos(a) * 15, p.z + Math.sin(a) * 15, 136)
-            : { x: dest.x + Math.cos(a) * r, z: dest.z + Math.sin(a) * r }
-      }
-    }
-    const enemy = this.players[b.target],
-      pal = this.players[b.rescue]
-    if (pal?.alive && pal.down && (!enemy || distance(p, enemy) > 10)) {
-      k.yaw = heading(p, pal)
-      if (distance(p, pal) < 2.9) {
-        if (!p.task) this.action(p, 'use')
-        return
-      }
-      k.mz = 1
-    } else if (enemy?.alive) {
-      const d = distance(p, enemy),
-        a = heading(p, enemy)
-      k.yaw += clamp(angle(a - k.yaw), -0.21, 0.21)
-      k.pitch =
-        Math.atan2(height(enemy) * 0.62 - height(p) * 0.87, Math.max(d, 1)) + (this.rand() - 0.5) * 0.13
-      k.ads = true
-      k.yaw += (this.rand() - 0.5) * 0.116
-      k.fire = t > 5.65 && Math.abs(angle(k.yaw - a)) < 0.17 && this.rand() < 0.098
-      k.mx = Math.sin(t * 1.9 + p.id) * 0.7
-      k.mz = d > 19 ? 0.78 : d < 6 ? -0.7 : 0
-      if (danger) {
-        k.mx = Math.sin(heading(p, dest) - k.yaw)
-        k.mz = Math.cos(heading(p, dest) - k.yaw)
-      }
-      if (!danger) return
-    } else {
-      k.ads = false
-      const leader = this.players.find((q) => q.team === p.team && q.alive && !q.down)
-      const friend = leader && leader !== p && distance(p, leader) > 7
-      let to = danger ? dest : friend ? leader : b.goal || dest
-      if (leader && !leader.bot && leader !== p && !danger && !friend) to = leader
-      k.yaw = heading(p, to)
-      k.pitch = 0
-      k.mz = distance(p, to) > (to === leader ? 4 : 2) ? 1 : 0
-    }
-    if (b.turn > t) {
-      k.yaw += b.side * 1.58
-      k.mz = 1
-      k.mx = 0
-      k.fire = false
-    }
-  }
   tick(dt = STEP) {
     if (this.phase === 'end') return
-    if (this.phase === 'drop') {
-      this.left -= dt
-      if (this.left <= 0) this.launch()
-      return
-    }
     this.time += dt
-    this.zone = zoneAt(this.zones, Math.max(0, this.time - 5))
+    this.buyTime = this.quick ? Math.max(0, 10 - this.time) : 0
+    this.left = Math.max(0, DROP_TIME - this.time)
+    updateSkills(this, dt)
+    this.zone = zoneAt(this.zones, Math.max(0, this.quick ? (this.time - 10) * 2.25 : this.time - 12))
     this.pings = this.pings.filter((q) => q.until > this.time)
     if (this.walls.some((o) => o.until <= this.time)) {
       this.walls = this.walls.filter((o) => o.until > this.time)
@@ -707,10 +524,20 @@ export class Match {
         continue
       }
       const k = this.inputs.get(p.id)
-      if (p.bot) this.bot(p, k)
-      if (!p.bot && p.y === 0 && !p.ride && !p.down && this.time > p.autoLootAt) {
+      if (p.flight) {
+        flight(this, p, k, dt)
+        continue
+      }
+      if (p.bot && !this.buyTime) think(this, p, k)
+      if (p.y === 0 && !p.ride && !p.down && this.time > p.autoLootAt) {
         const nearby = this.loot.find(
-          (o) => o.kind >= 5 && (o.kind !== 6 || p.armor < 100) && distance(p, o) < 1.4,
+          (o) =>
+            o.kind >= 10 &&
+            o.kind < 18 &&
+            (o.kind !== 11 || p.vest < o.level) &&
+            (o.kind !== 15 || p.helmet < o.level) &&
+            (o.kind !== 16 || p.ep < 100) &&
+            distance(p, o) < 1.4,
         )
         if (nearby) this.grab(p, nearby.id)
         p.autoLootAt = this.time + 0.24
@@ -723,24 +550,24 @@ export class Match {
         this.hurt(p, dt * (this.zone.stage === 6 ? 24 : 2.5 + this.zone.stage * 1.6), null, true)
     }
     for (const g of this.grenades) {
-      if (g.y > 0) {
+      if (g.y > elevation(this.world.index, g.x, g.z)) {
         const x = g.x + g.dx * dt,
           z = g.z + g.dz * dt
-        if (this.blocks.some((o) => inside(o, x, z, 0.08) && o.h > g.y)) {
+        if (this.blocks.some((o) => inside(o, x, z, 0.08) && o.h > g.y && (!o.bottom || o.bottom < g.y))) {
           g.dx *= -0.3
           g.dz *= -0.3
         } else {
           g.x = x
           g.z = z
         }
-        g.y = Math.max(0, g.y + g.dy * dt)
+        g.y = Math.max(elevation(this.world.index, g.x, g.z), g.y + g.dy * dt)
         g.dy -= 12 * dt
       }
       if ((g.left -= dt) <= 0) {
         this.event('boom', { x: g.x, y: g.y, z: g.z })
         for (const p of this.players) {
           const d = distance(p, g)
-          if (p.alive && p.y < 2 && d < 9 && clearPath(g, p, this.blocks, g.y + 0.25, 1))
+          if (p.alive && !p.flight && p.y < 2 && d < 9 && clearPath(g, p, this.blocks, g.y + 0.25, 1))
             this.hurt(p, 155 * (1 - d / 9), g.who)
         }
       }
@@ -759,6 +586,9 @@ export class Match {
     const { phase, left, time, zone, players, walls, grenades, cars, pings, winner, teams } = this
     return {
       phase,
+      quick: this.quick,
+      buyTime: this.buyTime,
+      domes: this.domes,
       left,
       time,
       zone,

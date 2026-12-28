@@ -1,4 +1,15 @@
+import { Lobby, showHero, bindLobby } from './lobby.js'
+import { audioManager } from './audioManager.js'
+import { mapping, orientationGuard, requestLandscape, stickAxis } from './playerController.js'
+import { weapons, price, stock, lootName, loadouts } from './weapons.js'
+import { pilotId } from './skills.js'
+import { inShop } from './loot.js'
+import { distance } from './world.js'
 import {
+  Backpack,
+  Smartphone,
+  Zap,
+  LockKeyhole,
   createElement,
   Volume2,
   VolumeX,
@@ -15,9 +26,6 @@ import {
   ChevronsUp,
   Crosshair,
   Scan,
-  ArrowBigUpDash,
-  ChevronsDown,
-  ArrowDownToLine,
   RotateCw,
   BriefcaseMedical,
   Bomb,
@@ -27,13 +35,17 @@ import {
   Check,
   Copy,
 } from 'lucide'
-import { buildWorld, islands, clamp, heading, angle, TAU } from './world.js'
+import { buildWorld, islands, clamp, angle } from './world.js'
 import { Match, STEP, cleanName } from './match.js'
-import { mapArt, miniature, tactical, colors } from './map.js'
-import { drawHud, resizeHud } from './hud.js'
+import { mapArt, miniature, tactical } from './map.js'
+import { drawHud, resizeHud } from './hudControls.js'
 import { View } from './graphics.js'
 const $ = (id) => document.getElementById(id)
 const icons = {
+  lock: LockKeyhole,
+  bag: Backpack,
+  phone: Smartphone,
+  skill: Zap,
   sound: Volume2,
   mute: VolumeX,
   pencil: Pencil,
@@ -50,9 +62,6 @@ const icons = {
   fast: ChevronsUp,
   crosshair: Crosshair,
   aim: Scan,
-  jump: ArrowBigUpDash,
-  crouch: ChevronsDown,
-  prone: ArrowDownToLine,
   reload: RotateCw,
   med: BriefcaseMedical,
   bomb: Bomb,
@@ -70,6 +79,11 @@ const modes = { 1: 'Solo', 2: 'Duo', 4: 'Squad' }
 const preferTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1
 let opts = {
   name: 'Rookie',
+  hero: 0,
+  gun: 0,
+  quick: false,
+  hudSize: 100,
+  hudAlpha: 94,
   map: 0,
   size: 1,
   volume: true,
@@ -94,43 +108,15 @@ function toast(text, ms = 2050) {
   clearTimeout(timeout)
   timeout = setTimeout(() => ($('toast').hidden = true), ms)
 }
-let audio
-function enableAudio() {
-  if (!opts.volume) return
-  try {
-    audio ??= new AudioContext()
-    if (audio.state === 'suspended') audio.resume()
-  } catch {}
-}
-// Short transients for combat feedback. No soundtrack or network audio.
-function effect(type, level = 1) {
-  if (!audio || !opts.volume || audio.state !== 'running' || level < 0.04) return
-  const t = audio.currentTime,
-    amp = audio.createGain(),
-    dur = type === 'boom' ? 0.57 : type === 'shot' ? 0.13 : 0.08
-  let src
-  if (type === 'boom' || type === 'shot') {
-    const buf = audio.createBuffer(1, Math.ceil(audio.sampleRate * dur), audio.sampleRate),
-      data = buf.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-    src = audio.createBufferSource()
-    src.buffer = buf
-    const f = audio.createBiquadFilter()
-    f.frequency.value = type === 'boom' ? 289 : 1350
-    src.connect(f)
-    f.connect(amp)
-  } else {
-    src = audio.createOscillator()
-    src.frequency.setValueAtTime(type === 'hit' ? 750 : 350, t)
-    src.frequency.exponentialRampToValueAtTime(124, t + dur)
-    src.connect(amp)
-  }
-  amp.gain.setValueAtTime(level * (type === 'shot' ? 0.18 : 0.1), t)
-  amp.gain.exponentialRampToValueAtTime(0.001, t + dur)
-  amp.connect(audio.destination)
-  src.start()
-  src.stop(t + dur)
-}
+opts.hero = pilotId(opts.hero)
+if (!loadouts.includes(opts.gun)) opts.gun = 0
+if (![1, 2, 4].includes(opts.size) || opts.quick) opts.size = 4
+if (![0, 1, 2].includes(opts.map)) opts.map = 0
+if (preferTouch) opts.touch = true
+const { effect, enableAudio } = audioManager(opts)
+let lobby,
+  blocked = () => false
+const firing = new Set()
 const worlds = islands.map((_, i) => buildWorld(i)),
   maps = worlds.map(mapArt)
 let view,
@@ -166,6 +152,9 @@ let look = null,
   lastSend = 0
 const mobile = () => opts.touch
 function sync() {
+  showHero(opts)
+  $('game').style.setProperty('--hudSize', opts.hudSize / 100)
+  $('game').style.setProperty('--hudAlpha', opts.hudAlpha / 100)
   $('callsign').textContent = opts.name
   $('mapName').textContent = islands[opts.map].name
   $('mapThumb').getContext('2d').drawImage(maps[opts.map], 267, 295, 360, 216, 0, 0, 300, 180)
@@ -175,9 +164,10 @@ function sync() {
     b.setAttribute('aria-pressed', on)
   })
   $('sound').replaceChildren(icon(opts.volume ? 'sound' : 'mute'))
-  $('matchInfo').textContent =
-    '32 players   •   ' +
-    (opts.size === 1 ? 'Solo vs bots' : opts.size === 2 ? 'You + 1 AI teammate' : 'You + 3 AI teammates')
+  $('matchInfo').textContent = opts.quick
+    ? '4 vs 4   •   10s buy phase'
+    : '28 players   •   ' +
+      (opts.size === 1 ? 'Solo vs bots' : opts.size === 2 ? 'You + 1 AI teammate' : 'You + 3 AI teammates')
   document.body.classList.toggle('mobile', mobile())
   if (view && view.quality !== opts.quality) {
     view.quality = opts.quality
@@ -185,20 +175,35 @@ function sync() {
   }
   save()
 }
+function sprint(on) {
+  const b = $('sprint')
+  if (b.classList.contains('active') === on) return
+  b.classList.toggle('active', on)
+  b.replaceChildren(icon(on ? 'lock' : 'fast'))
+}
 function reset() {
+  firing.clear()
   held = ads = run = false
   mx = mz = 0
   keys.clear()
   actions = []
   look = moving = shooting = drag = null
   $('stick').firstElementChild.style.transform = ''
-  $('sprint').classList.remove('active')
+  sprint(false)
 }
 function unlock() {
   if (document.pointerLockElement) document.exitPointerLock()
 }
-async function lock() {
-  if (!mobile() && screen === 'play' && !dialog && !document.pointerLockElement) {
+async function lock(force = false) {
+  if (
+    !mobile() &&
+    screen === 'play' &&
+    !dialog &&
+    !document.pointerLockElement &&
+    !blocked() &&
+    (force || state?.players[me].flight !== 'aboard') &&
+    !state?.buyTime
+  ) {
     try {
       await $('world').requestPointerLock()
     } catch {}
@@ -206,6 +211,7 @@ async function lock() {
 }
 function modal(title, content, kind = 'normal', wide = false, closable = true) {
   dialog = kind
+  $('panel').classList.remove('win')
   reset()
   unlock()
   $('overlay').hidden = false
@@ -246,7 +252,7 @@ function editPilot() {
 function settings() {
   modal(
     'Settings',
-    '<label>Sound effects<input type="checkbox" id="vol"></label><label>Camera sensitivity <span id="sense"></span></label><input type="range" min="35" max="185" id="speed" aria-label="Camera sensitivity"><label>Touch controls<input type="checkbox" id="touch"></label><label>Aim assist<input type="checkbox" id="assist"></label><label>Low resolution<input type="checkbox" id="quality"></label><button id="save" class="primary">Done</button>',
+    '<label>Sound effects<input type="checkbox" id="vol"></label><label>Camera sensitivity <span id="sense"></span></label><input type="range" min="35" max="185" id="speed" aria-label="Camera sensitivity"><label>Button size <span id="sizeValue"></span></label><input id="sizeRange" type="range" min="85" max="110" aria-label="Button size"><label>HUD opacity <span id="alphaValue"></span></label><input id="alphaRange" type="range" min="50" max="100" aria-label="HUD opacity"><label>Touch controls<input type="checkbox" id="touch"></label><label>Aim assist<input type="checkbox" id="assist"></label><label>Low resolution<input type="checkbox" id="quality"></label><button id="save" class="primary">Done</button>',
   )
   for (const [id, key] of [
     ['vol', 'volume'],
@@ -259,6 +265,20 @@ function settings() {
       sync()
     }
   }
+  for (const [prefix, key] of [
+    ['size', 'hudSize'],
+    ['alpha', 'hudAlpha'],
+  ]) {
+    const slider = $(prefix + 'Range')
+    slider.value = opts[key]
+    slider.oninput = () => {
+      opts[key] = +slider.value
+      $(prefix + 'Value').textContent = slider.value + '%'
+      sync()
+    }
+    slider.oninput()
+  }
+  $('touch').disabled = preferTouch
   $('quality').checked = opts.quality < 0.9
   $('quality').onchange = () => {
     opts.quality = $('quality').checked ? 0.73 : 1
@@ -279,24 +299,26 @@ function help() {
     ['Look', 'Mouse / drag'],
     ['Fire', 'Left click'],
     ['Aim', 'Right click'],
-    ['Jump', 'Space'],
+    ['Eject / chute / jump', 'Space'],
     ['Sprint', 'Shift'],
     ['Crouch / prone', 'C / Z'],
-    ['Switch gun', '1 / 2 / Wheel'],
+    ['Switch gun', '1 / 2 / 3'],
     ['Reload', 'R'],
     ['Take / drive / revive', 'F'],
-    ['Heal', 'H'],
-    ['Throw frag', 'G'],
-    ['Place barrier', 'Q'],
+    ['Heal', '4'],
+    ['Throw frag', 'X'],
+    ['Gloo wall', 'G'],
+    ['Pilot skill', 'Q'],
+    ['Backpack / shop', 'B / E'],
     ['Map / ping', 'M + click'],
     ['Pause menu', 'Esc / P'],
     ['Spectate ally', 'N'],
   ]
   modal(
     'Field guide',
-    '<p>Pick a landing spot, find gear and stay inside the blue circle. The dashed line shows the next safe zone. The last team standing wins.</p><div class="keys">' +
+    '<p>Eject over an island, steer in flight and stay inside the safe zone. In Clash, buy gear before the round starts. The dashed line shows the next safe zone. The last team standing wins.</p><div class="keys">' +
       list.map(([a, b]) => '<div>' + a + '<kbd>' + b + '</kbd></div>').join('') +
-      '</div><p><b>Touch</b> · Move with the left stick. Swipe on the right to look, hold the crosshair to fire, and tap the weapon to switch. Tap the map to mark a location. Move close to loot, a buggy or a downed teammate for the action button.</p><button id="save" class="primary">Got it</button>',
+      '</div><p><b>Touch</b> · Move with the left stick. Swipe on the right to look, hold the crosshair to fire, and tap a slot to switch. Drag fully up to run hands-free. Tap the stick to stop. Tap the map to mark a location. Move close to loot, a buggy or a downed teammate for the action button. Gold squares are shops. Blue dots are launch pads. V is vest and H is helmet.</p><button id="save" class="primary">Got it</button>',
     'guide',
     true,
   )
@@ -319,15 +341,61 @@ function chooseMap() {
   }
 }
 function fullscreen() {
-  try {
-    if (document.fullscreenElement) document.exitFullscreen()
-    else document.documentElement.requestFullscreen().catch(() => toast('Fullscreen unavailable here.'))
-  } catch {
-    toast('Fullscreen unavailable here.')
-  }
+  if (document.fullscreenElement && !preferTouch) document.exitFullscreen().catch(() => {})
+  else requestLandscape(preferTouch)
+}
+function inventory(shop = false) {
+  if (!state || dialog || screen !== 'play' || blocked()) return
+  const p = state.players[me]
+  if (!p.alive || p.down || p.flight || p.ride) return
+  if (shop && !inShop(state, p, world)) return toast('Move to a gold supply chest')
+  const row = (a, name, label, disabled = false) =>
+    '<button data-bag="' +
+    a +
+    '" ' +
+    (disabled ? 'disabled' : '') +
+    '>' +
+    name +
+    '<small>' +
+    label +
+    '</small></button>'
+  const item = (i) => lootName(i)
+  const shelf = shop
+    ? stock.map((i) => row('buy:' + i, item(i), price(i) + ' CR', price(i) > p.cash)).join('')
+    : p.guns.map((g, i) => row('drop:' + i, item(g.k), 'Drop slot ' + (i + 1), g.k === 4)).join('') +
+      [
+        [12, p.meds],
+        [13, p.frags],
+        [14, p.shields],
+      ]
+        .map(([i, n]) => row('drop:' + i, item(i) + ' ×' + n, 'Drop one', !n))
+        .join('') +
+      state.loot
+        .filter((o) => distance(o, p) < 2.65)
+        .map((o) => row('take:' + o.id, item(o.kind) + (o.level ? ' Lv.' + o.level : ''), 'Pick up'))
+        .join('')
+  modal(
+    (shop ? 'Supply chest' : 'Backpack') + '  /  ' + p.cash + ' CR',
+    '<p>' +
+      (shop
+        ? 'Guns replace your selected weapon. Melee and pistol use slot 3.'
+        : 'Vest Lv. ' + p.vest + '    •    Helmet Lv. ' + p.helmet + '    •    ' + Math.floor(p.ep) + ' EP') +
+      '</p><div class="shelf">' +
+      shelf +
+      '</div>',
+    shop ? 'shop' : 'bag',
+    true,
+  )
+  document.querySelectorAll('[data-bag]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        closeModal()
+        actions.push(b.dataset.bag)
+      }),
+  )
 }
 function pause() {
-  if (screen !== 'play' || dialog) return
+  if (screen !== 'play' || dialog || blocked()) return
   modal(
     net ? 'Match menu' : 'Paused',
     '<p>' +
@@ -381,55 +449,41 @@ function solo() {
   if (!readyView()) return
   enableAudio()
   disconnect()
-  game = new Match(opts.map, opts.size, [opts.name])
+  game = new Match(opts.map, opts.size, [opts.name], Date.now(), {
+    quick: opts.quick,
+    heroes: [opts.hero],
+    guns: [opts.gun],
+  })
   begin(0, opts.map)
   receive(game)
 }
 function begin(id, index) {
   me = watch = id
   world = worlds[index]
-  fx = { mark: 0, feed: [], damage: [] }
+  fx = {
+    mark: 0,
+    feed: [],
+    damage: Array.from({ length: 24 }, () => ({ exp: 0 })),
+    cursor: 0,
+    radar: [],
+    step: 0,
+    warning: 0,
+  }
   sent = 0
   acc = 0
   prevPhase = ''
   lastSend = 0
   reset()
   dialog = ''
-  screen = 'drop'
-  $('lobby').hidden = $('overlay').hidden = true
-  $('tactical').hidden = false
+  screen = 'waiting'
+  $('lobby').hidden = $('overlay').hidden = $('tactical').hidden = true
   $('zoneName').textContent = world.theme.name
-  $('instruction').textContent =
-    'Tap the map to pick your landing spot. Steer with ' +
-    (mobile() ? 'the joystick' : 'WASD') +
-    ' as you glide down.'
-  $('land').disabled = false
-  $('land').textContent = 'Drop in'
   resizeHud()
 }
 function renderTactical() {
   if (!state) return
-  const drop = state.phase === 'drop',
-    p = state.players[me]
-  tactical($('largeMap'), maps[world.index], world, state, p)
-  $('mapStatus').textContent = drop
-    ? 'PICK YOUR DROP   /   ' + Math.max(0, Math.ceil(state.left)) + 's'
-    : 'TACTICAL MAP'
-  if (!drop) return
-  $('land').disabled = p.ready
-  $('land').textContent = p.ready ? 'Waiting for team' : 'Drop in'
-  const list = $('teamList')
-  list.replaceChildren()
-  for (const q of state.players)
-    if (q.team === p.team) {
-      const row = document.createElement('div')
-      const dot = document.createElement('i'),
-        mode = document.createElement('b')
-      dot.style.background = colors[q.id % 4]
-      mode.textContent = q.bot ? 'AI' : q.ready ? 'READY' : q === p ? 'YOU' : 'PICKING'
-      row.append(dot, q.name, mode)
-      list.append(row)
-    }
+  tactical($('largeMap'), maps[world.index], world, state, state.players[me])
+  $('mapStatus').textContent = 'TACTICAL MAP'
 }
 function mapMode() {
   if (dialog || !state || state.phase !== 'play') return
@@ -445,17 +499,10 @@ function mapMode() {
   $('tactical').hidden = false
   $('teamList').replaceChildren()
   $('instruction').textContent =
-    'Tap to mark a location. The solid circle is safe now. The dashed one is next. The match continues while the map is open.'
+    'Tap to mark a location. The solid circle is safe now. The dashed one is next. Gold squares are shops. Blue dots are launch pads. The match continues.'
   $('land').textContent = 'Back to match'
   $('land').disabled = false
   renderTactical()
-}
-function drop(x, z, lock) {
-  if (net) send({ type: 'drop', x, z, lock })
-  else {
-    game.choose(me, x, z, lock)
-    receive(game)
-  }
 }
 function events(data) {
   const p = data.players[me],
@@ -465,11 +512,27 @@ function events(data) {
     sent = e.id
     if (e.type === 'shot' || e.type === 'boom') {
       view.event(e)
-      effect(e.type, Math.max(0, 1 - Math.hypot(e.x - p.x, e.z - p.z) / 50))
+      const d = distance(e, p)
+      effect(e.type, Math.max(0, 1 - d / 60), e.gun)
+      if (e.type === 'shot' && e.who === me) {
+        pitch = clamp(
+          pitch + weapons[e.gun].kick * (p.hero === 0 && p.active > 0 ? 0.35 : 1) * (ads ? 0.55 : 1),
+          -1.2,
+          1.15,
+        )
+      } else if (e.type === 'shot' && d < 53 && data.players[e.who].team !== p.team) {
+        fx.radar = fx.radar.filter((o) => o.who !== e.who && o.exp > now)
+        fx.radar.push({ who: e.who, x: e.x, z: e.z, exp: now + 1000 })
+      }
     } else if (e.type === 'hit' && e.who === me) {
-      fx.damage.push({ ...e, exp: now + 680 })
+      Object.assign(fx.damage[fx.cursor++ % fx.damage.length], e, {
+        exp: now + 680,
+        drift: ((fx.cursor % 3) - 1) * 13,
+      })
       fx.mark = now + 130
-      effect('hit')
+      effect(e.head ? 'head' : 'hit')
+    } else if (e.who === me && ['reload', 'heal', 'wall', 'skill', 'swing', 'eject'].includes(e.type)) {
+      effect(e.type)
     } else if (e.type === 'info' && e.who === me) toast(e.text, 1150)
     else if (e.type === 'kill' || e.type === 'down') {
       const from = data.players[e.who]?.name || 'Zone',
@@ -482,20 +545,19 @@ function events(data) {
   }
 }
 function receive(data) {
+  if (screen === 'result') return
   if (net && !data.loot) data.loot = state?.loot || []
   state = data
   if (prevPhase !== state.phase) {
     prevPhase = state.phase
-    if (state.phase === 'drop') {
+    if (state.phase === 'play') {
       view.init(world, state.players, me)
-      renderTactical()
-    } else if (state.phase === 'play') {
       screen = 'play'
       $('game').hidden = false
       $('tactical').hidden = true
       const p = state.players[me]
       yaw = p.yaw
-      pitch = -0.059
+      pitch = -0.045
       reset()
       acc = 0
       last = performance.now()
@@ -505,7 +567,15 @@ function receive(data) {
       return
     }
   }
-  if (net && screen === 'drop') renderTactical()
+  if (net && state.phase === 'play' && state.players[me].place > 1) {
+    result()
+    return
+  }
+  if (
+    (dialog === 'shop' && !inShop(state, state.players[me], world)) ||
+    (dialog === 'bag' && !state.players[me].alive)
+  )
+    closeModal()
   events(state)
 }
 function result() {
@@ -513,36 +583,34 @@ function result() {
     win = state.winner === p.team
   screen = 'result'
   $('tactical').hidden = true
-  const again = net ? 'New room' : 'Play again'
+  const time = Math.floor(p.deadAt ?? state.time)
+  const stats = [
+    ['Rank', '#' + (p.place || state.teams)],
+    ['Kills', p.kills],
+    ['Damage', Math.round(p.damage)],
+    ['Survival', Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0')],
+    ['Headshots', Math.round((100 * p.heads) / Math.max(1, p.hits)) + '%'],
+    ['Team kills', state.players.reduce((v, q) => v + (q.team === p.team ? q.kills : 0), 0)],
+  ]
   modal(
-    win
-      ? 'Victory'
-      : state.players.filter((q) => q.team === p.team).length === 1
-        ? 'Eliminated'
-        : 'Squad out',
-    '<h3 style="color:var(--orange)">#' +
-      (p.place || state.teams) +
-      ' / ' +
-      new Set(state.players.map((q) => q.team)).size +
-      '   ·   ' +
+    win ? 'BOOYAH!' : p.killer ? 'Eliminated' : 'Squad out',
+    '<p>' +
       world.theme.name +
-      '</h3><div class="keys"><div>Eliminations<b>' +
-      p.kills +
-      '</b></div><div>Damage<b>' +
-      Math.round(p.damage) +
-      '</b></div><div>Time<b>' +
-      Math.floor(state.time / 60) +
-      ':' +
-      String(Math.floor(state.time % 60)).padStart(2, '0') +
-      '</b></div><div>Team kills<b>' +
-      state.players.reduce((v, q) => v + (q.team === p.team ? q.kills : 0), 0) +
-      '</b></div></div><button id="again" class="primary">' +
-      again +
-      '</button><button id="exit">Lobby</button>',
+      ' • ' +
+      (win ? 'Victory' : 'Eliminated by ' + (p.killer || 'Storm')) +
+      '</p><div class="keys">' +
+      stats.map(([label, value]) => '<div>' + label + '<b>' + value + '</b></div>').join('') +
+      '</div><div class="pair"><button id="again" class="primary">' +
+      (net ? 'New room' : 'Play Again') +
+      '</button><button id="exit">Back to Lobby</button></div>',
     'result',
     false,
     false,
   )
+  if (win) {
+    $('panel').classList.add('win')
+    effect('victory')
+  }
   $('again').onclick = () => {
     const online = net
     home()
@@ -561,7 +629,7 @@ function friends() {
     '<p>' +
       islands[opts.map].name +
       ' · ' +
-      modes[opts.size] +
+      (opts.quick ? 'Clash 4v4' : modes[opts.size]) +
       ' · Up to 4 friends</p><p>' +
       (opts.size === 1
         ? 'Fight each other in Solo.'
@@ -631,7 +699,17 @@ function connect(type, attempt = 0) {
     if (!room) fail('No reply. Use a running Skybreak server for rooms.')
   }, 6500)
   client.onopen = () => {
-    if (socket === client) send({ type, code, name: opts.name, map: opts.map, size: opts.size })
+    if (socket === client)
+      send({
+        type,
+        code,
+        name: opts.name,
+        map: opts.map,
+        size: opts.size,
+        quick: opts.quick,
+        hero: opts.hero,
+        gun: opts.gun,
+      })
   }
   client.onclose = (evt) =>
     fail(
@@ -672,7 +750,7 @@ function showRoom() {
     '<small>Room code</small><div class="pair"><span id="roomCode"></span><button id="copy"><i data-icon="copy"></i> Copy</button></div><p>' +
       islands[room.map].name +
       ' · ' +
-      modes[room.size] +
+      (room.quick ? 'Clash 4v4' : modes[room.size]) +
       ' · ' +
       room.roster.length +
       '/4 friends</p><div class="roster" id="roster"></div>' +
@@ -705,26 +783,19 @@ function showRoom() {
   if (!room.me) $('start').onclick = () => send({ type: 'start' })
   $('leave').onclick = closeModal
 }
-const mapping = {
-  Space: 'jump',
-  KeyC: 'crouch',
-  KeyZ: 'prone',
-  Digit1: 'slot0',
-  Digit2: 'slot1',
-  KeyR: 'reload',
-  KeyH: 'heal',
-  KeyF: 'use',
-  KeyQ: 'shield',
-  KeyG: 'grenade',
-}
 function turning(dx, dy, phone = false) {
-  const rate = ((phone ? 0.0052 : 0.0024) * (ads ? 0.5 : 1) * opts.sensitivity) / 100
+  const rate =
+    ((phone ? 0.0052 : 0.0024) *
+      (ads ? (state?.players[me].guns[state.players[me].slot].k === 3 ? 0.125 : 0.5) : 1) *
+      opts.sensitivity) /
+    100
   yaw = angle(yaw + dx * rate)
   pitch = clamp(pitch - dy * rate, -1.2, 1.15)
 }
 function setupInput() {
   const canvas = $('world')
   window.addEventListener('keydown', (e) => {
+    if (blocked()) return
     if (e.code === 'Escape') {
       if (dialog) closeModal()
       else if (screen === 'map') mapMode()
@@ -741,10 +812,17 @@ function setupInput() {
       pause()
       return
     }
+    if (e.code === 'KeyB' || e.code === 'KeyE') {
+      inventory(e.code === 'KeyE')
+      return
+    }
     if (e.code === 'KeyN') cycle()
     if (mapping[e.code]) actions.push(mapping[e.code])
     keys.add(e.code)
-    if (e.code === 'Space') e.preventDefault()
+    if (e.code === 'Space') {
+      e.preventDefault()
+      lock(true)
+    }
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
   window.addEventListener('blur', () => {
@@ -752,13 +830,21 @@ function setupInput() {
     if (screen === 'play' && !net) pause()
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) reset()
+    if (document.hidden) {
+      reset()
+      if (net && screen === 'play') send({ type: 'input', keys: input() })
+    }
   })
+  let lockAt = 0
   document.addEventListener('pointerlockchange', () => {
+    lockAt = performance.now()
     if (!document.pointerLockElement) held = ads = false
   })
   document.addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement && screen === 'play' && !dialog) turning(e.movementX, e.movementY)
+    // A fullscreen transition may report the cursor warp as relative motion.
+    if (performance.now() - lockAt < 90 || Math.abs(e.movementX) > 275 || Math.abs(e.movementY) > 200) return
+    if (!blocked() && document.pointerLockElement && screen === 'play' && !dialog)
+      turning(e.movementX, e.movementY)
   })
   canvas.addEventListener(
     'wheel',
@@ -771,17 +857,32 @@ function setupInput() {
     { passive: false },
   )
   $('game').oncontextmenu = (e) => e.preventDefault()
+  // Mouse events preserve the second button when holding scope and fire together.
+  canvas.onmousedown = (e) => {
+    if (screen !== 'play' || dialog || blocked() || e.sourceCapabilities?.firesTouchEvents) return
+    if (state.players[me].flight === 'aboard') {
+      actions.push('jump')
+      lock(true)
+      return
+    }
+    if (e.button === 2) ads = true
+    if (e.button === 0) {
+      held = true
+      actions.push('tap')
+      if (!document.pointerLockElement) lock()
+    }
+  }
+  addEventListener('mouseup', (e) => {
+    if (e.sourceCapabilities?.firesTouchEvents) return
+    if (e.button === 0) held = firing.size > 0
+    if (e.button === 2) ads = false
+  })
   canvas.onpointerdown = (e) => {
-    if (screen !== 'play' || dialog) return
+    if (screen !== 'play' || dialog || blocked()) return
     if (e.pointerType === 'mouse') {
-      if (e.button === 2) ads = true
-      else if (e.button === 0) {
-        held = true
-        actions.push('tap')
-        if (!document.pointerLockElement) lock()
-      }
       if (!document.pointerLockElement) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
     } else if (!look) {
+      e.preventDefault()
       look = { id: e.pointerId, x: e.clientX, y: e.clientY }
       canvas.setPointerCapture(e.pointerId)
     }
@@ -797,15 +898,16 @@ function setupInput() {
   function moveStick(e) {
     if (moving !== e.pointerId) return
     const r = stick.getBoundingClientRect(),
-      x = e.clientX - r.left - r.width / 2,
-      y = e.clientY - r.top - r.height / 2
-    const len = Math.max(r.width * 0.35, Math.hypot(x, y))
-    mx = x / len
-    mz = -y / len
+      v = stickAxis(e, r)
+    mx = v.x
+    mz = v.z
+    run = v.lock
+    sprint(run)
     stick.firstElementChild.style.transform =
       'translate(' + mx * r.width * 0.32 + 'px,' + -mz * r.height * 0.32 + 'px)'
   }
   stick.onpointerdown = (e) => {
+    if (blocked() || dialog) return
     moving = e.pointerId
     stick.setPointerCapture(moving)
     moveStick(e)
@@ -813,18 +915,20 @@ function setupInput() {
   stick.onpointermove = moveStick
   document.querySelectorAll('[data-key]').forEach((b) => {
     b.onpointerdown = (e) => {
-      if (screen !== 'play' || dialog) return
+      if (screen !== 'play' || dialog || blocked()) return
       e.preventDefault()
       b.setPointerCapture(e.pointerId)
       const a = b.dataset.key
+      if (b.id === 'eject') lock(true)
       if (a === 'fire') {
         held = true
         actions.push('tap')
-        shooting = { id: e.pointerId, x: e.clientX, y: e.clientY }
+        firing.add(e.pointerId)
+        if (b.id === 'fire') shooting = { id: e.pointerId, x: e.clientX, y: e.clientY }
       } else if (a === 'ads') ads = !ads
       else if (a === 'run') {
         run = !run
-        b.classList.toggle('active', run)
+        sprint(run)
       } else actions.push(a)
     }
   })
@@ -841,10 +945,8 @@ function setupInput() {
       mx = mz = 0
       stick.firstElementChild.style.transform = ''
     }
-    if (shooting?.id === e.pointerId) {
-      held = false
-      shooting = null
-    }
+    if (firing.delete(e.pointerId)) held = firing.size > 0
+    if (shooting?.id === e.pointerId) shooting = null
     if (look?.id === e.pointerId) look = null
     if (e.pointerType === 'mouse') {
       drag = null
@@ -861,11 +963,11 @@ function cycle() {
   if (list.length) watch = list[(list.findIndex((q) => q.id === watch) + 1) % list.length].id
 }
 function input() {
-  const paused = dialog || screen !== 'play',
+  const paused = blocked() || dialog || screen !== 'play',
     on = (k) => (keys.has(k) ? 1 : 0)
   return {
     mx: paused ? 0 : mx + on('KeyD') - on('KeyA'),
-    mz: paused ? 0 : mz + on('KeyW') - on('KeyS'),
+    mz: paused ? 0 : (run && moving == null ? 1 : mz) + on('KeyW') - on('KeyS'),
     yaw,
     pitch,
     ads: !paused && ads,
@@ -879,7 +981,14 @@ function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.15)
   last = now
-  if (!state || screen === 'result' || screen === 'lost' || (!net && dialog)) return
+  if (screen === 'home' && lobby && !blocked() && !dialog) lobby.draw(now)
+  if (
+    !state ||
+    screen === 'result' ||
+    screen === 'lost' ||
+    (!net && (blocked() || (dialog && !['bag', 'shop'].includes(dialog))))
+  )
+    return
   frame++
   if (!net) {
     acc += dt
@@ -894,7 +1003,8 @@ function loop(now) {
     send({ type: 'input', keys: input() })
     lastSend = now
   }
-  if (screen === 'drop' || screen === 'map') {
+  if (blocked()) return
+  if (screen === 'map') {
     if (frame % 6 === 0) renderTactical()
     return
   }
@@ -904,10 +1014,25 @@ function loop(now) {
   if (!p) return
   const lookYaw = watch === me ? yaw : p.yaw,
     lookPitch = watch === me ? pitch : p.pitch
-  const aiming = watch === me ? ads && !p.down && p.y <= 2 && !p.ride : p.ads
+  if (p.flight || p.down || p.ride || weapons[p.guns[p.slot].k].melee) ads = false
+  const aiming =
+    watch === me ? ads && !p.down && !p.flight && !p.ride && !weapons[p.guns[p.slot].k].melee : p.ads
+  if (p.moving && !p.flight && !p.ride && state.time >= fx.step) {
+    effect('step')
+    fx.step = state.time + (p.speed > 6 ? 0.29 : 0.44)
+  }
+  if (
+    !p.flight &&
+    state.time >= fx.warning &&
+    (distance(p, state.zone) > state.zone.r || state.zone.left <= 3)
+  ) {
+    effect('zone')
+    fx.warning = state.time + 1
+  }
+  fx.radar = fx.radar.filter((o) => o.exp > now)
   view.draw(state, p, lookYaw, lookPitch, dt, aiming)
-  drawHud(view, state, me, p, lookYaw, aiming, mobile(), fx)
-  if (frame % 3 === 0) miniature($('minimap'), maps[world.index], state, p, lookYaw)
+  drawHud(view, state, me, p, lookYaw, aiming, mobile(), fx, opts.assist)
+  if (frame % 3 === 0) miniature($('minimap'), maps[world.index], state, p, lookYaw, world, fx)
 }
 $('profile').onclick = editPilot
 $('full').onclick = fullscreen
@@ -927,25 +1052,15 @@ $('pause').onclick = pause
 $('mini').onclick = mapMode
 $('abort').onclick = home
 $('spectate').onclick = cycle
-$('land').onclick = () => {
-  if (screen === 'map') {
-    mapMode()
-    return
-  }
-  if (state) {
-    const p = state.players[me]
-    drop(p.x, p.z, true)
-  }
-}
+$('land').onclick = mapMode
+$('shop').onclick = () => inventory(true)
+$('bag').onclick = () => inventory()
 $('largeMap').onclick = (e) => {
   if (!state) return
   const r = e.currentTarget.getBoundingClientRect(),
     x = ((e.clientX - r.left) / r.width - 0.5) * 300,
     z = ((e.clientY - r.top) / r.height - 0.5) * 300
-  if (screen === 'drop') {
-    drop(x, z, false)
-    effect('tap')
-  } else if (screen === 'map') {
+  if (screen === 'map') {
     if (net) send({ type: 'ping', x, z })
     else game.ping(me, x, z)
     renderTactical()
@@ -960,8 +1075,20 @@ document.querySelectorAll('[data-size]').forEach(
 )
 window.addEventListener('resize', () => {
   view?.resize()
+  lobby?.resize()
   resizeHud()
 })
+$('gate').onclick = () => {
+  requestLandscape(preferTouch)
+  enableAudio()
+  blocked = orientationGuard(preferTouch, reset)
+  $('lobby').hidden = false
+  lobby ??= new Lobby(opts)
+  $('gate').hidden = true
+  effect('tap')
+}
+$('retry').onclick = () => requestLandscape(true)
+bindLobby(opts, sync)
 setupInput()
 renderIcons()
 sync()

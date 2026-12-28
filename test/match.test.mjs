@@ -7,7 +7,9 @@ const tick = (m, n) => {
 }
 function arena(size = 1) {
   const m = new Match(0, size, ['Human', 'Partner'], 127)
-  m.launch()
+  m.world.blocks = []
+  m.world.cameraBlocks = []
+  m.world.pads = []
   m.blocks = []
   m.loot = []
   m.cars = []
@@ -16,10 +18,12 @@ function arena(size = 1) {
     p.x = 93
     p.z = 32
     p.vy = p.y = 0
-    p.armor = 0
+    p.vest = p.helmet = p.ep = 0
+    p.flight = ''
+    p.base = 0
   }
-  Object.assign(m.players[0], { x: 0, z: 0 })
-  Object.assign(m.players[1], { x: 0, z: -12 })
+  Object.assign(m.players[0], { x: 0, z: 0, base: 10 })
+  Object.assign(m.players[1], { x: 0, z: -12, base: 10 })
   return m
 }
 test('All islands and team sizes have valid squads, drops, loot and ground collision', () => {
@@ -33,13 +37,13 @@ test('All islands and team sizes have valid squads, drops, loot and ground colli
       assert.equal(m.players.length, COUNT)
       assert.equal(m.teams, COUNT / size)
       assert.equal(m.players.filter((q) => q.team === 0).length, size)
-      const home = world.buildings[0]
-      m.choose(0, home.x, home.z, true)
+      assert.ok(m.players.every((p) => p.flight === 'aboard'))
+      m.input(0, { actions: ['jump'] })
       assert.equal(m.phase, 'play')
-      tick(m, 136)
-      for (const p of m.players) {
+      tick(m, 230)
+      for (const p of m.players.filter((p) => p.id === 0)) {
         assert.equal(p.y, 0)
-        assert.ok(!m.blocks.some((o) => inside(o, p.x, p.z, 0.38)))
+        assert.ok(!m.blocks.some((o) => o.type !== 'roof' && inside(o, p.x, p.z, 0.38)))
         assert.ok(Math.hypot(p.x, p.z) <= EDGE)
       }
     }
@@ -48,10 +52,10 @@ test('All islands and team sizes have valid squads, drops, loot and ground colli
 })
 test('Drop timeout, restricted controls and bounds', () => {
   const m = new Match(2, 2, ['A', 'B'], 26)
-  m.choose(0, 100000, 0, true)
-  assert.equal(m.phase, 'drop')
+  assert.equal(m.players[0].flight, 'aboard')
   assert.ok(m.players[0].x <= EDGE)
-  tick(m, 424)
+  tick(m, 486)
+  assert.equal(m.players[0].flight, 'dive')
   assert.equal(m.phase, 'play')
   m.input(0, { yaw: Infinity, pitch: 90, mx: 2, mz: NaN, actions: ['notreal'] })
   m.tick()
@@ -63,10 +67,10 @@ test('ADS hits, spends ammo, reloads and counts the elimination', () => {
   const m = arena(),
     [p, q] = m.players
   m.input(0, { ads: true, pitch: -0.04, fire: true })
-  tick(m, 19)
+  tick(m, 32)
   assert.equal(q.alive, false)
   assert.equal(p.kills, 1)
-  assert.ok(p.damage >= 100)
+  assert.ok(p.damage >= 200)
   m.input(0, { actions: ['reload'] })
   tick(m, 60)
   assert.equal(p.guns[0].mag, weapons[0].mag)
@@ -77,11 +81,11 @@ test('A barrier blocks shots and expires', () => {
     [p, q] = m.players
   m.input(0, { ads: true, pitch: -0.04, fire: true, actions: ['shield'] })
   tick(m, 17)
-  assert.equal(q.hp, 100)
+  assert.equal(q.hp, 200)
   assert.equal(p.shields, 1)
-  assert.equal(m.walls.length, 1)
+  assert.equal(m.walls.length, 9)
   m.input(0, {})
-  tick(m, 480)
+  tick(m, 845)
   assert.equal(m.walls.length, 0)
 })
 test('Sprint, jump, stances, swapping, loot, heal, grenade, driving and leaving a vehicle', () => {
@@ -100,11 +104,13 @@ test('Sprint, jump, stances, swapping, loot, heal, grenade, driving and leaving 
   m.tick()
   assert.equal(p.stance, 2)
   p.hp = 30
-  m.loot = [{ x: p.x, z: p.z, id: 90, kind: 6 }]
+  m.loot = [{ x: p.x, z: p.z, id: 90, kind: 11, level: 2 }]
   m.input(0, { actions: ['use', 'heal'] })
-  tick(m, 78)
-  assert.equal(p.armor, 55)
-  assert.equal(p.hp, 95)
+  tick(m, 89)
+  assert.equal(p.hp, 30)
+  m.tick()
+  assert.equal(p.vest, 2)
+  assert.equal(p.hp, 115)
   assert.equal(p.meds, 1)
   m.input(0, { actions: ['grenade'] })
   m.tick()
@@ -125,9 +131,9 @@ test('Squads do not damage allies and can revive a nearby knocked player', () =>
   const m = arena(4),
     [p, q] = m.players
   m.hurt(q, 150, p.id)
-  assert.equal(q.hp, 100)
+  assert.equal(q.hp, 200)
   q.z = -1.7
-  m.hurt(q, 110, 4)
+  m.hurt(q, 210, 4)
   assert.ok(q.down)
   assert.equal(promptFor(m, p).type, 'revive')
   m.input(0, { actions: ['use'] })
@@ -139,7 +145,7 @@ test('Squads do not damage allies and can revive a nearby knocked player', () =>
   for (const bot of m.players.slice(4)) bot.bot = true
   m.tick()
   assert.equal(m.phase, 'end')
-  assert.equal(p.place, 8)
+  assert.equal(p.place, 7)
 })
 test('Victory, winner and post-match state are final', () => {
   const m = arena(4)
@@ -154,7 +160,7 @@ test('Victory, winner and post-match state are final', () => {
 })
 test('Closing zone moves inward and a full round resolves', () => {
   const m = new Match(1, 4, ['Human'], 68)
-  m.choose(0, 0, 0, true)
+  m.input(0, { actions: ['jump'] })
   let prev = EDGE
   for (let i = 0; i < 260 / STEP && m.phase !== 'end'; i++) {
     m.tick()
@@ -164,4 +170,137 @@ test('Closing zone moves inward and a full round resolves', () => {
   assert.ok(prev < EDGE)
   assert.equal(m.phase, 'end')
   assert.ok(m.players[0].place > 0)
+})
+test('Steered dive, manual chute, automatic landing and launch pad', () => {
+  const m = new Match(0, 1, ['T'], 77),
+    p = m.players[0]
+  tick(m, 236)
+  m.input(0, { actions: ['jump'] })
+  m.tick()
+  assert.equal(p.flight, 'dive')
+  const x = p.x
+  m.input(0, { mx: 1 })
+  tick(m, 10)
+  assert.ok(p.x > x + 4)
+  m.input(0, { actions: ['jump'] })
+  m.tick()
+  assert.equal(p.flight, 'chute')
+  tick(m, 300)
+  assert.equal(p.flight, '')
+  assert.equal(p.base, 10)
+  Object.assign(p, m.world.pads[0])
+  m.action(p, 'use')
+  assert.equal(p.flight, 'pad')
+  tick(m, 85)
+  assert.equal(p.flight, '')
+  assert.ok(Math.hypot(p.x - 31, p.z + 86) < 5)
+})
+test('Dome, wall destruction, hit events, helmet protection and death case', () => {
+  const m = arena(),
+    [p, q] = m.players
+  q.hero = 2
+  m.action(q, 'skill')
+  assert.equal(m.domes.length, 1)
+  m.input(0, { ads: true, fire: true })
+  tick(m, 15)
+  assert.equal(q.hp, 200)
+  m.input(0, {})
+  tick(m, 170)
+  assert.equal(m.domes.length, 0)
+  m.action(p, 'shield')
+  assert.equal(m.walls.length, 9)
+  assert.ok(new Set(m.walls.map((w) => w.z)).size > 3)
+  m.input(0, { ads: true, fire: true })
+  tick(m, 49)
+  assert.equal(m.walls.length, 0)
+  q.helmet = 3
+  m.input(0, { ads: true, fire: true })
+  tick(m, 5)
+  assert.ok(q.hp < 200 && p.heads > 0)
+  assert.ok(m.events.some((e) => e.type === 'hit' && e.head && e.n < 33))
+  tick(m, 36)
+  assert.equal(q.alive, false)
+  assert.ok(m.loot.some((o) => o.kind === 18 && o.gun))
+  assert.equal(q.killer, p.name)
+})
+test('Five abilities, speed, timed effects, two dashes and charge refill', () => {
+  const m = arena(4),
+    [a, b, c, d, e] = m.players
+  ;[a, b, c, d, e].forEach((q, i) => (q.hero = i))
+  b.z = -3
+  a.hp = 100
+  m.action(a, 'skill')
+  m.action(b, 'skill')
+  a.guns[0].mag = 0
+  m.action(a, 'reload')
+  assert.ok(a.task.left < 1)
+  m.input(3, { run: true, mz: 1 })
+  tick(m, 30)
+  assert.ok(a.hp >= 107 && a.boost)
+  assert.ok(d.speed >= 9.19)
+  const old = e.z
+  m.input(e.id, { yaw: 0, actions: ['skill'] })
+  tick(m, 9)
+  m.input(e.id, { yaw: 0, actions: ['skill'] })
+  tick(m, 9)
+  assert.equal(e.charges, 0)
+  assert.ok(old - e.z >= 13)
+  tick(m, 360)
+  assert.equal(e.charges, 1)
+  assert.equal(a.active, 0)
+  assert.equal(a.boost, false)
+  assert.equal(b.active, 0)
+  assert.ok(a.cool > 0)
+})
+test('Shop checks budget, backpack operations, pickup range and item levels', () => {
+  const m = arena(),
+    p = m.players[0]
+  m.action(p, 'buy:5')
+  assert.equal(p.cash, 500)
+  Object.assign(p, m.world.shops[3])
+  m.action(p, 'buy:3')
+  assert.equal(p.cash, 500)
+  m.action(p, 'buy:5')
+  assert.equal(p.cash, 30)
+  assert.equal(p.guns[0].k, 5)
+  m.action(p, 'drop:0')
+  assert.equal(p.guns[0].k, 4)
+  const item = m.loot.at(-1)
+  const action = 'take:' + item.id
+  p.x += 30
+  m.action(p, action)
+  assert.equal(p.guns[0].k, 4)
+  p.x -= 30
+  m.action(p, action)
+  assert.equal(p.guns[0].k, 5)
+  p.cash = 1000
+  for (let i = 0; i < 4; i++) m.action(p, 'buy:15')
+  assert.equal(p.cash, 580)
+  assert.equal(p.helmet, 3)
+  m.action(p, 'buy:9')
+  assert.equal(p.guns[2].k, 9)
+})
+test('Clash is 4v4 with limited buy time, combat lockout and a single winner', () => {
+  const m = new Match(0, 1, ['Rookie'], 43, { quick: true, heroes: [4], guns: [1] })
+  const p = m.players[0]
+  assert.equal(m.players.length, 8)
+  assert.equal(m.teams, 2)
+  assert.equal(m.size, 4)
+  assert.equal(p.flight, '')
+  assert.equal(p.hero, 4)
+  assert.equal(p.guns[0].k, 1)
+  m.input(0, { fire: true, actions: ['buy:3'] })
+  tick(m, 140)
+  assert.equal(p.guns[0].mag, 5)
+  assert.equal(p.cash, 210)
+  m.input(0, {})
+  tick(m, 163)
+  assert.equal(m.buyTime, 0)
+  m.action(p, 'buy:12')
+  assert.equal(p.cash, 210)
+  m.action(p, 'shield')
+  assert.equal(m.walls.length, 9)
+  tick(m, 3720)
+  assert.equal(m.phase, 'end')
+  assert.ok([0, 1].includes(m.winner))
 })

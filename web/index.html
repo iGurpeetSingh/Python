@@ -14,8 +14,26 @@
     </style>
   </head>
   <body>
-    <main id="lobby">
+    <section id="gate">
       <div class="art"></div>
+      <div class="intro">
+        <div class="brand">
+          <h1>SKY<span>BREAK</span></h1>
+          <div class="tag">BATTLE ROYALE</div>
+        </div>
+        <button id="enter" class="primary"><i data-icon="play"></i> TAP TO ENTER</button>
+      </div>
+    </section>
+    <section id="rotate" hidden>
+      <i data-icon="phone"></i>
+      <h2>Rotate your phone horizontally (Landscape Mode) to play</h2>
+      <button id="retry">Try fullscreen again</button>
+    </section>
+    <main id="lobby" hidden>
+      <canvas id="showcase" aria-label="Drag to rotate your pilot"></canvas>
+      <div class="vignette"></div>
+      <div class="wordmark">SKY<span>BREAK</span></div>
+      <div class="spin"><i data-icon="swap"></i> DRAG TO ROTATE</div>
       <header>
         <button id="profile" title="Edit pilot name">
           <svg viewBox="0 0 56 56" width="52" height="52" aria-hidden="true">
@@ -32,12 +50,25 @@
           <button id="full" title="Fullscreen" aria-label="Fullscreen"><i data-icon="expand"></i></button>
         </nav>
       </header>
-      <section class="launch">
-        <div class="brand">
-          <h1>SKY<span>BREAK</span></h1>
-          <div class="tag">BATTLE ROYALE</div>
+      <section id="operator">
+        <small id="role"></small>
+        <h2 id="heroName"></h2>
+        <div id="pilotList"></div>
+        <div id="perk">
+          <b id="skillName"></b>
+          <p id="skillInfo"></p>
         </div>
+        <button id="loadout">
+          <i data-icon="crosshair"></i
+          ><span><small>LOADOUT</small><b id="kitName"></b><small id="kitInfo"></small></span
+          ><i data-icon="right"></i>
+        </button>
+      </section>
+      <section class="launch">
         <div class="selection">
+          <div class="modesTop">
+            <button data-quick="no">Battle Royale</button><button data-quick="yes">Clash 4v4</button>
+          </div>
           <button id="mapChoice" aria-label="Choose map">
             <canvas width="300" height="180" id="mapThumb"></canvas>
             <span><small>MAP</small><b id="mapName">Azure Cay</b></span>
@@ -49,7 +80,7 @@
             <button data-size="4"><i data-icon="squad"></i>Squad</button>
           </div>
           <div class="goRow">
-            <button id="play" class="primary"><i data-icon="play"></i>PLAY</button>
+            <button id="play" class="primary"><i data-icon="play"></i>START</button>
             <button id="party"><i data-icon="users"></i>Friends</button>
           </div>
           <div id="matchInfo"></div>
@@ -74,27 +105,72 @@
           <i data-icon="aim"></i>
         </button>
         <button id="jump" class="round touch" data-key="jump" aria-label="Jump">
-          <i data-icon="jump"></i>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle fill="currentColor" stroke="none" cx="14" cy="3.7" r="2.45" />
+            <path d="M4 11 8 8 13 9 16 7 19 2 M13 9 10 14 15 15 17 21 M10 14 6 18 2 16" />
+          </svg>
         </button>
         <button id="crouch" class="round touch" data-key="crouch" aria-label="Crouch">
-          <i data-icon="crouch"></i>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle fill="currentColor" stroke="none" cx="15" cy="5" r="2.45" />
+            <path d="M9 11 14 9 17 12 22 11 M12 10 8 15 16 15 16 21 20 21 M9 15 12 20 4 20" />
+          </svg>
         </button>
         <button id="prone" class="round touch" data-key="prone" aria-label="Prone">
-          <i data-icon="prone"></i>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle fill="currentColor" stroke="none" cx="18" cy="11" r="2.45" />
+            <path d="M2 19 7 16 12 17 15 14 19 17 22 16 M12 17 6 13 2 15 M2 21 22 21" />
+          </svg>
         </button>
-        <button id="reload" class="round touch" data-key="reload" aria-label="Reload">
-          <i data-icon="reload"></i>
+        <button id="leftFire" class="round touch" data-key="fire" aria-label="Secondary fire">
+          <i data-icon="crosshair"></i>
         </button>
-        <div class="items">
-          <button data-key="heal" title="Heal"><i data-icon="med"></i><b></b><em>H</em></button>
-          <button data-key="grenade" title="Throw frag"><i data-icon="bomb"></i><b></b><em>G</em></button>
-          <button data-key="shield" title="Deploy barrier"><i data-icon="wall"></i><b></b><em>Q</em></button>
+        <button id="bag" class="round" aria-label="Backpack"><i data-icon="bag"></i><em>B</em></button>
+        <button id="heal" class="round" data-key="heal" aria-label="Medkit">
+          <i data-icon="med"></i><b></b><em>4</em>
+        </button>
+        <button id="frag" class="round" data-key="grenade" aria-label="Grenade">
+          <i data-icon="bomb"></i><b></b><em>X</em>
+        </button>
+        <button id="shield" class="round" data-key="shield" aria-label="Gloo wall">
+          <i data-icon="wall"></i><b></b><em>G</em>
+        </button>
+        <button id="skill" class="round" data-key="skill" aria-label="Skill">
+          <i data-icon="skill"></i><b></b><em>Q</em>
+        </button>
+        <div id="slots">
+          <button data-key="slot0"></button><button data-key="slot1"></button
+          ><button data-key="slot2"></button>
+          <button id="reload" aria-label="Reload" data-key="reload">
+            <i data-icon="reload"></i><strong></strong>
+          </button>
         </div>
-        <button id="weapon" data-key="swap" aria-label="Switch weapon">
-          <span></span>
-          <div><strong></strong><small></small></div>
-          <em>1 / 2</em><i data-icon="swap"></i>
-        </button>
+        <button id="shop" hidden></button>
+        <button id="eject" data-key="jump" hidden></button>
         <button id="use" data-key="use" hidden></button>
       </div>
       <button id="spectate" hidden>Next teammate <i data-icon="right"></i></button>
@@ -107,7 +183,7 @@
         <p id="instruction"></p>
         <div id="teamList"></div>
         <div class="mapactions">
-          <button id="land" class="primary">Drop in</button><button id="abort">Leave match</button>
+          <button id="land" class="primary">Back to match</button><button id="abort">Leave match</button>
         </div>
       </div>
     </section>

@@ -2,71 +2,25 @@ import { SoftwareRenderer } from './software.js'
 import * as T from 'three'
 import { camera, clamp, distance, EDGE, rng, TAU, weapons } from './world.js'
 
-const box = new T.BoxGeometry().toNonIndexed(),
-  stone = new T.DodecahedronGeometry(0.5),
-  facet = new T.IcosahedronGeometry(0.5, 0)
-const cone = new T.ConeGeometry(0.5, 1, 7).toNonIndexed(),
-  pipe = new T.CylinderGeometry(0.5, 0.5, 1, 9).toNonIndexed()
-const tint = new T.Color(),
-  matrix = new T.Matrix4(),
-  normal = new T.Matrix3(),
-  tmp = new T.Vector3(),
-  rot = new T.Euler()
-const lit = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-const plain = new T.MeshBasicMaterial({ vertexColors: true })
-// Merge decorations up front. Each chunk or joint is one draw, independent of detail.
-class Batch {
-  constructor() {
-    this.p = []
-    this.n = []
-    this.c = []
-  }
-  add(g, col, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) {
-    matrix
-      .makeRotationFromEuler(rot.set(rx, ry, rz, 'YXZ'))
-      .scale(tmp.set(w, h, d))
-      .setPosition(x, y, z)
-    normal.getNormalMatrix(matrix)
-    tint.set(col)
-    const { position, normal: n } = g.attributes
-    for (let i = 0; i < position.count; i++) {
-      tmp.fromBufferAttribute(position, i).applyMatrix4(matrix)
-      this.p.push(tmp.x, tmp.y, tmp.z)
-      tmp.fromBufferAttribute(n, i).applyNormalMatrix(normal)
-      this.n.push(tmp.x, tmp.y, tmp.z)
-      this.c.push(tint.r, tint.g, tint.b)
-    }
-  }
-  box(...a) {
-    this.add(box, ...a)
-  }
-  rock(...a) {
-    this.add(stone, ...a)
-  }
-  pole(...a) {
-    this.add(pipe, ...a)
-  }
-  cone(...a) {
-    this.add(cone, ...a)
-  }
-  mesh(material = lit) {
-    const geo = new T.BufferGeometry()
-    for (const [k, values] of [
-      ['position', this.p],
-      ['normal', this.n],
-      ['color', this.c],
-    ])
-      geo.setAttribute(k, new T.Float32BufferAttribute(values, 3))
-    return new T.Mesh(geo, material)
-  }
-}
-const ink = 0x172336,
-  gunmetal = 0x34455a,
-  white = 0xf5f1d8,
-  amber = 0xff761f,
-  cyan = 0x2ee8ff
-const mod = (hex, f) => new T.Color(hex).multiplyScalar(f)
-const unit = (geo, hex, opt = {}) => new T.Mesh(geo, new T.MeshBasicMaterial({ color: hex, ...opt }))
+import { operator, pose } from './pilot.js'
+import { terrain, transport, landmarks } from './environment.js'
+import { elevation, flightAt } from './mapGenerator.js'
+import { effectPool } from './effects.js'
+import {
+  Batch,
+  ink,
+  gunmetal,
+  white,
+  amber,
+  cyan,
+  unit,
+  mod,
+  lit,
+  plain,
+  facet,
+  matrix,
+  tmp,
+} from './mesh.js'
 function shadow(b, x, z, w, d, land, y = 0.032) {
   b.pole(mod(land, 0.6), x, y, z, w, 0.009, d)
 }
@@ -94,6 +48,19 @@ function building(b, o, t) {
     b.box(paint, x, 3.37, z + (sign * d) / 2, w, 1.12, 0.35)
     b.box(trim, x, 2.86, z + sign * (d / 2 + 0.34), 3.45, 0.17, 1.1)
     b.box(white, x, 3.45, z + sign * (d / 2 + 0.215), 1.16, 0.31, 0.1)
+  }
+  if (o.factory) {
+    for (let i = -1; i <= 1; i++) b.box(0xed9d30, x, h, z + i * d * 0.42, w + 0.8, 0.42, 0.24)
+    for (const side of [-1, 1]) b.box(gunmetal, x + w * 0.5 * side, h, z, 0.38, 0.49, d + 0.76)
+    return
+  }
+  if (o.manor) {
+    for (const s of [-1, 1]) {
+      b.pole(white, x + s * 2.33, 2, z + d * 0.5 + 1, 0.68, 4, 0.68)
+      b.box(0xefe3cd, x + s * (w / 2 - 1.3), h + 1.3, z, 2.75, 2.7, 3.32)
+      b.cone(t.roof, x + s * (w / 2 - 1.3), h + 3.6, z, 4.65, 2.24, 4.65)
+    }
+    b.box(0xf3cf84, x, h, z + d * 0.5 + 0.5, 6.24, 0.39, 2.3)
   }
   b.box(ink, x, h, z, w + 0.95, 0.22, d + 0.95)
   if (i % 2 === 0) {
@@ -125,7 +92,6 @@ function vegetation(b, o, index, t) {
       const w = h * (0.65 - j * 0.11),
         y = h * (0.4 + j * 0.216)
       b.cone(mod(t.foliage, 0.72 + j * 0.25), x, y, z, w, h * 0.59, w)
-      if (index === 2) b.cone(0xe6f6ff, x, y + h * 0.098, z, w * 0.82, h * 0.44, w * 0.82)
     }
   } else {
     b.pole(0x81593a, x, h * 0.4, z, 0.68, h * 0.8, 0.68)
@@ -160,7 +126,6 @@ function decor(b, o, i, t) {
   if (o.type === 'rock') {
     shadow(b, x + 0.4, z, w * 1.28, d * 1.2, t.land)
     b.rock([0x737e7e, 0x964428, 0x758798][i], x, h * 0.34, z, w * 1.25, h * 1.28, d * 1.35, 0, style, 0.3)
-    if (i === 2) b.rock(0xf3fcff, x, h * 0.79, z, w * 1.06, h * 0.51, d, 0.12)
   } else if (o.type === 'cargo') {
     const color = [0xca5137, 0x3885af, 0xe69939, 0x27877b][style]
     b.box(color, x, h / 2, z, w, h, d)
@@ -233,43 +198,20 @@ function backdrop(scene, world) {
   // Ring of sand, irregular coast and low-poly colour variation.
   const disk = new T.CylinderGeometry(0.5, 0.5, 1, 96).toNonIndexed()
   ground.add(disk, t.sand, 0, -0.565, 0, 310, 1, 310)
-  ground.add(disk, t.land, 0, -0.505, 0, 292, 1, 292)
-  for (let i = 0; i < 440; i++) {
-    const a = r() * TAU,
-      d = r() * 143,
-      x = d * Math.sin(a),
-      z = d * Math.cos(a)
-    ground.add(
-      facet,
-      mod(t.land, 0.86 + r() * 0.25),
-      x,
-      -0.015,
-      z,
-      4 + r() * 17,
-      0.055,
-      3 + r() * 13,
-      0,
-      r() * TAU,
-    )
-  }
-  for (const [p, q] of world.roads) {
-    const a = Math.atan2(q.x - p.x, q.z - p.z)
-    ground.box(mod(t.sand, 0.8), (p.x + q.x) / 2, 0.009, (p.z + q.z) / 2, 5, 0.009, distance(p, q), 0, a)
-    ground.box(mod(t.sand, 0.89), (p.x + q.x) / 2, 0.016, (p.z + q.z) / 2, 3.85, 0.005, distance(p, q), 0, a)
-  }
+  terrain(scene, ground, world, r)
   for (let i = 0; i < 85; i++) {
     const a = (TAU * i) / 85,
       d = 151 + r() * 6
     ground.rock(mod(t.sand, 0.74), Math.sin(a) * d, -0.61, Math.cos(a) * d, 5 + r() * 8, 2.2 + r() * 5, 8)
   }
-  for (let i = 0; i < 3200; i++) {
+  for (let i = 0; i < 900; i++) {
     const a = r() * TAU,
       d = Math.sqrt(r()) * 144
     ground.add(
       facet,
       mod(t.land, 0.68 + r() * 0.73),
       Math.sin(a) * d,
-      0,
+      elevation(index, Math.sin(a) * d, Math.cos(a) * d),
       Math.cos(a) * d,
       0.2 + r() * 0.6,
       0.18 + r() * 0.62,
@@ -284,15 +226,21 @@ function backdrop(scene, world) {
   const chunk = (o) => {
     const key = Math.floor(o.x / 48) + ',' + Math.floor(o.z / 48)
     if (!chunks.has(key)) chunks.set(key, new Batch())
-    return chunks.get(key)
+    const batch = chunks.get(key)
+    batch.offset = o.base ?? elevation(index, o.x, o.z)
+    return batch
   }
   world.buildings.forEach((o) => building(chunk(o), o, t))
-  world.blocks.forEach((o) => decor(chunk(o), o, index, t))
+  world.blocks.forEach((o) => decor(chunk(o), { ...o, h: o.h - o.base }, index, t))
   for (const [j, p] of world.sites.entries()) {
-    if (j % 2 === 1) continue
+    if (j % 2 && !(j === 1 && index === 0)) continue
     const b = chunk(p),
       x = p.x + 3,
       z = p.z - 3
+    if (index === 0 && j < 2) {
+      landmarks(b, x, z, index, j)
+      continue
+    }
     for (const s of [-1, 1]) {
       b.box(ink, x + s * 0.75, 6, z, 0.21, 12, 0.21)
       for (let n = 0; n < 6; n++)
@@ -304,91 +252,6 @@ function backdrop(scene, world) {
   }
   for (const b of chunks.values()) scene.add(b.mesh())
   return sky
-}
-function operator(col) {
-  const root = new T.Group(),
-    body = new Batch(),
-    gun = new Batch()
-  // A hood, layered carrier, pack, radio, scarf and articulated boots.
-  body.rock(col, 0, 1.18, 0, 0.73, 0.92, 0.48)
-  body.box(ink, 0, 1.18, 0, 0.55, 0.57, 0.42)
-  body.rock(col, 0, 1.64, 0.018, 0.513, 0.565, 0.54)
-  body.rock(ink, 0, 1.62, -0.111, 0.438, 0.442, 0.47)
-  body.rock(0x26b6ce, 0, 1.69, -0.202, 0.423, 0.169, 0.289)
-  body.box(0x0e1927, 0, 1.55, -0.28, 0.23, 0.12, 0.14)
-  body.rock(col, 0, 1.425, 0.139, 0.66, 0.34, 0.55)
-  body.box(gunmetal, 0, 1.18, 0.25, 0.486, 0.57, 0.32)
-  body.box(ink, 0, 1.13, 0.365, 0.44, 0.34, 0.12)
-  body.box(col, 0, 1.29, 0.438, 0.25, 0.039, 0.018)
-  body.box(white, 0, 1.208, 0.438, 0.121, 0.024, 0.018)
-  body.box(ink, 0.2, 1.48, 0.3, 0.027, 0.4, 0.03)
-  body.box(gunmetal, 0, 0.88, 0, 0.56, 0.25, 0.36)
-  body.box(ink, 0, 0.973, 0, 0.63, 0.115, 0.45)
-  for (const side of [-1, 1]) {
-    body.box(0xb2ae92, side * 0.207, 1.21, 0.394, 0.046, 0.444, 0.05, 0.03)
-    body.box(0x384453, side * 0.28, 0.96, 0.039, 0.143, 0.16, 0.313)
-    body.rock(col, side * 0.3, 1.29, -0.076, 0.293, 0.326, 0.391)
-    body.box(ink, side * 0.29, 1.21, -0.215, 0.178, 0.179, 0.305, -0.54)
-    body.box(gunmetal, side * 0.128, 1.158, -0.256, 0.204, 0.238, 0.11)
-  }
-  gun.box(ink, 0.212, 0, -0.457, 0.16, 0.168, 0.74)
-  gun.box(gunmetal, 0.215, 0.06, -0.65, 0.172, 0.137, 0.402)
-  gun.box(ink, 0.208, 0.149, -0.472, 0.103, 0.112, 0.208)
-  gun.box(ink, 0.21, -0.137, -0.493, 0.12, 0.24, 0.154, 0.24)
-  gun.box(ink, 0.21, 0, -0.92, 0.07, 0.069, 0.487)
-  gun.box(col, 0.21, 0.04, -0.762, 0.18, 0.043, 0.181)
-  gun.box(ink, 0.211, 0, -1.162, 0.109, 0.116, 0.16)
-  gun.box(col, -0.088, -0.12, -0.473, 0.663, 0.149, 0.171, 0, 0.53)
-  gun.box(gunmetal, 0.277, -0.112, -0.341, 0.157, 0.157, 0.38)
-  const torso = body.mesh(),
-    rifle = gun.mesh()
-  rifle.position.set(0, 1.304, 0)
-  root.add(torso, rifle)
-  const legs = [-1, 1].map((side) => {
-    const b = new Batch()
-    b.box(gunmetal, 0, -0.189, 0, 0.205, 0.442, 0.281, 0.1)
-    b.box(ink, 0, -0.575, 0.04, 0.18, 0.411, 0.21, -0.08)
-    b.box(0x314052, 0, -0.484, -0.092, 0.196, 0.217, 0.12)
-    b.box(ink, 0, -0.77, -0.04, 0.219, 0.196, 0.383)
-    b.box(col, 0, -0.656, 0.045, 0.203, 0.047, 0.25)
-    const l = b.mesh()
-    l.position.set(side * 0.14, 0.861, 0)
-    root.add(l)
-    return l
-  })
-  const cloth = new Batch()
-  cloth.box(col, -0.18, 0, 0.287, 0.142, 0.051, 0.68, -0.42, 0.1)
-  const scarf = cloth.mesh()
-  scarf.position.set(0, 1.45, 0.24)
-  root.add(scarf)
-  const chute = new Batch()
-  for (let j = -4; j <= 4; j++) {
-    const a = j * 0.289
-    chute.rock(
-      Math.abs(j) === 2 ? white : Math.abs(j) === 3 ? ink : col,
-      Math.sin(a) * 3.3,
-      2.4 + Math.cos(a) * 3.1,
-      0,
-      1.63,
-      0.97,
-      3.12,
-      0,
-      0,
-      -a,
-    )
-  }
-  for (const s of [-1, 1])
-    for (const z of [-1, 1])
-      chute.box(ink, s * 1.66, 2.5, z * 0.39, 0.029, 3.74, 0.028, z * 0.22, 0, -s * 0.9)
-  const parachute = chute.mesh()
-  root.add(parachute)
-  const shade = unit(new T.CircleGeometry(0.56, 14), 0x152339, {
-    transparent: true,
-    opacity: 0.33,
-    depthWrite: false,
-  })
-  shade.rotation.x = -Math.PI / 2
-  return { root, torso, rifle, legs, scarf, parachute, shade }
 }
 function vehicle() {
   const b = new Batch()
@@ -411,18 +274,39 @@ function vehicle() {
 }
 function parcel(kind) {
   const b = new Batch(),
-    col = kind < 5 ? 0x60ceff : [0xffda3b, 0x51cefd, 0xff6860, 0x94cd55, 0xae76ff][kind - 5]
+    col =
+      kind < 10
+        ? kind === 3
+          ? 0xff7753
+          : 0x60ceff
+        : [0xffda3b, 0x51cefd, 0xff6860, 0x94cd55, 0xae76ff, 0x65ffff, 0xcfef6a, 0xffff55, 0xff9d17][
+            kind - 10
+          ]
+  b.pole(col, 0, 0.07, 0, 0.92, 0.02, 0.92)
+  if (kind === 18) {
+    b.box(amber, 0, 0.55, 0, 1.32, 0.92, 0.89)
+    b.box(ink, 0, 0.53, 0, 1.33, 0.31, 0.92)
+    for (const s of [-1, 1]) b.box(white, s * 0.44, 0.55, 0, 0.13, 0.96, 0.94)
+    b.rock(0xffeb64, 0, 1.4, 0, 0.45, 0.56, 0.45)
+    return b.mesh(plain)
+  }
+  if (kind < 8) {
+    b.box(ink, 0, 0.59, 0, 1.06, 0.133, 0.125)
+    b.box(col, -0.23, 0.47, 0, 0.14, 0.32, 0.1, 0, 0, 0.21)
+    b.box(ink, 0.58, 0.61, 0, 0.28, 0.07, 0.08)
+  }
   b.box(ink, 0, 0.215, 0, 0.739, 0.372, 0.523)
   b.box(col, 0, 0.385, 0, 0.762, 0.124, 0.54)
   b.box(col, 0, 0.203, 0, 0.098, 0.39, 0.546)
   b.box(col, 0, 0.216, 0, 0.749, 0.08, 0.542)
-  b.cone(col, 0, 0.814, 0, 0.3, 0.26, 0.3, Math.PI)
+  b.cone(col, 0, 0.95, 0, 0.3, 0.26, 0.3, Math.PI)
   return b.mesh(plain)
 }
 function dispose(root) {
   const geos = new Set(),
     mats = new Set()
   root.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose()
     if (o.geometry) geos.add(o.geometry)
     if (o.material) mats.add(o.material)
   })
@@ -443,12 +327,17 @@ export class View {
       : new SoftwareRenderer(canvas)
     this.cam = new T.PerspectiveCamera(65, 1, 0.065, 550)
     this.quality = 1
+    this.adaptive = 1
+    this.duration = 0
+    this.samples = 0
     this.resize()
   }
   resize() {
     const w = innerWidth,
       h = innerHeight
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7, Math.sqrt(1450000 / (w * h))) * this.quality)
+    this.renderer.setPixelRatio(
+      Math.min(devicePixelRatio, 1.7, Math.sqrt(1450000 / (w * h))) * this.quality * this.adaptive,
+    )
     this.renderer.setSize(w, h, false)
     this.cam.aspect = w / h
     this.cam.updateProjectionMatrix()
@@ -458,14 +347,9 @@ export class View {
     this.world = world
     const scene = (this.scene = new T.Scene())
     this.sky = backdrop(scene, world)
+    this.samples = this.duration = 0
     this.actors = players.map((p) => {
-      const a = operator(
-        p.id === me
-          ? amber
-          : p.team === players[me].team
-            ? 0x12c4bb
-            : [0xd8473a, 0x964db9, 0x2b6fa8, 0xd18629][p.team % 4],
-      )
+      const a = operator(p.hero)
       scene.add(a.root, a.shade)
       return a
     })
@@ -474,7 +358,7 @@ export class View {
       scene.add(car)
       return car
     })
-    this.parcels = Array.from({ length: 10 }, (_, i) => {
+    this.parcels = Array.from({ length: 19 }, (_, i) => {
       const b = parcel(i),
         m = new T.InstancedMesh(b.geometry, b.material, 384)
       m.frustumCulled = false
@@ -483,7 +367,11 @@ export class View {
     })
     this.shields = []
     this.bombs = []
-    this.effects = []
+    this.effects = effectPool(scene)
+    this.plane = transport()
+    scene.add(this.plane)
+    this.fields = []
+
     this.ring = unit(new T.CylinderGeometry(1, 1, 60, 112, 1, true), 0x45caff, {
       side: T.DoubleSide,
       transparent: true,
@@ -491,29 +379,36 @@ export class View {
       depthWrite: false,
     })
     this.line = unit(new T.CylinderGeometry(1, 1, 0.25, 112, 1, true), 0x5effff, { side: T.DoubleSide })
-    scene.add(this.ring, this.line)
+    this.wave = unit(new T.CylinderGeometry(1, 1, 0.16, 112, 1, true), 0x74faff, {
+      transparent: true,
+      opacity: 0.57,
+      depthWrite: false,
+      side: T.DoubleSide,
+    })
+    scene.add(this.ring, this.line, this.wave)
   }
   clear() {
     if (this.scene) dispose(this.scene)
-    this.scene = null
+    this.scene =
+      this.sky =
+      this.world =
+      this.effects =
+      this.shields =
+      this.bombs =
+      this.fields =
+      this.cars =
+      this.actors =
+      this.plane =
+      this.parcels =
+      this.ring =
+      this.line =
+      this.wave =
+        null
+    this.renderer.renderLists?.dispose()
   }
   event(e) {
     if (!this.scene) return
-    if (e.type === 'shot') {
-      const a = new T.Vector3(e.x, e.y, e.z),
-        b = new T.Vector3(e.tx, e.ty, e.tz)
-      const line = unit(new T.BoxGeometry(0.028, 0.028, a.distanceTo(b)), 0xffed87, { transparent: true })
-      line.position.lerpVectors(a, b, 0.5)
-      line.lookAt(b)
-      this.scene.add(line)
-      this.effects.push({ mesh: line, t: 0.084, total: 0.084 })
-    }
-    if (e.type === 'boom') {
-      const obj = unit(new T.IcosahedronGeometry(1, 1), 0xff9827, { transparent: true })
-      obj.position.set(e.x, e.y, e.z)
-      this.scene.add(obj)
-      this.effects.push({ mesh: obj, t: 0.43, total: 0.43, boom: true })
-    }
+    this.effects.emit(e)
   }
   project(x, y, z) {
     tmp.set(x, y, z).project(this.cam)
@@ -522,49 +417,84 @@ export class View {
   }
   draw(state, p, yaw, pitch, dt, ads) {
     if (!this.scene) return
+    // Hysteresis prevents a single expensive material compilation from changing resolution.
+    if (dt > 0 && dt < 0.12) {
+      this.duration += dt
+      if (++this.samples >= 90) {
+        const avg = this.duration / this.samples
+        const scale = clamp(this.adaptive + (avg > 0.022 ? -0.09 : avg < 0.0175 ? 0.04 : 0), 0.64, 1)
+        if (Math.abs(scale - this.adaptive) > 0.001) {
+          this.adaptive = scale
+          this.resize()
+        }
+        this.samples = this.duration = 0
+      }
+    }
     const { cam, scene } = this,
-      air = p.y > 2
+      air = !!p.flight
     const view = camera(
       p,
       yaw,
-      air ? Math.min(pitch, -0.59) : pitch,
+      air ? clamp(pitch - 0.62, -1.32, -0.19) : pitch,
       this.world.cameraBlocks.concat(state.walls),
       ads,
     )
+    this.aim = view
+    this.plane.visible = !state.quick && state.time < 16.2
+    if (this.plane.visible) {
+      const plane = flightAt(state.time)
+      this.plane.position.set(plane.x, 65, plane.z)
+    }
+    scene.fog.near = air ? 105 : 56
+    scene.fog.far = air ? 290 : 183
     cam.position.set(view.x, view.y, view.z)
     cam.lookAt(view.x + view.fx, view.y + view.fy, view.z + view.fz)
-    cam.fov = (ads ? weapons[p.guns[p.slot].k].zoom : air ? 72 : 65) + (cam.aspect < 1 ? 15 : 0)
+    if (p.flight === 'aboard') {
+      cam.position.set(p.x - 16, 75, p.z + 6)
+      cam.lookAt(p.x + 3, 62, p.z)
+    }
+    const targetFov = (ads ? weapons[p.guns[p.slot].k].zoom : air ? 72 : 65) + (cam.aspect < 1 ? 15 : 0)
+    cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-dt * 23))
     cam.updateProjectionMatrix()
     this.sky.position.copy(cam.position)
     for (const q of state.players) {
       const a = this.actors[q.id],
         self = q === p
+      const d = distance(q, p)
       a.root.visible =
-        q.alive && !(self && (ads || (distance(p, view) < 0.63 && view.y < 2.3))) && distance(p, q) < 133
-      a.shade.visible = a.root.visible && distance(p, q) < 105
+        q.alive &&
+        q.flight !== 'aboard' &&
+        !(self && (ads || (distance(p, view) < 0.63 && view.y < p.base + 2.3))) &&
+        d < 145
+      a.shade.visible = a.root.visible && d < 85 && !q.flight
       if (!a.root.visible) continue
-      const t = state.time,
-        step = q.moving ? Math.sin(t * (q.speed > 6 ? 15 : 10)) : 0
-      a.root.position.set(q.x, q.y + (q.ride ? 0.58 : 0) + Math.abs(step) * 0.038, q.z)
+      a.root.position.set(q.x, q.y + q.base + (q.ride ? 0.58 : 0), q.z)
       a.root.rotation.y = -(self ? yaw : q.yaw)
-      a.root.scale.y = q.down || q.stance === 2 ? 0.35 : q.stance === 1 ? 0.68 : 1
-      a.legs[0].rotation.x = step * 0.72
-      a.legs[1].rotation.x = -step * 0.72
-      a.rifle.rotation.x = (self ? pitch : q.pitch) + (q.fire > 0 ? 0.14 : 0)
-      a.scarf.rotation.x = Math.sin(t * 5) * 0.14 + (q.moving ? 0.42 : 0)
-      a.shade.position.set(q.x, 0.115, q.z)
+      a.lod.visible = d > (ads ? 85 : 36) && !q.flight && !q.stance
+      a.pivot.visible = !a.lod.visible
+      a.parachute.visible = q.flight === 'chute'
+      if (!a.lod.visible) pose(a, state.time, q, self ? pitch : q.pitch)
+      a.shade.position.set(q.x, q.base + 0.117, q.z)
       a.shade.scale.set(1, 1.36, 1)
-      a.parachute.visible = q.y > 2
     }
     state.cars.forEach((car, i) => {
-      this.cars[i].position.set(car.x, 0, car.z)
+      this.cars[i].position.set(car.x, elevation(this.world.index, car.x, car.z), car.z)
       this.cars[i].rotation.y = -car.yaw
     })
     for (const m of this.parcels) m.count = 0
     for (const o of state.loot) {
-      if (distance(o, p) > 53 && !air) continue
+      if (distance(o, p) > 53 || p.flight === 'aboard') continue
       const m = this.parcels[o.kind]
-      m.setMatrixAt(m.count++, matrix.makeRotationY(o.id * 4.3).setPosition(o.x, 0.124, o.z))
+      m.setMatrixAt(
+        m.count++,
+        matrix
+          .makeRotationY(o.id * 4.3)
+          .setPosition(
+            o.x,
+            elevation(this.world.index, o.x, o.z) + 0.103 + Math.sin(state.time * 3 + o.id) * 0.06,
+            o.z,
+          ),
+      )
     }
     this.parcels.forEach((m) => (m.instanceMatrix.needsUpdate = true))
     for (const mesh of this.shields) mesh.visible = false
@@ -576,8 +506,9 @@ export class View {
         scene.add(shield)
       }
       shield.visible = true
-      shield.scale.set(b.w, b.h, b.d)
-      shield.position.set(b.x, b.h / 2, b.z)
+      shield.scale.set(b.w, b.h - b.base, b.d)
+      shield.material.color.setHex(b.hp < 150 ? 0xa6c7ff : i % 2 ? 0x19afff : 0x65e8ff)
+      shield.position.set(b.x, (b.h + b.base) / 2, b.z)
     }
     for (const m of this.bombs) m.visible = false
     state.grenades.forEach((g, i) => {
@@ -590,22 +521,42 @@ export class View {
       obj.position.set(g.x, g.y + 0.2, g.z)
       obj.visible = true
     })
-    for (const mesh of [this.ring, this.line]) {
+    this.ring.material.opacity = 0.235 + Math.sin(state.time * 3) * 0.045
+    for (const mesh of [this.ring, this.line, this.wave]) {
       mesh.visible = state.zone.r < EDGE - 0.1
-      mesh.position.set(state.zone.x, 0.15, state.zone.z)
+      mesh.position.set(state.zone.x, mesh === this.wave ? (state.time * 4) % 17 : 0.15, state.zone.z)
       mesh.scale.set(state.zone.r, 1, state.zone.r)
     }
-    this.effects = this.effects.filter((e) => {
-      e.t -= dt
-      e.mesh.material.opacity = Math.max(0, e.t / e.total)
-      if (e.boom) e.mesh.scale.setScalar(1 + 7 * (1 - e.t / e.total))
-      if (e.t <= 0) {
-        scene.remove(e.mesh)
-        dispose(e.mesh)
-        return false
+    this.effects.tick(dt)
+    for (const f of this.fields) f.visible = false
+    let count = 0
+    const field = (x, y, z, r, color, flat = false) => {
+      let mesh = this.fields[count++]
+      if (!mesh) {
+        mesh = unit(new T.SphereGeometry(1, 28, 16), cyan, {
+          transparent: true,
+          side: T.DoubleSide,
+          depthWrite: false,
+          opacity: 0.2,
+        })
+        const edge = unit(new T.TorusGeometry(0.99, 0.018, 6, 60), cyan)
+        edge.rotation.x = Math.PI / 2
+        mesh.add(edge)
+        this.fields.push(mesh)
+        scene.add(mesh)
       }
-      return true
-    })
+      mesh.visible = true
+      mesh.material.color.setHex(color)
+      mesh.children[0].material.color.setHex(color)
+      mesh.position.set(x, y, z)
+      mesh.scale.set(r, flat ? 0.21 : r, r)
+    }
+    for (const d of state.domes) field(d.x, d.y + 0.1, d.z, d.r, 0x39bcff)
+    for (const q of state.players)
+      if (q.active > 0 && q.alive) {
+        if (q.hero === 0) field(q.x, q.base + q.y + 1, q.z, 1.19, 0xff8528)
+        if (q.hero === 1) field(q.x, q.base + 0.14, q.z, 5, 0x23f6ab, true)
+      }
     this.renderer.render(scene, cam)
   }
 }

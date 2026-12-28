@@ -39,7 +39,7 @@ test('Four separate connections can join, drop, move and ping together. A fifth 
     await once(c, 'open')
   }
   const host = clients[0]
-  send(host, { type: 'create', name: 'First', size: 4, map: 2 })
+  send(host, { type: 'create', name: 'First', size: 4, map: 2, hero: 2, gun: 6 })
   const { code } = await wait(host, 'room')
   assert.equal(code.length, 6)
   for (let i = 1; i < 4; i++) {
@@ -59,11 +59,21 @@ test('Four separate connections can join, drop, move and ping together. A fifth 
     [0, 1, 2, 3],
   )
   assert.ok(starts.every((s) => s.map === 2 && s.size === 4))
-  const playing = Promise.all(squad.map((c) => wait(c, 'state', (m) => m.data.phase === 'play')))
-  squad.forEach((c, i) => send(c, { type: 'drop', lock: true, x: i * 4, z: 0 }))
+  const playing = Promise.all(
+    squad.map((c) =>
+      wait(
+        c,
+        'state',
+        (m) => m.data.phase === 'play' && m.data.players.slice(0, 4).every((p) => p.flight === 'dive'),
+      ),
+    ),
+  )
+  squad.forEach((c) => send(c, { type: 'input', keys: { actions: ['jump'] } }))
   const [first] = await playing
   const roster = first.data.players.slice(0, 4)
   assert.ok(roster.every((p) => p.team === 0 && !p.bot))
+  assert.equal(roster[0].hero, 2)
+  assert.equal(roster[0].guns[0].k, 6)
   const z = roster[2].z
   send(clients[2], { type: 'input', keys: { mz: 1, yaw: 0, pitch: 0 } })
   send(clients[3], { type: 'ping', x: 22, z: 23 })

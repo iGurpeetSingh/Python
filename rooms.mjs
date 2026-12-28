@@ -28,6 +28,7 @@ export function attachRooms(server, { hosted = false } = {}) {
         code: r.code,
         map: r.map,
         size: r.size,
+        quick: r.quick,
         roster: r.members.map((q) => q.nick),
         me: i,
         hosted,
@@ -41,7 +42,6 @@ export function attachRooms(server, { hosted = false } = {}) {
     if (r.game) {
       const p = r.game.players[client.pid]
       p.bot = true
-      p.ready = true
       if (!r.members.some((q) => q.room === r)) rooms.delete(r.code)
     } else {
       r.members = r.members.filter((p) => p !== client)
@@ -58,6 +58,8 @@ export function attachRooms(server, { hosted = false } = {}) {
     }
     if (!r) {
       c.nick = cleanName(msg.name)
+      c.hero = msg.hero
+      c.gun = msg.gun
       if (msg.type === 'create') {
         if (rooms.size >= 24) return problem(c, 'Rooms are busy. Try again shortly.')
         let code
@@ -68,7 +70,8 @@ export function attachRooms(server, { hosted = false } = {}) {
           code,
           members: [c],
           map: [0, 1, 2].includes(msg.map) ? msg.map : 0,
-          size: [1, 2, 4].includes(msg.size) ? msg.size : 4,
+          quick: msg.quick === true,
+          size: msg.quick === true ? 4 : [1, 2, 4].includes(msg.size) ? msg.size : 4,
           created: Date.now(),
         }
         rooms.set(code, c.room)
@@ -89,6 +92,8 @@ export function attachRooms(server, { hosted = false } = {}) {
           r.map,
           r.size,
           r.members.map((m) => m.nick),
+          Date.now(),
+          { quick: r.quick, heroes: r.members.map((m) => m.hero), guns: r.members.map((m) => m.gun) },
         )
         r.members.forEach((m, i) => {
           m.pid = i
@@ -101,7 +106,6 @@ export function attachRooms(server, { hosted = false } = {}) {
       return
     }
     if (msg.type === 'input') r.game.input(c.pid, msg.keys)
-    if (msg.type === 'drop') r.game.choose(c.pid, msg.x, msg.z, msg.lock)
     if (msg.type === 'ping') r.game.ping(c.pid, msg.x, msg.z)
   }
   function publish(r, force = false) {
@@ -166,7 +170,7 @@ export function attachRooms(server, { hosted = false } = {}) {
       }
       if (!r.game || r.done) continue
       r.game.tick()
-      if (frame % (r.game.phase === 'drop' ? 6 : 2) === 0 || r.game.phase === 'end') publish(r)
+      if (frame % 2 === 0 || r.game.phase === 'end') publish(r)
       if (r.game.phase === 'end') r.done = true
     }
   }, STEP * 1000)

@@ -1,3 +1,4 @@
+import { bridges, flightAt } from './mapGenerator.js'
 import { TAU, rng, angle } from './world.js'
 const S = 3,
   R = 450
@@ -75,6 +76,12 @@ export function mapArt(world) {
     c.strokeStyle = '#ebdcba'
     c.lineWidth = 10
     c.stroke()
+  }
+  if (world.index === 2) {
+    c.fillStyle = world.theme.sea
+    c.fillRect(px(-8), 0, 48, 900)
+    c.fillStyle = '#edbc72'
+    for (const z of bridges) c.fillRect(px(-10), px(z - 5), 60, 30)
   }
   for (const b of world.blocks) {
     if (b.type === 'tree') circle(c, px(b.x), px(b.z), 7 + rand() * 8, t.foliage + 'b4')
@@ -155,13 +162,31 @@ function paint(c, s, p, mini) {
         c.fillRect(x - 4, z - 5, 8, 8)
       }
   }
+  if (!s.quick && s.time < 16) {
+    const plane = flightAt(s.time)
+    c.save()
+    c.strokeStyle = '#ff7a14'
+    c.setLineDash([23, 12])
+    c.lineWidth = mini ? 10 : 5
+    c.beginPath()
+    c.moveTo(px(-122), px(-24))
+    c.lineTo(px(122), px(24))
+    c.stroke()
+    c.translate(px(plane.x), px(plane.z))
+    c.rotate(0.194)
+    c.fillStyle = '#fff'
+    c.fillRect(-26, -4, 56, 8)
+    c.fillRect(-2, -27, 9, 54)
+    c.fillRect(-23, -12, 5, 24)
+    c.restore()
+  }
   for (const m of s.pings)
     if (m.team === p.team) {
       circle(c, px(m.x), px(m.z), mini ? 7 : 13, '#ff4955', '#fff', 3)
     }
-  const team = s.players.filter((q) => q.team === p.team && q.alive && q !== p)
+  const team = s.players.filter((q) => q.team === p.team && q.alive && q !== p && q.flight !== 'aboard')
   for (const q of team) mark(c, q, p.id, mini)
-  mark(c, p, p.id, mini)
+  if (p.flight !== 'aboard') mark(c, p, p.id, mini)
 }
 export function tactical(canvas, art, world, state, p) {
   const c = canvas.getContext('2d')
@@ -178,17 +203,30 @@ export function tactical(canvas, art, world, state, p) {
     c.fillStyle = '#fff'
     c.fillText(site.name, x, y)
   }
+  features(c, world)
   paint(c, state, p, false)
   c.fillStyle = 'white'
   c.font = 'bold 33px Barlow, sans-serif'
   c.fillText('N', 450, 36)
 }
-export function miniature(canvas, art, state, p, yaw) {
+function features(c, world) {
+  for (const s of world.shops) {
+    c.fillStyle = '#ffc22b'
+    c.fillRect(px(s.x) - 7, px(s.z) - 7, 14, 14)
+    c.strokeStyle = '#281604'
+    c.lineWidth = 2
+    c.strokeRect(px(s.x) - 7, px(s.z) - 7, 14, 14)
+  }
+  for (const s of world.pads) circle(c, px(s.x), px(s.z), 7, '#2aeaff', '#031423', 2)
+}
+export function miniature(canvas, art, state, p, yaw, world, fx) {
   const c = canvas.getContext('2d')
   c.fillStyle = '#133047'
   c.fillRect(0, 0, 320, 320)
   c.save()
-  c.translate(160 - px(p.x), 160 - px(p.z))
+  const wide = p.flight === 'aboard'
+  if (wide) c.scale(320 / 900, 320 / 900)
+  else c.translate(160 - px(p.x), 160 - px(p.z))
   c.drawImage(art, 0, 0)
   c.beginPath()
   c.moveTo(px(p.x), px(p.z))
@@ -196,7 +234,22 @@ export function miniature(canvas, art, state, p, yaw) {
   c.closePath()
   c.fillStyle = '#fff4'
   c.fill()
+  features(c, world)
+  c.textAlign = 'center'
+  c.fillStyle = 'white'
+  c.strokeStyle = '#061825dd'
+  c.lineWidth = wide ? 12 : 5
+  c.lineJoin = 'round'
+  c.font = 'bold ' + (wide ? 47 : 27) + 'px Barlow,sans-serif'
+  for (const site of world.sites) {
+    const x = px(site.x),
+      y = px(site.z) - (wide ? 26 : 32)
+    c.strokeText(site.name, x, y)
+    c.fillText(site.name, x, y)
+  }
   paint(c, state, p, true)
+  for (const ping of fx.radar)
+    if (ping.exp > performance.now()) circle(c, px(ping.x), px(ping.z), 9, '#ff3029', '#fff', 2)
   c.restore()
   c.textAlign = 'center'
   c.fillStyle = 'white'

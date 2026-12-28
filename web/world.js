@@ -1,6 +1,8 @@
+import { elevation, padSites } from './mapGenerator.js'
+export { weapons, lootName } from './weapons.js'
 // Coordinates are in metres. North is -Z. Both server and client build the same islands.
 export const EDGE = 144,
-  COUNT = 32,
+  COUNT = 28,
   TAU = Math.PI * 2
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -26,13 +28,13 @@ export const islands = [
     foliage: '#2c9665',
     light: '#fff1cc',
     places: [
-      ['Port Echo', -70, -81],
-      ['Overlook', 32, -98],
-      ['Depot', 85, -35],
-      ['Signal Hill', 0, 0],
+      ['Clocktower Quay', -70, -81],
+      ['Windmill', 32, -98],
+      ['Foundry', 85, -35],
+      ['Crown Manor', 0, 0],
       ['Lighthouse', 101, 50],
-      ['Shipyard', -94, 24],
-      ['Seabird', -28, 97],
+      ['Dockyards', -94, 24],
+      ['Beacon Strip', -28, 97],
     ],
   },
   {
@@ -58,12 +60,12 @@ export const islands = [
     ],
   },
   {
-    name: 'Frostline',
-    climate: 'Alpine frontier',
+    name: 'Verdant Vale',
+    climate: 'River highlands',
     seed: 9012,
-    land: '#d8e9f2',
-    sand: '#b2cedd',
-    sea: '#417498',
+    land: '#75af52',
+    sand: '#dec498',
+    sea: '#2788b7',
     sky: '#5172ae',
     fog: '#c8e8ff',
     roof: '#4882b0',
@@ -71,34 +73,15 @@ export const islands = [
     light: '#fff6ed',
     places: [
       ['Timber', -63, -80],
-      ['Northstar', 8, -109],
-      ['Summit', 100, -49],
-      ['Relay', 14, -7],
+      ['Northstar', 35, -109],
+      ['Summit', 94, -49],
+      ['Relay', 28, -7],
       ['Ferry', -88, 0],
-      ['Ice Lake', -58, 100],
-      ['Lodge', 58, 81],
+      ['West Bank', -73, 88],
+      ['Lodge', 64, 81],
     ],
   },
 ]
-export const weapons = [
-  { name: 'Falcon AR', mag: 30, rate: 0.106, range: 103, damage: 22, spread: 0.015, reload: 1.65, zoom: 40 },
-  { name: 'Pulse SMG', mag: 36, rate: 0.069, range: 65, damage: 15, spread: 0.029, reload: 1.35, zoom: 46 },
-  {
-    name: 'Comet SG',
-    mag: 6,
-    rate: 0.68,
-    range: 28,
-    damage: 16,
-    pellets: 8,
-    spread: 0.11,
-    reload: 2,
-    zoom: 48,
-  },
-  { name: 'Ridge DMR', mag: 9, rate: 0.49, range: 160, damage: 56, spread: 0.007, reload: 2.2, zoom: 24 },
-  { name: 'Kite Pistol', mag: 14, rate: 0.235, range: 58, damage: 24, spread: 0.022, reload: 1.15, zoom: 44 },
-]
-export const supplies = ['Ammo', 'Armor', 'Medkit', 'Frag', 'Barrier']
-export const lootName = (i) => weapons[i]?.name ?? supplies[i - weapons.length]
 export function radial(x, z, limit = EDGE) {
   const s = Math.min(1, limit / (Math.hypot(x, z) || 1))
   return { x: x * s, z: z * s }
@@ -117,6 +100,7 @@ export function buildWorld(index) {
   const block = (type, x, z, w, d, h, style = 0) => blocks.push({ type, x, z, w, d, h, style })
   const free = (x, z, r) =>
     Math.hypot(x, z) < EDGE - r &&
+    (index !== 2 || Math.abs(x) > 9 + r) &&
     !blocks.some((o) => inside(o, x, z, r)) &&
     !buildings.some((o) => inside(o, x, z, r))
   const add = (x, z, kind) => loot.push({ id: loot.length, x, z, kind })
@@ -137,14 +121,18 @@ export function buildWorld(index) {
         w = 8 + Math.floor(rand() * 5),
         d = 7 + Math.floor(rand() * 4)
       if (!free(x, z, Math.max(w, d) / 2 + 0.4)) continue
-      buildings.push({ x, z, w, d, h: 3.9, style: (i + j) % 4 })
+      const factory = index === 0 && i === 2 && j === 0
+      const h = factory ? 7 : 3.9,
+        style = (i + j) % 4
+      buildings.push({ x, z, w, d, h, style, factory, manor: index === 0 && i === 3 && j === 0 })
+      if (!factory) blocks.push({ type: 'roof', x, z, w, d, h: h + 0.4, bottom: h - 0.1 })
       for (const s of [-1, 1]) {
-        block('wall', x + (s * w) / 2, z, 0.35, d + 0.3, 3.9)
+        block('wall', x + (s * w) / 2, z, 0.35, d + 0.3, h)
         for (const t of [-1, 1])
-          block('wall', x + (t * (w + 2.8)) / 4, z + (s * d) / 2, (w - 2.8) / 2, 0.35, 3.9)
+          block('wall', x + (t * (w + 2.8)) / 4, z + (s * d) / 2, (w - 2.8) / 2, 0.35, h)
       }
-      add(x - 1.6, z, Math.floor(rand() * 4))
-      add(x + 1.6, z, 5 + Math.floor(rand() * 5))
+      add(x - 1.6, z, Math.floor(rand() * 10))
+      add(x + 1.6, z, 10 + Math.floor(rand() * 8))
     }
     for (let j = 0; j < 13; j++) {
       const x = p.x + (rand() - 0.5) * 57,
@@ -155,7 +143,7 @@ export function buildWorld(index) {
       }
     }
     add(p.x, p.z, 1 + (i % 3))
-    add(p.x + 2, p.z, 6)
+    add(p.x + 2, p.z, 11)
   }
   for (let i = 0; i < 280; i++) {
     let x = rand() * 280 - 140,
@@ -169,11 +157,33 @@ export function buildWorld(index) {
   for (let i = 0; i < 180; i++) {
     const x = rand() * 280 - 140,
       z = rand() * 280 - 140
-    if (free(x, z, 0.9)) add(x, z, Math.floor(rand() * 10))
+    if (free(x, z, 0.9)) add(x, z, Math.floor(rand() * 18))
   }
+  // Preserve identical cover online and offline, with clear approaches to both squad starts.
+  const center = sites[3]
+  for (let j = blocks.length - 1; j >= 0; j--) {
+    const o = blocks[j]
+    if (
+      !['wall', 'roof'].includes(o.type) &&
+      Math.abs(o.x - center.x) < 7 + o.w / 2 &&
+      Math.abs(Math.abs(o.z - center.z) - 21) < 5.6 + o.d / 2
+    )
+      blocks.splice(j, 1)
+  }
+  if (index === 0) block('tower', -67, -84, 3, 3, 14)
+  const pads = padSites[index].map(([x, z]) => landing({ blocks, buildings, sites }, x, z, 1.4))
+  const shops = sites.map((p) => landing({ blocks, buildings, sites }, p.x + 4, p.z + 2, 1))
+  for (const o of blocks) {
+    o.base = elevation(index, o.x, o.z)
+    o.h += o.base
+    if (o.bottom) o.bottom += o.base
+  }
+  for (const o of loot) if (o.kind === 11 || o.kind === 15) o.level = 1 + Math.floor(rand() * 3)
   // Keep the shoulder camera out of opaque canopies, without widening physical trunks.
-  const cameraBlocks = blocks.map((b) => (b.type === 'tree' ? { ...b, w: b.h * 0.52, d: b.h * 0.52 } : b))
-  return { index, theme, sites, roads, buildings, blocks, cameraBlocks, loot }
+  const cameraBlocks = blocks.map((b) =>
+    b.type === 'tree' ? { ...b, w: (b.h - b.base) * 0.52, d: (b.h - b.base) * 0.52 } : b,
+  )
+  return { index, theme, sites, roads, buildings, blocks, cameraBlocks, loot, pads, shops }
 }
 export function landing(world, x, z, margin = 1) {
   for (let i = 0; i < 150; i++) {
@@ -199,7 +209,7 @@ export function rayBox(x, y, z, dx, dy, dz, b, limit, pad = 0) {
     r = (b.x + ax - x) * ix,
     f = (b.z - az - z) * iz,
     t = (b.z + az - z) * iz
-  const lo = -y * iy,
+  const lo = ((b.bottom ?? 0) - y) * iy,
     hi = (b.h + pad - y) * iy
   const near = Math.max(Math.min(l, r), Math.min(f, t), Math.min(lo, hi), 0)
   const far = Math.min(Math.max(l, r), Math.max(f, t), Math.max(lo, hi), limit)
@@ -216,15 +226,15 @@ export function camera(p, yaw, pitch, blocks, ads) {
     c = Math.cos(yaw),
     v = Math.cos(pitch),
     u = Math.sin(pitch),
-    eye = p.y + height(p) * 0.87
+    eye = (p.base || 0) + p.y + height(p) * 0.87
   const fx = s * v,
     fy = u,
     fz = -c * v
   let x = p.x,
     y = eye,
     z = p.z
-  if (!ads || p.y > 2 || p.ride) {
-    const air = p.y > 2,
+  if (!ads || !!p.flight || p.ride) {
+    const air = !!p.flight,
       back = air ? 8 : p.ride ? 7 : 3.6,
       side = air || p.ride ? 0 : 0.65
     const dx = -fx * back + side * c,
@@ -236,7 +246,7 @@ export function camera(p, yaw, pitch, blocks, ads) {
       : Math.max(0, cover(blocks, x, y, z, dx / len, dy / len, dz / len, len, 0.15) - 0.08) / len
     x += dx * f
     z += dz * f
-    y = Math.max(0.24, y + dy * f)
+    y = Math.max((p.base || 0) + 0.24, y + dy * f)
   }
   return { x, y, z, fx, fy, fz }
 }
