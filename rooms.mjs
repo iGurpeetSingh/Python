@@ -105,6 +105,12 @@ export function attachRooms(server, { hosted = false } = {}) {
       }
       return
     }
+    if (msg.type === 'voice' && Number.isInteger(msg.to)) {
+      const other = r.members[msg.to]
+      if (other?.room === r && other !== c && r.game.players[c.pid].team === r.game.players[msg.to].team)
+        send(other, { type: 'voice', from: c.pid, data: { ...msg.data, to: msg.to } })
+      return
+    }
     if (msg.type === 'input') r.game.input(c.pid, msg.keys)
     if (msg.type === 'ping') r.game.ping(c.pid, msg.x, msg.z)
   }

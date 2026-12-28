@@ -1,3 +1,4 @@
+import { capacity } from './loot.js'
 import { pilots } from './skills.js'
 import { inShop } from './loot.js'
 import { sight } from './combat.js'
@@ -37,11 +38,11 @@ export function resizeHud() {
   hud.height = innerHeight * r
   c.setTransform(r, 0, 0, r, 0, 0)
 }
-const slots = [...el('slots').querySelectorAll('button')]
+
 const counts = ['heal', 'frag', 'shield'].map((id) => el(id).querySelector('b'))
 const skill = el('skill')
 const cooldown = skill.querySelector('b')
-const ammo = el('reload').querySelector('strong')
+const ammo = el('equipped').querySelector('strong')
 function progress(cx, cy, f) {
   c.beginPath()
   c.arc(cx, cy, 30, -Math.PI / 2, -Math.PI / 2 + TAU * f)
@@ -85,7 +86,7 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   if (p.hit > 0 || unsafe) {
     const v = c.createRadialGradient(cx, cy, Math.min(cx, cy) * 0.55, cx, cy, Math.max(cx, cy) * 1.12)
     v.addColorStop(0, '#071d3200')
-    v.addColorStop(1, p.hit > 0 ? '#ed2516b5' : '#286dd3a3')
+    v.addColorStop(1, p.hit > 0 ? '#ed2516b5' : '#ff3123e8')
     c.fillStyle = v
     c.fillRect(0, 0, w, h)
   }
@@ -114,44 +115,46 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
     const target = unsafe ? z : z.next
     const diff = angle(heading(p, target) - yaw)
     const arrow = unsafe ? (Math.abs(diff) < 0.45 ? '↑ ' : diff > 0 ? '→ ' : '← ') : ''
-    const zoneMsg = unsafe
-      ? arrow + 'RETURN  ' + Math.ceil(distance(p, z) - z.r) + ' m'
-      : z.closing
-        ? 'ZONE CLOSING  ' + z.left + 's'
-        : 'ZONE  ' + z.stage + '   /   ' + z.left + 's'
-    label(zoneMsg, cx, cy0 + 49, tiny ? 15 : 17, unsafe ? '#ffb379' : ice)
+    const seconds = Math.ceil(z.left / (s.quick ? 2.25 : 1))
+    const clock =
+      String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
+    const msg = unsafe
+      ? arrow + 'RETURN TO SAFETY   ' + Math.ceil(distance(p, z) - z.r) + ' m'
+      : (z.closing ? 'ZONE CLOSING   ' : 'SAFE ZONE IS SHRINKING IN  ') + clock
+    card(cx - nw * 0.55, cy0 + 32, nw * 1.1, 22, unsafe ? '#ad2128dc' : '#061425bc')
+    label(msg, cx, cy0 + 48, tiny ? 13 : 16, unsafe ? '#fff' : '#ffe5ae')
   }
-  const rx = el('pause').offsetLeft - 7,
-    sy = el('pause').offsetTop
-  card(rx - 100, sy, 100, 33)
-  label(s.players.filter((q) => q.alive).length + ' LEFT', rx - 72, sy + 22, 16)
-  label(p.kills + ' K', rx - 21, sy + 22, 16, orange)
   const mm = el('mini'),
     mx = mm.offsetLeft,
-    my = mm.offsetTop + mm.offsetHeight + 7
+    my = mm.offsetTop + mm.offsetHeight,
+    tw = mm.offsetWidth,
+    rh = tiny ? Math.min(16, h * 0.044) : 21
+  card(mx, my, tw * 0.56, rh, '#076582eb')
+  card(mx + tw * 0.56, my, tw * 0.44, rh, '#ad232bea')
+  label('ALIVE ' + s.players.filter((q) => q.alive).length, mx + tw * 0.28, my + rh * 0.79, rh * 0.76)
+  label('KILLS ' + p.kills, mx + tw * 0.78, my + rh * 0.79, rh * 0.76)
   let row = 0
   for (const q of s.players)
-    if (q.team === p.team && q.id !== me) {
-      const tw = tiny ? 76 : 100,
-        ty = my + row++ * (tiny ? 18 : 24),
+    if (q.team === p.team) {
+      const ty = my + rh * ++row,
         color = colors[q.id % 4]
-      card(mx, ty, tw, tiny ? 16 : 22)
+      card(mx, ty, tw, rh, '#041122ac')
+      label((q.id % 4) + 1 + ' ' + q.name.slice(0, 8), mx + 2, ty + rh * 0.73, rh * 0.76, color, 'left')
       label(
-        q.name.slice(0, 12),
-        mx + 5,
-        ty + (tiny ? 12 : 16),
-        tiny ? 13 : 16,
-        q.alive ? color : '#a1abb4',
-        'left',
+        q.alive ? (q.down ? 'REVIVE' : 'HP ' + Math.ceil(q.hp)) : 'OUT',
+        mx + tw - 2,
+        ty + rh * 0.73,
+        rh * 0.7,
+        'white',
+        'right',
       )
-      if (q.alive)
-        ((c.fillStyle = q.down ? '#ff6754' : color),
-          c.fillRect(mx, ty + (tiny ? 14 : 20), tw * clamp(q.hp / 200, 0, 1), 2))
+      c.fillStyle = q.down ? '#ff553a' : color
+      c.fillRect(mx, ty + rh - 2, (tw * q.hp) / 200, 2)
       if (q.alive && q !== p && q.flight !== 'aboard') {
         const screen = view.project(q.x, q.base + q.y + height(q) + 0.38, q.z)
         if (screen)
           label(
-            (q.down ? '✚ ' : '') + q.name + '  ' + Math.round(distance(q, p)) + 'm',
+            (q.id % 4) + 1 + '  ' + (q.down ? '✚ ' : '') + q.name + '  ' + Math.round(distance(q, p)) + 'm',
             screen[0],
             screen[1],
             15,
@@ -195,6 +198,7 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
       !def.melee &&
       sight(s, view.world, s.blocks || view.world.blocks.concat(s.walls), p, view.aim, def.range, assist)
         .victim
+    fx.target = locked?.id
     c.save()
     c.translate(cx, cy)
     const hit = fx.mark > now
@@ -219,7 +223,7 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   c.fillRect(x, y + 8, width, 9)
   c.fillStyle = '#ffbc44'
   c.fillRect(x, y, (width * p.ep) / 100, 4)
-  c.fillStyle = p.down || p.hp < 50 ? '#ff6354' : '#66edcb'
+  c.fillStyle = p.down || p.hp < 50 ? '#ff6354' : '#ffffff'
   c.fillRect(x, y + 8, width * clamp(p.hp / 200, 0, 1), 9)
   label('HP ' + Math.ceil(p.hp), x, y - 9, tiny ? 13 : 16, 'white', 'left')
   if (width > 171) label('EP ' + Math.floor(p.ep), cx - 10, y - 9, tiny ? 12 : 15, orange)
@@ -278,12 +282,45 @@ export function drawHud(view, s, me, p, yaw, ads, mobile, fx, assist) {
   eject.hidden = !['aboard', 'dive'].includes(p.flight)
   if (!eject.hidden)
     put(eject, (mobile ? '' : 'SPACE  /  ') + (p.flight === 'aboard' ? 'JUMP' : 'OPEN CHUTE'))
-  p.guns.forEach((g, i) => {
-    put(slots[i], (mobile ? '' : i + 1 + '  ') + weapons[g.k].name)
-    slots[i].classList.toggle('active', p.slot === i)
-  })
+  const other = p.slot === 0 ? 1 : p.slot === 1 ? 0 : p.previous === 1 ? 0 : 1
+  const hand = p.slot === 2 ? p.previous : 2
+  for (const [id, slot] of [
+    ['equipped', p.slot],
+    ['second', other],
+    ['hand', hand],
+  ]) {
+    const b = el(id),
+      k = p.guns[slot].k
+    if (id !== 'equipped') b.dataset.key = 'slot' + slot
+    if (b.dataset.model !== String(k)) {
+      b.dataset.model = k
+      put(id === 'equipped' ? b.querySelector('span') : b, weapons[k].name)
+      b.querySelector('svg')?.remove()
+      const shape =
+        k === 8
+          ? '<circle cx="36" cy="17" r="15"/><path d="M45 24l30 12 2-5-30-12"/>'
+          : k === 9
+            ? '<path d="M1 35L73 4 99 1 6 40Z"/>'
+            : k === 4
+              ? '<path d="M23 9h52v10H45l-7 19H24l6-20h-7Z"/>'
+              : '<path d="M1 10h18l6 4h7V8h42v4h12v2h13v4H74v3H53l' +
+                (k === 5 ? '9 14-9 4-9-18' : k === 2 ? '0 2-6 0-1-2' : '1 15-8 0-1-15') +
+                'H38l-6 12-7-2 4-11h-8L1 28Z"/>' +
+                (k === 3 ? '<rect x="32" y="1" width="35" height="6"/>' : '')
+      b.insertAdjacentHTML(
+        'afterbegin',
+        '<svg viewBox="0 0 100 40" fill="currentColor" aria-hidden="true">' + shape + '</svg>',
+      )
+    }
+  }
+  el('equipped').style.setProperty('--mag', (def.mag ? (100 * gun.mag) / def.mag : 100) + '%')
+  for (const id of ['pack', 'bag']) {
+    const b = el(id)
+    put(b.querySelector('b'), capacity(p) + '%')
+    b.style.setProperty('--fill', capacity(p) * 3.6 + 'deg')
+  }
   put(ammo, def.melee ? 'MELEE' : gun.mag + ' / ' + gun.spare)
-  ;[p.meds, p.frags, p.shields].forEach((n, i) => put(counts[i], n))
+  ;['+' + p.meds, p.frags, p.shields].forEach((n, i) => put(counts[i], n))
   const pilot = pilots[p.hero],
     dash = p.hero === 4
   if (skill.title !== pilot.skill) skill.title = pilot.skill

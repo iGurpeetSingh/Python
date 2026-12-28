@@ -1380,3 +1380,164 @@ body:not(.mobile) #shield {
 #toast {
   pointer-events: none;
 }
+#game #mini {
+  border-radius: 8px;
+  width: min(26vh, 16vw, 176px);
+  height: min(20vh, 12vw, 145px);
+  overflow: hidden;
+  background: #0a1e2c;
+}
+#minimap {
+  border-radius: 0;
+  object-fit: cover;
+}
+#utilities {
+  position: absolute;
+  display: flex;
+  top: var(--safeT);
+  right: var(--safeR);
+  gap: 3px;
+}
+#game #utilities button {
+  position: relative;
+  inset: auto;
+  border-radius: 6px;
+  width: clamp(29px, 8vh, 47px);
+  height: clamp(27px, 7.4vh, 42px);
+  font-size: clamp(14px, 3.75vh, 22px);
+}
+#mic:not(.active):after {
+  content: '';
+  position: absolute;
+  width: 75%;
+  height: 2px;
+  background: #ff534d;
+  transform: rotate(-50deg);
+}
+#slots {
+  width: min(24vw, 40vh, 292px);
+  top: calc(var(--safeT) + clamp(31px, 8.4vh, 47px));
+  gap: 2px;
+}
+#game #slots button {
+  height: clamp(30px, 9vh, 61px);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  font-size: clamp(11px, 2.7vh, 19px);
+  background: #061425be;
+}
+#game #slots button svg {
+  height: 51%;
+  width: 90%;
+  filter: drop-shadow(0 1px 2px #000);
+}
+#game #slots button:last-child svg {
+  width: 60%;
+  height: 68%;
+}
+#game #slots #equipped {
+  grid-column: 1/4;
+  height: clamp(38px, 11vh, 84px);
+  align-items: start;
+  padding-left: 5%;
+  border-color: #f9bc4b;
+  background: linear-gradient(110deg, #101e2ad9, #735321c9);
+  font-size: clamp(13px, 3.2vh, 25px);
+}
+#equipped strong {
+  color: #ffd476;
+}
+#game #slots #equipped svg {
+  position: absolute;
+  right: 4%;
+  width: 53%;
+  height: 72%;
+  top: 8%;
+}
+#equipped:after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 3%;
+  width: 94%;
+  background: linear-gradient(90deg, #ffaf26 var(--mag), #0007 0);
+  height: 3px;
+}
+#game #pack {
+  width: var(--u);
+  height: var(--u);
+  top: calc(var(--safeT) + 10vh);
+  right: calc(var(--safeR) + min(24vw, 40vh, 292px) + 6px);
+  border-radius: 50%;
+  font-size: calc(0.465 * var(--u));
+  background:
+    radial-gradient(closest-side, #1a283a 87%, transparent 89%),
+    conic-gradient(#ffc33d var(--fill), #15242b80 0);
+}
+#pack b {
+  position: absolute;
+  top: 88%;
+  background: #06162bc9;
+  font-size: 0.7em;
+  padding: 0 3px;
+}
+#game #shop {
+  top: calc(var(--safeT) + max(31vh, 106px));
+  right: calc(var(--safeR) + var(--u) * 3.35);
+}
+#game #reload {
+  right: calc(var(--safeR) + var(--u) * 3.35);
+  bottom: calc(var(--safeB) + 1.61 * var(--u));
+}
+#game #skill {
+  background: conic-gradient(#121c2feb var(--cool), #805810c9 0);
+  border: 2px solid #ffdc75;
+  color: #ffe38c;
+  box-shadow:
+    0 0 11px #ffb625aa,
+    inset 0 0 7px #ffbc3c;
+}
+#game #shield {
+  background: radial-gradient(#3688bdcc, #041831c9);
+  border: 2px solid #b2f8ff;
+  color: #d3fbff;
+  box-shadow:
+    0 0 10px #79f1ff,
+    inset 0 0 9px #6ccaff;
+}
+#game #stick {
+  background: radial-gradient(circle, #172028b0 35%, #101a2366 36%, #14233099 63%, #fff6 64%, #10203577 67%);
+  border: 1px solid #fff7;
+}
+#stick b {
+  background: radial-gradient(at 36% 24%, #fff, #ffffff8a);
+  border: 2px solid #fff9;
+}
+#stick:after {
+  content: '';
+  position: absolute;
+  top: 5%;
+  border: 6px solid transparent;
+  border-bottom: 8px solid #fff;
+  pointer-events: none;
+}
+#game #sprint.active {
+  box-shadow: 0 0 13px #ffcc42;
+}
+#game #sprint.active ~ #leftFire {
+  border-color: #fff;
+}
+#game #fire {
+  background: radial-gradient(circle, #1518249c 59%, #fff6 61%, #07132588 64%);
+  border-color: #fff7;
+}
+#game .round {
+  background: #1019288f;
+}
+@media (max-height: 380px) {
+  #game #shop {
+    right: calc(var(--safeR) + 3.1 * var(--u));
+    top: calc(var(--safeT) + 25vh);
+  }
+}

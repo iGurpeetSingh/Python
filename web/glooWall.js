@@ -6,8 +6,8 @@ export function deploy(m, p) {
     id = ++m.wallId
   for (let i = -4; i <= 4; i++) {
     const a = p.yaw + i * 0.205,
-      x = p.x + 3 * Math.sin(a),
-      z = p.z - 3 * Math.cos(a),
+      x = p.x + 2.5 * Math.sin(a),
+      z = p.z - 2.5 * Math.cos(a),
       base = elevation(m.world.index, x, z)
     const b = {
       id,
@@ -19,7 +19,8 @@ export function deploy(m, p) {
       type: 'shield',
       h: base + 2.85 - 0.026 * i * i,
       until: m.time + 28,
-      hp: 340,
+      angle: a,
+      hp: 400,
     }
     if (
       m.blocks.some((o) => o.type !== 'roof' && inside(o, x, z, 0.36)) ||
@@ -30,12 +31,15 @@ export function deploy(m, p) {
   }
   m.walls.push(...parts)
   m.blocks.push(...parts)
+  p.cast = m.time
   p.shields--
   m.event('wall', { who: p.id, x: p.x, z: p.z })
 }
 export function breakWall(m, id, damage) {
   for (const b of m.walls) if (b.id === id) b.hp -= damage
   if (m.walls.some((b) => b.hp <= 0)) {
+    for (const b of m.walls.filter((b) => b.id === id).filter((_, i) => i % 4 === 0))
+      m.event('shatter', { x: b.x, y: b.base + 1.4, z: b.z })
     m.walls = m.walls.filter((b) => b.hp > 0)
     m.blocks = m.world.blocks.concat(m.walls)
   }

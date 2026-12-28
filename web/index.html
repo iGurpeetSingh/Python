@@ -92,7 +92,12 @@
       <button id="mini" aria-label="Tactical map">
         <canvas id="minimap" width="320" height="320"></canvas><em>M</em>
       </button>
-      <button id="pause" class="round" aria-label="Pause menu"><i data-icon="pause"></i></button>
+      <div id="utilities">
+        <button id="preferencesLive" aria-label="Settings"><i data-icon="gear"></i></button
+        ><button id="mic" aria-label="Toggle team voice"><i data-icon="mic"></i></button
+        ><button id="speaker" aria-label="Toggle audio"></button
+        ><button id="pause" class="round" aria-label="Pause menu"><i data-icon="pause"></i></button>
+      </div>
       <div id="combat">
         <div id="stick"><b></b></div>
         <button id="sprint" class="round touch" data-key="run" aria-label="Sprint">
@@ -149,7 +154,7 @@
         <button id="leftFire" class="round touch" data-key="fire" aria-label="Secondary fire">
           <i data-icon="crosshair"></i>
         </button>
-        <button id="bag" class="round" aria-label="Backpack"><i data-icon="bag"></i><em>B</em></button>
+        <button id="bag" class="round" aria-label="Backpack"><i data-icon="bag"></i><b></b><em>B</em></button>
         <button id="heal" class="round" data-key="heal" aria-label="Medkit">
           <i data-icon="med"></i><b></b><em>4</em>
         </button>
@@ -162,13 +167,15 @@
         <button id="skill" class="round" data-key="skill" aria-label="Skill">
           <i data-icon="skill"></i><b></b><em>Q</em>
         </button>
+        <button id="pack" aria-label="Bag capacity"><i data-icon="bag"></i><b></b></button>
         <div id="slots">
-          <button data-key="slot0"></button><button data-key="slot1"></button
-          ><button data-key="slot2"></button>
-          <button id="reload" aria-label="Reload" data-key="reload">
-            <i data-icon="reload"></i><strong></strong>
-          </button>
+          <button id="equipped" data-key="reload"><span></span><strong></strong></button>
+          <button id="second" data-key="slot1"></button><button id="hand" data-key="slot2"></button
+          ><button data-key="swap" aria-label="Quick swap"><i data-icon="swap"></i></button>
         </div>
+        <button id="reload" class="round" aria-label="Reload" data-key="reload">
+          <i data-icon="reload"></i>
+        </button>
         <button id="shop" hidden></button>
         <button id="eject" data-key="jump" hidden></button>
         <button id="use" data-key="use" hidden></button>

@@ -45,6 +45,7 @@ export function orientationGuard(mobile, reset) {
 export function stickAxis(event, rect) {
   const x = event.clientX - rect.left - rect.width / 2,
     y = event.clientY - rect.top - rect.height / 2
+  if (Math.hypot(x, y) < rect.width * 0.035) return { x: 0, z: 0, lock: false }
   const len = Math.max(rect.width * 0.35, Math.hypot(x, y))
   return { x: x / len, z: -y / len, lock: y < -rect.width * 0.44 && Math.abs(x) < -y * 0.47 }
 }

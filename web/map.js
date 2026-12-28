@@ -119,11 +119,11 @@ function mark(c, q, me, mini) {
     z = px(q.z),
     color = colors[q.id % 4]
   circle(c, x, z, mini ? 11 : 19, color, '#091627', mini ? 3 : 4)
-  if (!mini) {
+  if (!mini || q.id !== me) {
     c.fillStyle = '#071e32'
-    c.font = 'bold 25px Arial'
+    c.font = mini ? 'bold 19px Arial' : 'bold 25px Arial'
     c.textAlign = 'center'
-    c.fillText(q.id === me ? '★' : (q.id % 4) + 1, x, z + 9)
+    c.fillText(q.id === me ? '★' : (q.id % 4) + 1, x, z + (mini ? 6 : 9))
   }
   if (mini && q.id === me) {
     c.save()
@@ -148,7 +148,7 @@ function paint(c, s, p, mini) {
     c.rect(-200, -200, 1300, 1300)
     c.arc(px(a.x), px(a.z), a.r * S, 0, TAU, true)
     c.fill('evenodd')
-    circle(c, px(a.x), px(a.z), a.r * S, null, '#9effff', mini ? 3 : 6)
+    circle(c, px(a.x), px(a.z), a.r * S, null, a.closing ? '#ff6565' : '#75eaff', mini ? 3 : 6)
     c.setLineDash([10, 7])
     circle(c, px(b.x), px(b.z), b.r * S, null, '#fff', mini ? 2 : 4)
     c.setLineDash([])

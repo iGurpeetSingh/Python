@@ -127,6 +127,12 @@ export function think(m, p, k) {
     const friend = leader && leader !== p && distance(p, leader) > 7
     let to = danger ? dest : friend ? leader : b.loot || b.goal || dest
     if (leader && !leader.bot && leader !== p && !danger && !friend && !b.loot) to = leader
+    if (to === leader && !leader.bot && !leader.flight) {
+      const slot = (p.id - leader.id + 3) % 4
+      const a = leader.yaw + [-1.18, 1.18, Math.PI, Math.PI][slot]
+      const place = { x: leader.x + 4.6 * Math.sin(a), z: leader.z - 4.6 * Math.cos(a) }
+      if (distance(place, m.zone) < m.zone.r - 1 && clearPath(leader, place, m.blocks)) to = place
+    }
     k.yaw = heading(p, to)
     k.pitch = 0
     k.mz = distance(p, to) > (to === leader ? 4 : 2) ? 1 : 0

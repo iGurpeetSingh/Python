@@ -18,6 +18,7 @@ export function award(m, p, k, box = {}) {
     const slot = k === 4 || k >= 8 ? 2 : p.slot === 2 ? 0 : p.slot
     const old = p.guns[slot]
     p.guns[slot] = box.gun || gun(k)
+    if (p.slot !== slot) p.previous = p.slot
     p.slot = slot
     p.task = null
     if (old.k !== k && old.k !== 4) m.loot.push({ id: m.nextLoot++, x: p.x, z: p.z, kind: old.k, gun: old })
@@ -66,4 +67,18 @@ export function bagAction(m, p, a) {
       drop(m, p, old.k, old)
     }
   }
+}
+
+export function capacity(p) {
+  return Math.min(
+    100,
+    Math.round(
+      ((p.meds +
+        p.frags +
+        p.shields +
+        p.guns.reduce((n, g) => n + g.spare / Math.max(1, weapons[g.k].mag), 0)) *
+        100) /
+        24,
+    ),
+  )
 }

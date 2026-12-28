@@ -111,7 +111,7 @@ test('Sprint, jump, stances, swapping, loot, heal, grenade, driving and leaving 
   m.tick()
   assert.equal(p.vest, 2)
   assert.equal(p.hp, 115)
-  assert.equal(p.meds, 1)
+  assert.equal(p.meds, 2)
   m.input(0, { actions: ['grenade'] })
   m.tick()
   assert.equal(m.grenades.length, 1)
@@ -211,7 +211,7 @@ test('Dome, wall destruction, hit events, helmet protection and death case', () 
   assert.equal(m.walls.length, 9)
   assert.ok(new Set(m.walls.map((w) => w.z)).size > 3)
   m.input(0, { ads: true, fire: true })
-  tick(m, 49)
+  tick(m, 54)
   assert.equal(m.walls.length, 0)
   q.helmet = 3
   m.input(0, { ads: true, fire: true })
@@ -303,4 +303,34 @@ test('Clash is 4v4 with limited buy time, combat lockout and a single winner', (
   tick(m, 3720)
   assert.equal(m.phase, 'end')
   assert.ok([0, 1].includes(m.winner))
+})
+
+test('Quick switch tracks the last two slots and the pan guards only rear hits', () => {
+  const m = arena(),
+    [p, q] = m.players
+  p.yaw = 0
+  m.action(p, 'swap')
+  assert.equal(p.slot, 1)
+  m.action(p, 'slot2')
+  q.z = 6
+  m.hurt(p, 50, 1)
+  assert.equal(p.hp, 158)
+  q.z = -6
+  m.hurt(p, 50, 1)
+  assert.equal(p.hp, 108)
+  m.action(p, 'swap')
+  assert.equal(p.slot, 1)
+  m.action(p, 'swap')
+  assert.equal(p.slot, 2)
+})
+test('Jump placement consumes one wall and centers the arc at 2.5m', () => {
+  const m = arena(),
+    [p] = m.players
+  p.y = 1
+  p.yaw = Math.PI / 2
+  m.action(p, 'shield')
+  assert.equal(p.shields, 1)
+  assert.equal(m.walls.length, 9)
+  assert.equal(m.walls[4].x, 2.5)
+  assert.ok(m.walls.every((o) => o.hp === 400))
 })

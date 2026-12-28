@@ -1,3 +1,4 @@
+import { barriers } from './crystal.js'
 import { SoftwareRenderer } from './software.js'
 import * as T from 'three'
 import { camera, clamp, distance, EDGE, rng, TAU, weapons } from './world.js'
@@ -365,7 +366,7 @@ export class View {
       scene.add(m)
       return m
     })
-    this.shields = []
+    this.shields = barriers(scene)
     this.bombs = []
     this.effects = effectPool(scene)
     this.plane = transport()
@@ -408,7 +409,8 @@ export class View {
   }
   event(e) {
     if (!this.scene) return
-    this.effects.emit(e)
+    if (e.type === 'shatter' || e.type === 'impact') this.shields.burst(e)
+    else this.effects.emit(e)
   }
   project(x, y, z) {
     tmp.set(x, y, z).project(this.cam)
@@ -497,19 +499,7 @@ export class View {
       )
     }
     this.parcels.forEach((m) => (m.instanceMatrix.needsUpdate = true))
-    for (const mesh of this.shields) mesh.visible = false
-    for (const [i, b] of state.walls.entries()) {
-      let shield = this.shields[i]
-      if (!shield) {
-        shield = unit(new T.BoxGeometry(), 0x34caff, { transparent: true, opacity: 0.85 })
-        this.shields.push(shield)
-        scene.add(shield)
-      }
-      shield.visible = true
-      shield.scale.set(b.w, b.h - b.base, b.d)
-      shield.material.color.setHex(b.hp < 150 ? 0xa6c7ff : i % 2 ? 0x19afff : 0x65e8ff)
-      shield.position.set(b.x, (b.h + b.base) / 2, b.z)
-    }
+    this.shields.draw(state, dt)
     for (const m of this.bombs) m.visible = false
     state.grenades.forEach((g, i) => {
       let obj = this.bombs[i]

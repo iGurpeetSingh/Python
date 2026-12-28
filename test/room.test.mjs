@@ -59,6 +59,9 @@ test('Four separate connections can join, drop, move and ping together. A fifth 
     [0, 1, 2, 3],
   )
   assert.ok(starts.every((s) => s.map === 2 && s.size === 4))
+  const greeting = wait(clients[1], 'voice')
+  send(host, { type: 'voice', to: 1, data: { hello: true } })
+  assert.deepEqual(await greeting, { type: 'voice', from: 0, data: { hello: true, to: 1 } })
   const playing = Promise.all(
     squad.map((c) =>
       wait(

@@ -97,7 +97,10 @@ export function shoot(m, p, k) {
       dy,
       dz,
     )
-    if (wall) breakWall(m, wall.id, def.damage)
+    if (wall) {
+      if (!shot) m.event('impact', { x: cam.x + dx * max, y: cam.y + dy * max, z: cam.z + dz * max })
+      breakWall(m, wall.id, def.damage)
+    }
     if (victim) {
       const n = def.damage * (head ? 1.95 : 1) * (p.bot ? 0.57 : 1) * (max > def.range * 0.65 ? 0.8 : 1)
       const old = damage.get(victim)

@@ -141,10 +141,11 @@ export class Match {
         slot: 0,
         guns: [
           gun(bot ? loadouts[i % loadouts.length] : loadouts.includes(config.guns?.[i]) ? config.guns[i] : 0),
-          gun(4),
+          gun(2),
           gun(8),
         ],
-        meds: 2,
+        meds: 3,
+        previous: 1,
         frags: 2,
         shields: 2,
         cd: 0,
@@ -277,7 +278,10 @@ export class Match {
       p.stance = p.stance === n ? 0 : n
     }
     if (a === 'slot0' || a === 'slot1' || a === 'slot2' || a === 'swap') {
-      p.slot = a === 'swap' ? (p.slot + 1) % 3 : Number(a[4])
+      const next = a === 'swap' ? p.previous : Number(a[4])
+      if (next === p.slot) return
+      p.previous = p.slot
+      p.slot = next
       p.task = null
       p.cd = Math.max(0.18, p.cd)
     }
@@ -371,7 +375,7 @@ export class Match {
     p.task = null
     this.exitCar(p)
     this.reward(p, by)
-    this.event('kill', { who: by ?? -1, target: p.id })
+    this.event('kill', { weapon: p.lastGun, who: by ?? -1, target: p.id })
     const team = this.players.filter((q) => q.team === p.team)
     if (team.some((q) => q.alive && !q.down)) return
     for (const q of team)
@@ -381,7 +385,7 @@ export class Match {
         q.down = false
         q.task = null
         this.reward(q, q.downBy)
-        this.event('kill', { who: q.downBy ?? -1, target: q.id })
+        this.event('kill', { weapon: q.lastGun, who: q.downBy ?? -1, target: q.id })
       }
     for (const q of team) q.place = this.teams
     this.teams--
@@ -390,6 +394,16 @@ export class Match {
     if (!p.alive || (!zone && this.players[by]?.team === p.team && p.id !== by)) return
     if (!zone && !p.down)
       amount *= (1 - (head ? p.helmet * 0.16 : p.vest * 0.125)) * (p.hero === 0 && p.active > 0 ? 0.57 : 1)
+    const source = this.players[by]
+    if (
+      !zone &&
+      source &&
+      p.guns[p.slot].k === 8 &&
+      (source.x - p.x) * Math.sin(p.yaw) - (source.z - p.z) * Math.cos(p.yaw) < 0
+    )
+      amount *= 0.84
+    if (!zone && source) p.lastGun = weapons[source.guns[source.slot].k].name
+    if (zone) p.lastGun = 'Storm'
     amount = Math.min(amount, p.hp)
     p.hp -= amount
     p.hit = 0.24
@@ -421,7 +435,7 @@ export class Match {
       p.task = null
       p.stance = 2
       p.ads = false
-      this.event('down', { target: p.id, who: by ?? -1 })
+      this.event('down', { weapon: p.lastGun, target: p.id, who: by ?? -1 })
     } else this.kill(p, by ?? p.downBy)
   }
   shoot(p, k) {

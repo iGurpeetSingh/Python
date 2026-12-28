@@ -1,6 +1,38 @@
 import * as T from 'three'
 import { Batch, ink, gunmetal, white, amber, cyan, unit, mod } from './mesh.js'
 import { pilots } from './skills.js'
+const skinMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.76 })
+function contour(rows) {
+  return new T.LatheGeometry(
+    rows.map(([y, r]) => new T.Vector2(r, y)),
+    16,
+  ).toNonIndexed()
+}
+const chest = contour([
+  [0, 0.17],
+  [0.09, 0.19],
+  [0.17, 0.17],
+  [0.28, 0.196],
+  [0.42, 0.245],
+  [0.494, 0.25],
+  [0.548, 0.188],
+  [0.59, 0.093],
+])
+const quad = contour([
+  [-0.44, 0.067],
+  [-0.365, 0.082],
+  [-0.23, 0.096],
+  [-0.12, 0.11],
+  [-0.032, 0.106],
+  [0.044, 0.072],
+])
+const calf = contour([
+  [-0.39, 0.053],
+  [-0.28, 0.058],
+  [-0.15, 0.084],
+  [-0.083, 0.085],
+  [0, 0.071],
+])
 const sphere = new T.SphereGeometry(0.5, 10, 7).toNonIndexed()
 const taper = new T.CylinderGeometry(0.5, 0.38, 1, 9).toNonIndexed()
 const black = 0x101725,
@@ -39,17 +71,28 @@ export function operator(hero, showcase = false) {
   pivot.position.y = 0.93
   pivot.add(spine)
   soft(body, suit, 0, 0.005, 0, 0.439, 0.276, 0.32)
-  body.add(taper, col, 0, 0.3, 0, 0.522, 0.54, 0.325)
-  body.add(taper, ink, 0, 0.335, -0.024, 0.494, 0.415, 0.337)
-  body.add(taper, gunmetal, 0, 0.393, -0.105, 0.405, 0.255, 0.212)
+  body.add(chest, col, 0, 0, 0, 1, 1, 0.699)
+  soft(body, suit, 0, 0.36, -0.057, 0.457, 0.409, 0.272)
+  soft(body, col, 0, 0.518, 0.115, 0.456, 0.215, 0.29)
+  for (const side of [-1, 1]) {
+    link(body, accent, [side * 0.19, 0.472, -0.137], [side * 0.075, 0.32, -0.191], 0.016)
+    link(body, black, [side * 0.145, 0.5, -0.146], [side * 0.145, 0.1, -0.124], 0.032)
+  }
   body.pole(black, 0, 0.082, 0, 0.481, 0.095, 0.343)
   body.box(metal, 0, 0.079, -0.174, 0.105, 0.062, 0.038)
   soft(body, col, 0, 0.553, 0.025, 0.512, 0.212, 0.39)
   body.pole(suit, 0, 0.585, 0, 0.206, 0.2, 0.205)
-  body.box(black, 0, 0.326, 0.23, 0.344, 0.443, 0.178)
-  body.box(gunmetal, 0, 0.306, 0.303, 0.303, 0.34, 0.105)
-  body.box(col, 0, 0.46, 0.28, 0.346, 0.09, 0.152)
-  body.box(ink, 0, 0.325, 0.365, 0.225, 0.139, 0.032)
+  soft(body, black, 0, 0.306, 0.199, 0.386, 0.518, 0.257)
+  soft(body, 0x566254, 0, 0.312, 0.262, 0.369, 0.491, 0.233)
+  soft(body, 0x333f37, 0, 0.216, 0.327, 0.311, 0.236, 0.122)
+  soft(body, col, 0, 0.476, 0.264, 0.314, 0.109, 0.19)
+  for (let j = 0; j < 4; j++) body.box(black, 0, 0.16 + 0.04 * j, 0.388, 0.219, 0.018, 0.014)
+  // Offset the slung weapon so its stock clears the neck and shoulder.
+  link(body, black, [-0.339, -0.174, 0.303], [0.276, 0.699, 0.285], 0.048)
+  link(body, gunmetal, [-0.178, 0.047, 0.303], [0.154, 0.52, 0.29], 0.088)
+  body.box(black, -0.27, -0.094, 0.31, 0.098, 0.24, 0.082, 0, 0, -0.61)
+  body.box(black, 0.002, 0.185, 0.31, 0.15, 0.067, 0.081, 0, 0, -0.4)
+  body.box(accent, 0.109, 0.457, 0.34, 0.079, 0.028, 0.018, 0, 0, -0.61)
   for (const s of [-1, 1]) {
     body.box(accent, s * 0.043, 0.34, 0.384, 0.108, 0.025, 0.011, 0, 0, s * 0.56)
     body.box(col, s * 0.222, 0.095, 0.027, 0.105, 0.153, 0.19)
@@ -65,82 +108,92 @@ export function operator(hero, showcase = false) {
   body.pole(black, -0.15, 0.59, 0.245, 0.018, 0.32, 0.018, 0, 0, 0.08)
   body.pole(accent, -0.167, 0.742, 0.246, 0.019, 0.028, 0.02)
   for (let i = 0; i < 3; i++) body.box(black, 0, 0.193 + i * 0.022, 0.367, 0.17, 0.01, 0.018)
-  const torso = body.mesh()
+  const torso = body.mesh(skinMaterial)
   torso.scale.x = bulky
   spine.add(torso)
-  const hood = hero === 0 || hero === 4
-  soft(head, hood ? col : suit, 0, 0.015, 0.025, 0.355, 0.396, 0.354)
-  soft(head, ink, 0, 0.002, -0.035, 0.312, 0.334, 0.33)
-  soft(head, black, 0, 0.032, -0.076, 0.324, 0.192, 0.294)
-  soft(head, accent, 0, 0.043, -0.093, 0.301, 0.116, 0.278)
-  soft(head, 0x124464, 0, 0.017, -0.114, 0.284, 0.069, 0.239)
-  head.box(white, 0.04, 0.069, -0.222, 0.072, 0.009, 0.012, 0, -0.19, 0.18)
-  head.rock(gunmetal, 0, -0.077, -0.13, 0.226, 0.176, 0.194, -0.1)
-  head.box(black, 0, -0.085, -0.217, 0.092, 0.059, 0.017)
-  if (hero === 3) {
-    soft(head, col, 0, 0.15, 0.027, 0.369, 0.19, 0.35)
-    head.box(col, 0, 0.116, -0.119, 0.352, 0.03, 0.312, -0.076)
+  const hood = hero === 4
+  const skin = [0xbd7149, 0x81462e, 0xb57854, 0xce8964, 0x955431][hero]
+  soft(head, skin, 0, 0.004, 0, 0.276, 0.331, 0.293)
+  soft(head, skin, 0, -0.048, -0.05, 0.235, 0.243, 0.219)
+  soft(head, skin, 0, -0.031, -0.152, 0.046, 0.077, 0.046)
+  soft(head, 0x462921, 0, -0.093, -0.15, 0.076, 0.009, 0.011)
+  soft(head, black, 0, 0.079, 0.022, 0.298, 0.238, 0.307)
+  soft(head, black, 0, 0.014, 0.086, 0.271, 0.224, 0.192)
+  for (let i = -4; i <= 4; i++) {
+    const x = i * 0.031,
+      y = 0.164 - 0.048 * (i / 4) ** 2
+    soft(head, i % 3 ? black : 0x302935, x, y, -0.022, 0.084, 0.101, 0.244, -0.29, 0.26, -0.33)
   }
-  if (hero === 1) {
-    head.pole(col, 0, 0.195, 0.03, 0.132, 0.11, 0.143)
-    soft(head, suit, 0, 0.234, 0.04, 0.144, 0.102, 0.177)
+  head.pole(col, 0, 0.069, 0.002, 0.308, 0.044, 0.317)
+  head.pole(accent, 0, 0.052, 0.001, 0.309, 0.006, 0.318)
+  for (const side of [-1, 1]) {
+    soft(head, skin, side * 0.132, -0.01, 0.003, 0.049, 0.086, 0.048)
+    soft(head, ink, side * 0.059, 0.01, -0.135, 0.137, 0.077, 0.055, 0, -side * 0.24, -side * 0.11)
+    soft(head, 0x135375, side * 0.058, 0.015, -0.144, 0.115, 0.054, 0.048, 0, -side * 0.24)
+    head.box(accent, side * 0.052, 0.024, -0.168, 0.06, 0.007, 0.008, 0, -side * 0.19)
+    if (hero === 1 || hero === 2) head.pole(suit, side * 0.148, 0, 0, 0.122, 0.055, 0.122, 0, 0, 1.57)
   }
-  if (hero === 2) head.box(white, 0, 0.136, -0.01, 0.059, 0.115, 0.33)
-  for (const s of [-1, 1]) {
-    head.pole(black, s * 0.163, 0, 0, 0.159, 0.063, 0.159, 0, 0, Math.PI / 2)
-    head.pole(col, s * 0.196, 0, 0, 0.112, 0.016, 0.112, 0, 0, Math.PI / 2)
-    if (hero === 1 || hero === 2) head.pole(accent, s * 0.21, 0, 0, 0.078, 0.032, 0.078, 0, 0, Math.PI / 2)
-    if (hero === 4) head.cone(ink, s * 0.105, 0.187, 0.044, 0.097, 0.179, 0.091, 0.15, 0.11, -s * 0.31)
-    if (hood) head.box(mod(col, 0.7), s * 0.101, 0.025, 0.153, 0.014, 0.186, 0.013, 0, 0, s * 0.25)
-  }
-  const helmet = head.mesh()
-  helmet.position.y = 0.75
+  if (hero === 1) soft(head, suit, 0, 0.181, 0.121, 0.151, 0.15, 0.179)
+  if (hero === 3) soft(head, col, 0, 0.091, -0.13, 0.291, 0.029, 0.216)
+  if (hood) soft(head, col, 0, 0.03, 0.065, 0.344, 0.384, 0.319)
+  if (hero === 2 || hero === 4) soft(head, ink, 0, -0.088, -0.079, 0.262, 0.156, 0.225)
+  const helmet = head.mesh(skinMaterial)
+  helmet.position.y = 0.73
   spine.add(helmet)
   const legs = [-1, 1].map((side) => {
     const thigh = new Batch(),
       shin = new Batch()
-    thigh.add(taper, suit, 0, -0.196, 0, 0.199, 0.398, 0.206)
-    soft(thigh, suit, 0, -0.075, 0, 0.206, 0.218, 0.219)
+    thigh.add(quad, suit, 0, 0, 0, 0.94, 1, 1.13)
     thigh.pole(black, 0, -0.223, 0, 0.205, 0.066, 0.21)
     thigh.box(side < 0 ? 0x92653d : gunmetal, side * 0.088, -0.222, 0, 0.066, 0.167, 0.147)
     thigh.box(col, side * 0.122, -0.182, 0, 0.02, 0.034, 0.124)
     soft(shin, ink, 0, -0.038, 0, 0.171, 0.17, 0.192)
     shin.rock(gunmetal, 0, -0.041, -0.081, 0.177, 0.195, 0.107)
     shin.box(col, 0, -0.058, -0.132, 0.091, 0.023, 0.018)
-    shin.add(taper, suit, 0, -0.2, 0, 0.16, 0.301, 0.16)
-    shin.pole(black, 0, -0.32, 0, 0.166, 0.181, 0.171)
-    shin.pole(col, 0, -0.275, 0, 0.173, 0.033, 0.179)
-    soft(shin, ink, 0, -0.392, -0.045, 0.172, 0.147, 0.278)
-    shin.box(black, 0, -0.434, -0.041, 0.169, 0.059, 0.266)
-    shin.box(strap, 0, -0.388, 0.084, 0.117, 0.04, 0.026)
-    const l = thigh.mesh(),
-      knee = shin.mesh()
-    l.position.set(side * 0.117, 0, 0)
+    shin.add(calf, suit, 0, 0, 0, 1, 1, 1.1)
+    shin.pole(black, 0, -0.319, 0, 0.147, 0.084, 0.151)
+    shin.pole(col, 0, -0.29, 0, 0.151, 0.023, 0.156)
+    soft(shin, ink, 0, -0.38, -0.05, 0.165, 0.149, 0.286)
+    soft(shin, white, 0, -0.432, -0.055, 0.174, 0.058, 0.3)
+    soft(shin, col, 0, -0.398, -0.119, 0.166, 0.07, 0.177)
+    for (let j = 0; j < 3; j++)
+      link(
+        shin,
+        strap,
+        [-0.045, -0.319 - j * 0.013, -0.07 - j * 0.023],
+        [0.045, -0.319 - j * 0.013, -0.07 - j * 0.023],
+        0.012,
+      )
+    const l = thigh.mesh(skinMaterial),
+      knee = shin.mesh(skinMaterial)
+    l.position.set(side * 0.098, 0, 0)
     knee.position.y = -0.423
     l.add(knee)
     l.knee = knee
     pivot.add(l)
     return l
   })
-  const arms = new Batch()
+  const rifle = new T.Group(),
+    sleeves = []
   // In the hangar the muzzle rests across the body. Both elbows still meet the shoulders.
   for (const side of [-1, 1]) {
-    const shoulder = [side * 0.28, -0.03, -0.025],
+    const arms = new Batch()
+    const shoulder = [side * 0.24, -0.03, -0.025],
       elbow = [side * 0.305, -0.238, -0.169]
     const hand =
       side > 0 ? [0.164, -0.066, -0.376] : showcase ? [-0.092, -0.108, -0.47] : [0.112, -0.082, -0.626]
-    soft(arms, col, ...shoulder, 0.224, 0.22, 0.235)
-    link(arms, col, shoulder, elbow, 0.177)
+    soft(arms, col, ...shoulder, 0.199, 0.202, 0.208)
+    link(arms, col, shoulder, elbow, 0.15)
     soft(arms, black, ...elbow, 0.174, 0.165, 0.17)
-    link(arms, suit, elbow, hand, 0.146)
+    link(arms, suit, elbow, hand, 0.128)
     soft(arms, black, ...hand, 0.151, 0.159, 0.172)
     arms.pole(black, side * 0.294, -0.147, -0.118, 0.188, 0.058, 0.188, 0.62)
-    arms.box(col, side * 0.37, -0.063, -0.061, 0.032, 0.107, 0.139, 0.65)
-    arms.box(white, side * 0.39, -0.067, -0.059, 0.01, 0.035, 0.065, 0.65)
-    if (hero === 2) arms.rock(gunmetal, side * 0.343, 0, -0.054, 0.21, 0.196, 0.293)
-    if (hero === 4) arms.box(accent, side * 0.392, -0.096, -0.044, 0.012, 0.031, 0.121, 0.62)
+    soft(arms, col, side * 0.275, -0.101, -0.076, 0.165, 0.221, 0.166, 0.55)
+    arms.pole(accent, side * 0.291, -0.165, -0.125, 0.172, 0.014, 0.176, 0.62)
+    const sleeve = arms.mesh(skinMaterial)
+    sleeves.push(sleeve)
+    rifle.add(sleeve)
   }
-  const rifle = arms.mesh()
   rifle.position.y = 0.48
   spine.add(rifle)
   const weapon = new Batch()
@@ -209,58 +262,114 @@ export function operator(hero, showcase = false) {
   })
   shade.rotation.x = -Math.PI / 2
   const distant = new Batch()
-  distant.box(suit, 0, 0.45, 0, 0.38, 0.9, 0.23)
-  distant.box(col, 0, 1.18, 0, 0.59, 0.64, 0.36)
-  distant.rock(ink, 0, 1.64, 0, 0.4, 0.45, 0.43)
+  for (const side of [-1, 1]) {
+    distant.pole(suit, side * 0.103, 0.46, 0, 0.162, 0.885, 0.187)
+    distant.pole(col, side * 0.24, 1.26, -0.1, 0.141, 0.37, 0.171, 0.6)
+  }
+  distant.add(taper, col, 0, 1.197, 0, 0.483, 0.564, 0.325)
+  distant.rock(ink, 0, 1.64, 0, 0.302, 0.366, 0.337)
   distant.box(black, 0.18, 1.36, -0.53, 0.13, 0.14, 1)
   const lod = distant.mesh()
   root.add(lod)
   lod.visible = false
-  return { root, pivot, spine, torso, helmet, rifle, gun, sword, pan, legs, scarf, parachute, shade, lod }
+  return {
+    sleeves,
+    root,
+    pivot,
+    spine,
+    torso,
+    helmet,
+    rifle,
+    gun,
+    sword,
+    pan,
+    legs,
+    scarf,
+    parachute,
+    shade,
+    lod,
+  }
 }
 export function pose(a, t, q, pitch, show = false) {
   const mode = q.flight,
     flat = q.down || q.stance === 2 || mode === 'dive',
     low = q.stance === 1 || q.ride
-  const step = q.moving && !mode ? Math.sin(t * (q.speed > 6 ? 13 : 9)) : 0,
+  const dt = Math.min(0.075, Math.max(0, t - (a.then ?? t - 0.06)))
+  a.then = t
+  const damp = (v, target) => T.MathUtils.lerp(v, target, 1 - Math.exp(-dt * 17))
+  const sprint = q.speed > 6,
+    jump = !mode && q.y > 0
+  a.stride = (a.stride || 0) + dt * (flat ? 6 : sprint ? 13 : 9)
+  a.walk = damp(a.walk || 0, q.moving && !mode && !jump ? 1 : 0)
+  const step = Math.sin(a.stride) * a.walk,
     breath = Math.sin(t * 2.3)
-  const k = q.guns[q.slot].k
-  a.pivot.position.y = flat ? 0.29 : low ? 0.6 : 0.895 + Math.abs(step) * 0.04
-  a.pivot.rotation.x = flat ? -1.445 : 0
-  a.spine.rotation.x = low ? -0.22 : q.moving ? -0.12 : 0.018 * breath
-  a.spine.rotation.y = show ? 0.28 : 0.085 * step
-  a.helmet.rotation.x = flat ? 0.97 : -a.spine.rotation.x + pitch * 0.36
-  a.helmet.rotation.y = show ? -0.37 + Math.sin(t * 0.65) * 0.17 : 0
-  a.rifle.rotation.x = show ? -0.16 : flat ? 0.63 : pitch + (q.fire > 0 ? (k >= 8 ? -1.01 : 0.11) : 0)
-  a.rifle.rotation.y = 0
+  const k = q.guns[q.slot].k,
+    reload = q.task?.type === 'Reloading' ? Math.sin((Math.PI * q.task.left) / q.task.total) : 0
+  const cast = Math.max(0, 1 - (t - (q.cast ?? -1)) / 0.43)
+  const pump = step * (sprint ? 0.74 : 0.39) * (q.fire || q.ads || reload ? 0 : 1)
+  const recoil = (q.fire || 0) / 0.09
+  a.pivot.position.y = damp(
+    a.pivot.position.y,
+    flat ? 0.264 : low ? 0.595 : 0.895 + Math.abs(step) * 0.037 + breath * 0.005,
+  )
+  a.pivot.rotation.x = damp(a.pivot.rotation.x, flat ? -1.48 : 0)
+  a.spine.rotation.x = damp(
+    a.spine.rotation.x,
+    low ? -0.24 : jump ? -0.21 : breath * 0.022 - a.walk * (sprint ? 0.245 : 0.11) + 0.055 * recoil,
+  )
+  a.spine.rotation.y = show ? 0.26 + 0.029 * breath : pump * 0.23 + reload * 0.34
+  a.helmet.rotation.x = flat ? 1.15 : -a.spine.rotation.x + pitch * 0.37 - reload * 0.35
+  a.helmet.rotation.y = show ? -0.33 + 0.15 * Math.sin(t * 0.65) : 0
+  a.rifle.rotation.x = damp(
+    a.rifle.rotation.x,
+    show
+      ? -0.22
+      : flat
+        ? 1.28
+        : pitch - a.spine.rotation.x * 0.76 - reload * 0.68 - cast * 0.72 - Math.abs(pump) * 0.38,
+  )
+  a.rifle.position.z = recoil * 0.055
+  a.rifle.rotation.z = reload * 0.69
+  a.sleeves[0].rotation.x = -pump * 0.76 + cast * 1.02 - reload * 0.5
+  a.sleeves[1].rotation.x = pump * 0.49
+  a.gun.rotation.x = show ? -0.52 : pump * 0.49 + recoil * 0.115
   a.gun.visible = k < 8
   a.sword.visible = k === 9
   a.pan.visible = k === 8
+  a.sword.rotation.x = a.pan.rotation.x = -1.4 * recoil
   a.gun.scale.z = [1, 0.76, 0.82, 1.28, 0.55, 1.1, 0.98, 0.85][k] || 1
-  a.scarf.rotation.x = 0.32 + Math.sin(t * 4) * 0.15 + (q.moving ? 0.17 : 0)
+  a.scarf.rotation.x = 0.28 + 0.12 * Math.sin(4 * t) + a.walk * 0.3
   a.parachute.visible = mode === 'chute'
-  for (let j = 0; j < 2; j++) {
-    const s = j ? 1 : -1,
-      l = a.legs[j]
-    l.rotation.z = s * (flat ? 0.19 : show ? 0.165 : 0.075)
-    l.rotation.x = flat
-      ? 0.045 * step * s
-      : low
-        ? 0.93 + 0.35 * step * s
-        : mode === 'chute'
-          ? 0.62
-          : show
-            ? 0.17 + s * 0.2
-            : 0.17 + step * s * 0.63
-    l.knee.rotation.x = flat
-      ? 0
-      : low
-        ? -1.64
-        : mode === 'chute'
-          ? -0.85
-          : show
-            ? -0.29
-            : -0.31 - Math.max(0, -step * s) * 0.43
-    l.knee.rotation.y = s * 0.14
-  }
+  a.legs.forEach((leg, i) => {
+    const s = i ? 1 : -1,
+      v = s * step
+    leg.rotation.z = s * (flat ? 0.22 : show ? 0.152 : 0.049)
+    leg.rotation.x = damp(
+      leg.rotation.x,
+      flat
+        ? 0.11 * v
+        : jump
+          ? 0.69 + s * 0.39
+          : low
+            ? 1.02 + 0.26 * v
+            : mode === 'chute'
+              ? 0.61
+              : show
+                ? 0.17 + s * 0.16
+                : 0.155 + v * (sprint ? 0.87 : 0.65),
+    )
+    leg.knee.rotation.x = damp(
+      leg.knee.rotation.x,
+      flat
+        ? -0.25 * Math.max(0, v)
+        : jump
+          ? -1.03
+          : low
+            ? -1.65
+            : mode === 'chute'
+              ? -0.8
+              : -0.297 - Math.max(0, -Math.cos(a.stride) * s) * a.walk * (sprint ? 1.05 : 0.67),
+    )
+    leg.knee.rotation.y = s * 0.1
+  })
 }

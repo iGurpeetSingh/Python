@@ -1,3 +1,5 @@
+import { voice } from './voice.js'
+import { height, heading } from './world.js'
 import { Lobby, showHero, bindLobby } from './lobby.js'
 import { audioManager } from './audioManager.js'
 import { mapping, orientationGuard, requestLandscape, stickAxis } from './playerController.js'
@@ -6,6 +8,7 @@ import { pilotId } from './skills.js'
 import { inShop } from './loot.js'
 import { distance } from './world.js'
 import {
+  Mic,
   Backpack,
   Smartphone,
   Zap,
@@ -42,6 +45,7 @@ import { drawHud, resizeHud } from './hudControls.js'
 import { View } from './graphics.js'
 const $ = (id) => document.getElementById(id)
 const icons = {
+  mic: Mic,
   lock: LockKeyhole,
   bag: Backpack,
   phone: Smartphone,
@@ -155,6 +159,8 @@ function sync() {
   showHero(opts)
   $('game').style.setProperty('--hudSize', opts.hudSize / 100)
   $('game').style.setProperty('--hudAlpha', opts.hudAlpha / 100)
+  $('speaker').replaceChildren(icon(opts.volume ? 'sound' : 'mute'))
+  comms.mute()
   $('callsign').textContent = opts.name
   $('mapName').textContent = islands[opts.map].name
   $('mapThumb').getContext('2d').drawImage(maps[opts.map], 267, 295, 360, 216, 0, 0, 300, 180)
@@ -252,7 +258,7 @@ function editPilot() {
 function settings() {
   modal(
     'Settings',
-    '<label>Sound effects<input type="checkbox" id="vol"></label><label>Camera sensitivity <span id="sense"></span></label><input type="range" min="35" max="185" id="speed" aria-label="Camera sensitivity"><label>Button size <span id="sizeValue"></span></label><input id="sizeRange" type="range" min="85" max="110" aria-label="Button size"><label>HUD opacity <span id="alphaValue"></span></label><input id="alphaRange" type="range" min="50" max="100" aria-label="HUD opacity"><label>Touch controls<input type="checkbox" id="touch"></label><label>Aim assist<input type="checkbox" id="assist"></label><label>Low resolution<input type="checkbox" id="quality"></label><button id="save" class="primary">Done</button>',
+    '<label>Sound effects<input type="checkbox" id="vol"></label><label>Camera sensitivity <span id="sense"></span></label><input type="range" min="35" max="185" id="speed" aria-label="Camera sensitivity"><label>Button size <span id="sizeValue"></span></label><input id="sizeRange" type="range" min="85" max="110" aria-label="Button size"><label>HUD opacity <span id="alphaValue"></span></label><input id="alphaRange" type="range" min="50" max="100" aria-label="HUD opacity"><label>Touch controls<input type="checkbox" id="touch"></label><label>Aim assist<input type="checkbox" id="assist"></label><label>Performance mode • lower resolution<input type="checkbox" id="quality"></label><label>Battery saver • 30 FPS<input type="checkbox" id="battery"></label><button id="save" class="primary">Done</button>',
   )
   for (const [id, key] of [
     ['vol', 'volume'],
@@ -279,6 +285,19 @@ function settings() {
     slider.oninput()
   }
   $('touch').disabled = preferTouch
+  if (screen === 'play') {
+    $('content').insertAdjacentHTML(
+      'beforeend',
+      '<div class="pair"><button id="tips">Controls</button><button id="backHome">Exit to lobby</button></div>',
+    )
+    $('tips').onclick = help
+    $('backHome').onclick = home
+  }
+  $('battery').checked = !!opts.battery
+  $('battery').onchange = () => {
+    opts.battery = $('battery').checked
+    save()
+  }
   $('quality').checked = opts.quality < 0.9
   $('quality').onchange = () => {
     opts.quality = $('quality').checked ? 0.73 : 1
@@ -411,6 +430,7 @@ function pause() {
   $('preferences').onclick = settings
 }
 function disconnect() {
+  comms.stop()
   if (socket) {
     const old = socket
     socket = null
@@ -510,7 +530,8 @@ function events(data) {
   for (const e of data.events) {
     if (e.id <= sent) continue
     sent = e.id
-    if (e.type === 'shot' || e.type === 'boom') {
+    if (['impact', 'shatter'].includes(e.type)) view.event(e)
+    else if (e.type === 'shot' || e.type === 'boom') {
       view.event(e)
       const d = distance(e, p)
       effect(e.type, Math.max(0, 1 - d / 60), e.gun)
@@ -538,7 +559,11 @@ function events(data) {
       const from = data.players[e.who]?.name || 'Zone',
         q = data.players[e.target],
         mine = e.who === me
-      const text = from + (e.type === 'down' ? ' downed ' : ' eliminated ') + q.name
+      const text =
+        from +
+        (e.type === 'down' ? ' downed ' : ' eliminated ') +
+        q.name +
+        (e.weapon ? ' (' + e.weapon + ')' : '')
       fx.feed.push({ text, mine, exp: now + 3850 })
       if (mine) toast((e.type === 'kill' ? 'Eliminated ' : 'Downed ') + q.name, 1560)
     }
@@ -579,6 +604,7 @@ function receive(data) {
   events(state)
 }
 function result() {
+  comms.stop()
   const p = state.players[me],
     win = state.winner === p.team
   screen = 'result'
@@ -741,6 +767,7 @@ function connect(type, attempt = 0) {
       net = true
       begin(msg.me, msg.map)
     }
+    if (msg.type === 'voice') comms.receive(msg)
     if (msg.type === 'state') receive(msg.data)
   }
 }
@@ -789,6 +816,18 @@ function turning(dx, dy, phone = false) {
       (ads ? (state?.players[me].guns[state.players[me].slot].k === 3 ? 0.125 : 0.5) : 1) *
       opts.sensitivity) /
     100
+  if (phone && held && opts.assist && fx?.target != null && state) {
+    const q = state.players[fx.target],
+      p = state.players[me]
+    if (q?.alive && !p.flight && view.aim) {
+      const cam = view.aim
+      yaw += clamp(angle(heading(cam, q) - yaw) * 0.17, -0.009, 0.009)
+      if (dy < 0) {
+        const head = Math.atan2(q.base + q.y + height(q) * 0.9 - cam.y, distance(q, cam))
+        if (head > pitch && head - pitch < 0.15) pitch += Math.min(0.012, (head - pitch) * 0.24)
+      }
+    }
+  }
   yaw = angle(yaw + dx * rate)
   pitch = clamp(pitch - dy * rate, -1.2, 1.15)
 }
@@ -979,6 +1018,7 @@ function input() {
 }
 function loop(now) {
   requestAnimationFrame(loop)
+  if (opts.battery && now - last < 32) return
   const dt = clamp((now - last) / 1000, 0, 0.15)
   last = now
   if (screen === 'home' && lobby && !blocked() && !dialog) lobby.draw(now)
@@ -1034,6 +1074,18 @@ function loop(now) {
   drawHud(view, state, me, p, lookYaw, aiming, mobile(), fx, opts.assist)
   if (frame % 3 === 0) miniature($('minimap'), maps[world.index], state, p, lookYaw, world, fx)
 }
+const comms = voice(send, toast, $('mic'), opts)
+$('mic').onclick = () =>
+  comms.toggle(
+    net ? state.players.filter((q) => q.team === state.players[me].team && q.id !== me && !q.bot) : [],
+  )
+$('preferencesLive').onclick = settings
+$('speaker').onclick = () => {
+  opts.volume = !opts.volume
+  enableAudio()
+  sync()
+}
+$('pack').onclick = () => inventory()
 $('profile').onclick = editPilot
 $('full').onclick = fullscreen
 $('help').onclick = help
